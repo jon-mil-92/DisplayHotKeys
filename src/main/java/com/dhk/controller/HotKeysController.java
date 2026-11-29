@@ -29,21 +29,22 @@ import javax.swing.JButton;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.DisplaySettingsRequest;
-import com.dhk.io.KeyText;
-import com.dhk.io.NativeKeyEvent;
-import com.dhk.io.SetDisplay;
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayConfig;
+import com.dhk.display.DisplaySettingsRequest;
+import com.dhk.display.SetDisplay;
+import com.dhk.input.HotKeyDispatcher;
+import com.dhk.input.KeyText;
+import com.dhk.input.NativeKeyEvent;
 import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
 import com.dhk.model.HotKey;
 import com.dhk.model.Key;
-import com.dhk.model.button.Button;
-import com.dhk.utility.WindowUtil;
-import com.dhk.view.AdditionalSettingsDialog;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.button.Button;
+import com.dhk.view.dialog.AdditionalSettingsDialog;
+import com.dhk.window.WindowUtil;
 
 /**
  * Controls the hot keys for the application. Listeners are added to the Change Hot Key buttons to enable the

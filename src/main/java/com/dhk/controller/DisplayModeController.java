@@ -14,13 +14,13 @@
  */
 package com.dhk.controller;
 
-import com.dhk.io.SettingsManager;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
-import com.dhk.utility.WindowUtil;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.window.WindowUtil;
 
 /**
  * Controls the Resolution and Refresh Rate combo boxes, which together select a display mode. Listeners are added to

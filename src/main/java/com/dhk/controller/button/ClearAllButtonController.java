@@ -18,14 +18,14 @@ import javax.swing.JOptionPane;
 
 import com.dhk.controller.DhkController;
 import com.dhk.controller.IController;
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayConfig;
 import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
-import com.dhk.view.ConfirmationDialog;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.dialog.ConfirmationDialog;
 
 /**
  * Controls the Clear All button. Listeners are added to the corresponding view component so that when the Clear All

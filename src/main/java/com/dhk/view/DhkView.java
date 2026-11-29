@@ -36,17 +36,18 @@ import javax.swing.MenuSelectionManager;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 
-import com.dhk.io.DisplayConfig;
+import com.dhk.display.DisplayConfig;
+import com.dhk.display.DisplayModeUtil;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
-import com.dhk.model.button.Button;
-import com.dhk.model.button.ButtonProperties;
-import com.dhk.model.button.ThemeableButton;
-import com.dhk.utility.DisplayModeUtil;
-import com.dhk.utility.WindowUtil;
+import com.dhk.view.button.Button;
+import com.dhk.view.button.ButtonProperties;
+import com.dhk.view.button.ThemeableButton;
+import com.dhk.view.component.CenteredComboBox;
+import com.dhk.window.WindowUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.formdev.flatlaf.ui.FlatUIUtils;
 

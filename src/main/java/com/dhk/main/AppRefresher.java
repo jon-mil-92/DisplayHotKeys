@@ -17,13 +17,13 @@ package com.dhk.main;
 import javax.swing.RepaintManager;
 
 import com.dhk.controller.DhkController;
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayConfig;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ThemeUpdater;
-import com.dhk.utility.WindowUtil;
 import com.dhk.view.DhkView;
-import com.dhk.view.OverlayDialog;
+import com.dhk.view.dialog.OverlayDialog;
+import com.dhk.window.WindowUtil;
 import com.formdev.flatlaf.FlatLaf;
 
 /**

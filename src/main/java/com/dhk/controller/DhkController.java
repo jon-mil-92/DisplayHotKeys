@@ -23,20 +23,22 @@ import com.dhk.controller.button.ApplySlotButtonController;
 import com.dhk.controller.button.ClearAllButtonController;
 import com.dhk.controller.button.ClearHotKeyButtonController;
 import com.dhk.controller.button.ClearSlotButtonController;
-import com.dhk.io.DisplayConfigUpdater;
-import com.dhk.io.DisplayEventNotifier;
-import com.dhk.io.NativeInputHook;
-import com.dhk.io.SettingsManager;
-import com.dhk.io.ShellChangeHandler;
+import com.dhk.display.DisplayConfigUpdater;
+import com.dhk.display.DisplayEventNotifier;
+import com.dhk.input.HotKeyDispatcher;
+import com.dhk.input.NativeHookInstaller;
+import com.dhk.input.NativeInputHook;
 import com.dhk.localization.Language;
 import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ThemeUpdater;
-import com.dhk.utility.WindowUtil;
 import com.dhk.view.DhkView;
 import com.dhk.view.DisplayInfoOverlayView;
 import com.dhk.view.MinimizeToTray;
+import com.dhk.window.ShellChangeHandler;
+import com.dhk.window.WindowUtil;
 
 /**
  * The main controller for Display Hot Keys. Creates all of the controllers for the application.

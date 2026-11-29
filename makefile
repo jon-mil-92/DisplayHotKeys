@@ -15,8 +15,12 @@ JAVAC ?= $(subst \,/,$(JAVA_HOME))/bin/javac
 MINGW ?= C:\msys64\mingw64
 GCCVER := $(shell $(CXX) -dumpfullversion)
 
-# Package directory of the Java types the JNI headers are generated from
-IO_DIR = src/main/java/com/dhk/io
+# Package directories of the Java types the JNI headers are generated from
+DISPLAY_DIR = src/main/java/com/dhk/display
+INPUT_DIR = src/main/java/com/dhk/input
+TRAY_DIR = src/main/java/com/dhk/tray
+OVERLAY_DIR = src/main/java/com/dhk/overlay
+WINDOW_DIR = src/main/java/com/dhk/window
 
 COMMON_DEFS = -DUNICODE -D_UNICODE -D_WIN32 -D_WINDOWS -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00
 
@@ -32,13 +36,13 @@ LAUNCHER_LDFLAGS = -static -mwindows -municode -s -Wl,--gc-sections
 
 # Remove every generated header, intermediate resource object, and built binary
 clean:
-	rm -f jni/com_dhk_io_GetDisplay.h
-	rm -f jni/com_dhk_io_SetDisplay.h
-	rm -f jni/com_dhk_io_DisplayEventNotifier.h
-	rm -f jni/com_dhk_io_SystemTrayIcon.h
-	rm -f jni/com_dhk_io_NativeInputHook.h
-	rm -f jni/com_dhk_io_DisplayInfoOverlay.h
-	rm -f jni/com_dhk_io_WindowPlacement.h
+	rm -f jni/com_dhk_display_GetDisplay.h
+	rm -f jni/com_dhk_display_SetDisplay.h
+	rm -f jni/com_dhk_display_DisplayEventNotifier.h
+	rm -f jni/com_dhk_tray_SystemTrayIcon.h
+	rm -f jni/com_dhk_input_NativeInputHook.h
+	rm -f jni/com_dhk_overlay_DisplayInfoOverlay.h
+	rm -f jni/com_dhk_window_WindowPlacement.h
 	rm -f *.res.o
 	rm -f *.dll
 	rm -f distribution/GetDisplay.dll
@@ -55,67 +59,68 @@ clean:
 header:
 	mkdir -p jni
 
-	$(JAVAC) -h jni $(IO_DIR)/GetDisplay.java
-	rm -f $(IO_DIR)/GetDisplay.class
+	$(JAVAC) -h jni $(DISPLAY_DIR)/GetDisplay.java
+	rm -f $(DISPLAY_DIR)/GetDisplay.class
 
-	$(JAVAC) -h jni $(IO_DIR)/DisplaySettingsRequest.java $(IO_DIR)/SetDisplay.java
-	rm -f $(IO_DIR)/DisplaySettingsRequest.class
-	rm -f $(IO_DIR)/SetDisplay.class
+	$(JAVAC) -h jni $(DISPLAY_DIR)/DisplaySettingsRequest.java $(DISPLAY_DIR)/SetDisplay.java
+	rm -f $(DISPLAY_DIR)/DisplaySettingsRequest.class
+	rm -f $(DISPLAY_DIR)/SetDisplay.class
 
-	$(JAVAC) -h jni $(IO_DIR)/DisplayChangeListener.java $(IO_DIR)/ShellRestartListener.java \
-		$(IO_DIR)/WorkingAreaChangeListener.java $(IO_DIR)/DisplayEventNotifier.java
-	rm -f $(IO_DIR)/DisplayChangeListener.class
-	rm -f $(IO_DIR)/ShellRestartListener.class
-	rm -f $(IO_DIR)/WorkingAreaChangeListener.class
-	rm -f $(IO_DIR)/DisplayEventNotifier.class
+	# The notifier also reports shell restarts and working area changes, whose listeners live with the window code
+	$(JAVAC) -h jni $(DISPLAY_DIR)/DisplayChangeListener.java $(WINDOW_DIR)/ShellRestartListener.java \
+		$(WINDOW_DIR)/WorkingAreaChangeListener.java $(DISPLAY_DIR)/DisplayEventNotifier.java
+	rm -f $(DISPLAY_DIR)/DisplayChangeListener.class
+	rm -f $(WINDOW_DIR)/ShellRestartListener.class
+	rm -f $(WINDOW_DIR)/WorkingAreaChangeListener.class
+	rm -f $(DISPLAY_DIR)/DisplayEventNotifier.class
 
-	$(JAVAC) -h jni $(IO_DIR)/TrayIconListener.java $(IO_DIR)/TrayIconRenderer.java $(IO_DIR)/SystemTrayIcon.java
-	rm -f $(IO_DIR)/TrayIconListener.class
-	rm -f $(IO_DIR)/TrayIconRenderer.class
-	rm -f $(IO_DIR)/SystemTrayIcon.class
+	$(JAVAC) -h jni $(TRAY_DIR)/TrayIconListener.java $(TRAY_DIR)/TrayIconRenderer.java $(TRAY_DIR)/SystemTrayIcon.java
+	rm -f $(TRAY_DIR)/TrayIconListener.class
+	rm -f $(TRAY_DIR)/TrayIconRenderer.class
+	rm -f $(TRAY_DIR)/SystemTrayIcon.class
 
-	$(JAVAC) -h jni $(IO_DIR)/NativeKeyEvent.java $(IO_DIR)/NativeKeyListener.java \
-		$(IO_DIR)/NativeMouseListener.java $(IO_DIR)/NativeInputHook.java
-	rm -f $(IO_DIR)/NativeKeyEvent.class
-	rm -f $(IO_DIR)/NativeKeyListener.class
-	rm -f $(IO_DIR)/NativeMouseListener.class
-	rm -f $(IO_DIR)/NativeInputHook.class
+	$(JAVAC) -h jni $(INPUT_DIR)/NativeKeyEvent.java $(INPUT_DIR)/NativeKeyListener.java \
+		$(INPUT_DIR)/NativeMouseListener.java $(INPUT_DIR)/NativeInputHook.java
+	rm -f $(INPUT_DIR)/NativeKeyEvent.class
+	rm -f $(INPUT_DIR)/NativeKeyListener.class
+	rm -f $(INPUT_DIR)/NativeMouseListener.class
+	rm -f $(INPUT_DIR)/NativeInputHook.class
 
-	$(JAVAC) -h jni $(IO_DIR)/DisplayInfoOverlay.java
-	rm -f $(IO_DIR)/DisplayInfoOverlay.class
+	$(JAVAC) -h jni $(OVERLAY_DIR)/DisplayInfoOverlay.java
+	rm -f $(OVERLAY_DIR)/DisplayInfoOverlay.class
 
-	$(JAVAC) -h jni $(IO_DIR)/WindowPlacement.java
-	rm -f $(IO_DIR)/WindowPlacement*.class
+	$(JAVAC) -h jni $(WINDOW_DIR)/WindowPlacement.java
+	rm -f $(WINDOW_DIR)/WindowPlacement*.class
 
 # Build the JNI libraries. Each version-info resource is compiled first so its DLL carries the Details-tab metadata
 dll:
 	$(WINDRES) $(RCFLAGS) jni/GetDisplay.rc GetDisplay.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_GetDisplay.cpp jni/DisplayConfig.cpp jni/ArrangeDisplay.cpp \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_GetDisplay.cpp jni/DisplayConfig.cpp jni/ArrangeDisplay.cpp \
 		GetDisplay.res.o -ldxgi -o GetDisplay.dll
 
 	$(WINDRES) $(RCFLAGS) jni/SetDisplay.rc SetDisplay.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_SetDisplay.cpp jni/DisplayConfig.cpp jni/ArrangeDisplay.cpp \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_SetDisplay.cpp jni/DisplayConfig.cpp jni/ArrangeDisplay.cpp \
 		SetDisplay.res.o -o SetDisplay.dll
 
 	$(WINDRES) $(RCFLAGS) jni/DisplayEventNotifier.rc DisplayEventNotifier.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_DisplayEventNotifier.cpp jni/DisplayConfig.cpp \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_DisplayEventNotifier.cpp jni/DisplayConfig.cpp \
 		DisplayEventNotifier.res.o -o DisplayEventNotifier.dll
 
 	$(WINDRES) $(RCFLAGS) jni/SystemTrayIcon.rc SystemTrayIcon.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_SystemTrayIcon.cpp SystemTrayIcon.res.o \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_tray_SystemTrayIcon.cpp SystemTrayIcon.res.o \
 		-lshell32 -lgdi32 -lshcore -ldwmapi -o SystemTrayIcon.dll
 
 	$(WINDRES) $(RCFLAGS) jni/NativeInputHook.rc NativeInputHook.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_NativeInputHook.cpp NativeInputHook.res.o \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_input_NativeInputHook.cpp NativeInputHook.res.o \
 		-luser32 -o NativeInputHook.dll
 
 	$(WINDRES) $(RCFLAGS) jni/DisplayInfoOverlay.rc DisplayInfoOverlay.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_DisplayInfoOverlay.cpp DisplayInfoOverlay.res.o \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_overlay_DisplayInfoOverlay.cpp DisplayInfoOverlay.res.o \
 		-lgdi32 -lshcore -o DisplayInfoOverlay.dll
 
 	# The window placement library reaches native windows through the JDK's AWT native interface, linked from the JDK
 	$(WINDRES) $(RCFLAGS) jni/WindowPlacement.rc WindowPlacement.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_io_WindowPlacement.cpp WindowPlacement.res.o \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_window_WindowPlacement.cpp WindowPlacement.res.o \
 		-L"$(JAVA_HOME)\lib" -ljawt -lshcore -o WindowPlacement.dll
 
 	# The resources are linked in by now, so drop the intermediates instead of leaving them in the project root

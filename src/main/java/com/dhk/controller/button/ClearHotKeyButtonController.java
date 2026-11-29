@@ -16,10 +16,10 @@ package com.dhk.controller.button;
 
 import com.dhk.controller.HotKeysController;
 import com.dhk.controller.IController;
-import com.dhk.io.SettingsManager;
 import com.dhk.model.DhkModel;
-import com.dhk.utility.WindowUtil;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.window.WindowUtil;
 
 /**
  * Controls the Clear Hot Key buttons. Listeners are added to the corresponding view components so that when the Clear

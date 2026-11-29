@@ -12,7 +12,6 @@
 #define MyAppExeName "DisplayHotKeys.exe"
 #define MyAppLauncherExeName "DisplayHotKeysLauncher.exe"
 #define DistDir SourcePath
-#define ProjectDir SourcePath + "\.."
 
 [Setup]
 AppId={{8600871E-B870-4E14-807C-E37606DD0855}
@@ -96,6 +95,8 @@ Type: filesandordirs; Name: {app}\WindowPlacement.dll;
 procedure ForceCloseRunningApp;
 var
   TaskKillResultCode: Integer;
+  WaitResultCode: Integer;
+  ProcessNames: String;
 begin
   // Force close the running app (the launcher and its JVM child) before its files are replaced or removed
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /t /im {#MyAppExeName}', '',
@@ -105,8 +106,11 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /t /im {#MyAppLauncherExeName}', '',
     SW_HIDE, ewWaitUntilTerminated, TaskKillResultCode);
 
-  // Give Windows a moment to release the file handles the terminated processes held
-  Sleep(1000);
+  // A kill only requests termination, so wait for the exits, which Windows signals after closing the file handles
+  ProcessNames := ChangeFileExt('{#MyAppExeName}', '') + ', ' + ChangeFileExt('{#MyAppLauncherExeName}', '');
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "Wait-Process -Name ' + ProcessNames + ' -ErrorAction SilentlyContinue"', '',
+    SW_HIDE, ewWaitUntilTerminated, WaitResultCode);
 end;
 
 procedure RemoveTask;
@@ -116,9 +120,6 @@ begin
   // Delete the task that would otherwise outlive the uninstall and fail to start every login
   Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "{#MyAppName}" /F', '',
     SW_HIDE, ewWaitUntilTerminated, TaskDeleteResultCode);
-
-  // The command above only reaches the uninstalling user, so drop the stored definition to clear all tasks
-  DeleteFile(ExpandConstant('{sys}\Tasks\{#MyAppName}'));
 end;
 
 function GetUserProfileRoots: TStringList;
@@ -238,17 +239,12 @@ begin
   Result := '';
 end;
 
-function InitializeUninstall: Boolean;
-begin
-  // Close the app before the in-use scan runs, so the uninstaller never prompts about the running processes
-  ForceCloseRunningApp;
-  Result := True;
-end;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
+    // Close the app only once the uninstall is confirmed, and before its files are removed
+    ForceCloseRunningApp;
     RemoveTask;
     RemoveStartupFiles;
     RemoveSettings;

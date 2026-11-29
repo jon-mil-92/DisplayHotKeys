@@ -19,12 +19,12 @@ import java.util.List;
 
 import com.dhk.controller.DhkController;
 import com.dhk.controller.IController;
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.SetDisplay;
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayConfig;
+import com.dhk.display.SetDisplay;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
 import com.dhk.model.Slot;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
 
 /**

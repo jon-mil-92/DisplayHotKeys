@@ -20,8 +20,8 @@ import java.util.List;
 import com.dhk.controller.button.AboutButtonController;
 import com.dhk.controller.button.AdditionalSettingsButtonController;
 import com.dhk.controller.button.ThemeButtonController;
-import com.dhk.io.SettingsManager;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
 
 /**

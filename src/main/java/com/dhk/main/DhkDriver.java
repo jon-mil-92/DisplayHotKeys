@@ -20,16 +20,14 @@ import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 
 import com.dhk.controller.DhkController;
-import com.dhk.controller.NativeHookInstaller;
-import com.dhk.io.ClassArchivePreloader;
-import com.dhk.io.SettingsManager;
-import com.dhk.io.SingleInstanceLock;
+import com.dhk.input.NativeHookInstaller;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ThemeUpdater;
-import com.dhk.view.AlreadyRunningDialog;
 import com.dhk.view.DhkView;
-import com.dhk.view.LanguageListCellRenderer;
+import com.dhk.view.component.LanguageListCellRenderer;
+import com.dhk.view.dialog.AlreadyRunningDialog;
 
 /**
  * The main driver for Display Hot Keys that starts the model, view, and controller on the AWT event dispatch thread.

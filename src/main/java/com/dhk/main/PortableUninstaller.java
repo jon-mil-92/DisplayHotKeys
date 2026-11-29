@@ -20,13 +20,12 @@ import java.util.Optional;
 
 import javax.swing.JOptionPane;
 
-import com.dhk.io.RunOnStartupManager;
-import com.dhk.io.SettingsManager;
-import com.dhk.io.SingleInstanceLock;
 import com.dhk.localization.Localizer;
-import com.dhk.utility.LaunchTaskUtility;
-import com.dhk.view.ConfirmationDialog;
-import com.dhk.view.NoticeDialog;
+import com.dhk.settings.SettingsManager;
+import com.dhk.startup.LaunchTaskUtility;
+import com.dhk.startup.RunOnStartupManager;
+import com.dhk.view.dialog.ConfirmationDialog;
+import com.dhk.view.dialog.NoticeDialog;
 
 /**
  * Cleans up what a portable copy of the application leaves outside its own folder, which is the scheduled task, the

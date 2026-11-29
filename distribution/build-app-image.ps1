@@ -26,7 +26,9 @@ $startLauncherName = 'DisplayHotKeysLauncher.exe'
 $startLauncher = Join-Path $distDir $startLauncherName
 $uninstallScript = Join-Path $distDir 'uninstall.bat'
 $messagesDir = Join-Path $projectDir 'src\main\resources\localization'
+$languageSource = Join-Path $projectDir 'src\main\java\com\dhk\localization\Language.java'
 $installerLanguagesDir = Join-Path $distDir 'languages'
+$installerScript = Join-Path $distDir 'DisplayHotKeysInstaller.iss'
 
 # Modules the app's module graph cannot name. The JVM binds the security providers HTTPS uses, the locale data and
 # charsets, and the screen reader bridge as services at launch, and adds the flight recorder when a recording starts
@@ -87,6 +89,14 @@ function Compare-Messages([hashtable] $englishMessages, [hashtable] $messages, [
         if (-not $englishMessages.ContainsKey($key)) {
             "$languageName has the unknown key $key"
         }
+    }
+}
+
+# Lists every language one place declares and the other lacks, so each language is wired up everywhere it must be
+function Compare-Languages([string[]] $languages, [string[]] $otherLanguages, [string] $source, [string] $otherSource) {
+    foreach ($mismatch in Compare-Object $languages $otherLanguages) {
+        $missingFrom = if ($mismatch.SideIndicator -eq '<=') { $otherSource } else { $source }
+        "Language $($mismatch.InputObject) is missing from $missingFrom"
     }
 }
 
@@ -154,21 +164,6 @@ try {
 
     Write-Host "Using the JDK at $jdkHome (JDK $featureVersion)"
 
-    # Build the native DLLs from the makefile first so distribution holds fresh libraries before packaging
-    Write-Host 'Building native DLLs with make...'
-
-    # The makefile recipe shells out to unix tools (rm, cp, mkdir, g++, windres) that live in msys' bin dirs
-    $msysUsrBin = Split-Path $make -Parent
-    $mingwBin = Join-Path (Split-Path $msysUsrBin -Parent) 'mingw64\bin'
-    $env:PATH = "$msysUsrBin;$mingwBin;$env:PATH"
-
-    # The makefile derives its javac and JDK includes from JAVA_HOME
-    & $make -C $projectDir all
-
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Native DLL build (make) failed'
-    }
-
     # Check every translation before the slow build, so an incomplete language never reaches a package
     Write-Host 'Checking the translations...'
 
@@ -188,28 +183,54 @@ try {
         $translationProblems += @(Compare-Messages $englishMessages $messages $messagesFile.Name)
     }
 
+    # The app only offers the languages its Language enum lists, each by the tag its messages file is named after
+    $enumLanguageTags = [regex]::Matches([IO.File]::ReadAllText($languageSource), '(?m)^\s+[A-Z_]+\("([^"]+)"') |
+        ForEach-Object { $_.Groups[1].Value }
+
+    $translationProblems += @(Compare-Languages $enumLanguageTags $appLanguageTags 'Language.java' 'the messages files')
+
     $englishInstallerFile = Join-Path $installerLanguagesDir 'DisplayHotKeys.English.isl'
     $englishInstallerMessages = Read-Messages $englishInstallerFile 'CustomMessages'
     $installerLanguageTags = @()
+    $installerLanguageNames = @()
 
     foreach ($languageFile in Get-ChildItem (Join-Path $installerLanguagesDir 'DisplayHotKeys.*.isl')) {
+        $installerLanguageNames += $languageFile.BaseName.Substring('DisplayHotKeys.'.Length)
         $installerMessages = Read-Messages $languageFile.FullName 'CustomMessages'
         $installerLanguageTags += $installerMessages['AppLanguageTag']
         $translationProblems += @(Compare-Messages $englishInstallerMessages $installerMessages $languageFile.Name)
     }
 
-    # The installer can only offer a default language the app is translated into, and the reverse
-    $languageMismatches = Compare-Object ($appLanguageTags | Sort-Object) ($installerLanguageTags | Sort-Object)
+    # The installer only offers the languages its [Languages] section pairs with a messages file here
+    $installerSource = [IO.File]::ReadAllText($installerScript)
+    $registeredLanguageNames = [regex]::Matches($installerSource, 'DisplayHotKeys\.(\w+)\.isl') |
+        ForEach-Object { $_.Groups[1].Value }
 
-    foreach ($languageMismatch in $languageMismatches) {
-        $side = if ($languageMismatch.SideIndicator -eq '<=') { 'the installer' } else { 'the app' }
-        $translationProblems += "Language $($languageMismatch.InputObject) is missing from $side"
-    }
+    $translationProblems += @(Compare-Languages $installerLanguageNames $registeredLanguageNames `
+        'the installer languages folder' 'DisplayHotKeysInstaller.iss')
+
+    # The installer can only offer a default language the app is translated into, and the reverse
+    $translationProblems += @(Compare-Languages $appLanguageTags $installerLanguageTags 'the app' 'the installer')
 
     if ($translationProblems) {
         $translationProblems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 
         throw 'The translations are incomplete'
+    }
+
+    # Build the native DLLs from the makefile first so distribution holds fresh libraries before packaging
+    Write-Host 'Building native DLLs with make...'
+
+    # The makefile recipe shells out to unix tools (rm, cp, mkdir, g++, windres) that live in msys' bin dirs
+    $msysUsrBin = Split-Path $make -Parent
+    $mingwBin = Join-Path (Split-Path $msysUsrBin -Parent) 'mingw64\bin'
+    $env:PATH = "$msysUsrBin;$mingwBin;$env:PATH"
+
+    # The makefile derives its javac and JDK includes from JAVA_HOME
+    & $make -C $projectDir all
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Native DLL build (make) failed'
     }
 
     # Verify the remaining packaging inputs exist before building

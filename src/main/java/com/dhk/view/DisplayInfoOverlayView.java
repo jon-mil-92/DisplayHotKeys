@@ -21,15 +21,15 @@ import java.util.List;
 
 import javax.swing.UIManager;
 
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.DisplayInfoOverlay;
+import com.dhk.display.DisplayConfig;
+import com.dhk.display.DisplayModeUtil;
 import com.dhk.localization.Localizer;
 import com.dhk.model.ActiveDisplaySettings;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
-import com.dhk.utility.DisplayModeUtil;
+import com.dhk.overlay.DisplayInfoOverlay;
 
 /**
  * Shows the applied settings of every connected display in a panel at the chosen position and opacity on that display.
