@@ -1016,7 +1016,7 @@ public class SettingsManager {
      *
      * @return The settings file path
      */
-    public static String getSettingsFilePath() {
+    private static String getSettingsFilePath() {
         return System.getProperty(USER_HOME_SYSTEM_PROPERTY) + SETTINGS_FILE_HOME_PATH;
     }
 
