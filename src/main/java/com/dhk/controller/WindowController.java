@@ -20,9 +20,9 @@ import java.awt.event.WindowListener;
 import javax.swing.SwingUtilities;
 
 import com.dhk.model.DhkModel;
-import com.dhk.utility.WindowUtil;
 import com.dhk.view.DhkView;
 import com.dhk.view.MinimizeToTray;
+import com.dhk.window.WindowUtil;
 
 /**
  * Controls the application's window. The window listener is initialized with this class, and it brings up the shared

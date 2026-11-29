@@ -22,9 +22,9 @@ import java.util.function.Consumer;
 import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
-import com.dhk.io.SystemTrayIcon;
 import com.dhk.model.DhkModel;
-import com.dhk.utility.WindowUtil;
+import com.dhk.tray.SystemTrayIcon;
+import com.dhk.window.WindowUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 
 /**

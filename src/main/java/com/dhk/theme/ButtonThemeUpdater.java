@@ -15,9 +15,9 @@
 package com.dhk.theme;
 
 import com.dhk.model.DhkModel;
-import com.dhk.model.button.Button;
-import com.dhk.model.button.ThemeableButton;
 import com.dhk.view.DhkView;
+import com.dhk.view.button.Button;
+import com.dhk.view.button.ThemeableButton;
 
 /**
  * Sets the theme for all of the themeable buttons in the view. It aids in setting the theme of the application.

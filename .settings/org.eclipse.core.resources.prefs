@@ -7,6 +7,7 @@ encoding//src/main/resources/images=UTF-8
 encoding//src/main/resources/localization=UTF-8
 encoding//src/main/resources/localization/Messages.properties=UTF-8
 encoding//src/main/resources/localization/Messages_de.properties=UTF-8
+encoding//src/main/resources/localization/Messages_en.properties=UTF-8
 encoding//src/main/resources/localization/Messages_es.properties=UTF-8
 encoding//src/main/resources/localization/Messages_fr.properties=UTF-8
 encoding//src/main/resources/localization/Messages_it.properties=UTF-8

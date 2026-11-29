@@ -325,15 +325,15 @@ Jonathan R. Miller - jonRock1992@gmail.com
 
 * [Material Symbols] <b>·</b> [Apache License 2.0] <b>·</b> Recolored and edited for Display Hot Keys
 
-* [Ini4j] <b>·</b> [Apache License 2.0]
-
-* [Apache Maven Assembly Plugin] <b>·</b> [Apache License 2.0]
+* [Apache Maven Dependency Plugin] <b>·</b> [Apache License 2.0]
 
 * [Maven Compiler Plugin] <b>·</b> [Apache License 2.0]
 
 Distribution made possible with the following tools:
 
 * [jpackage]
+
+* [jlink]
 
 * [Inno Setup]
 
@@ -401,10 +401,10 @@ If Microsoft Defender SmartScreen shows "Windows protected your PC" when you run
 [FlatLaf - Flat Look and Feel]: https://github.com/JFormDesigner/FlatLaf
 [jsvg]: https://github.com/weisj/jsvg
 [Material Symbols]: https://github.com/google/material-design-icons
-[Ini4j]: https://ini4j.sourceforge.net/
-[Apache Maven Assembly Plugin]: https://maven.apache.org/plugins/maven-assembly-plugin/index.html
+[Apache Maven Dependency Plugin]: https://maven.apache.org/plugins/maven-dependency-plugin/index.html
 [Maven Compiler Plugin]: https://maven.apache.org/plugins/maven-compiler-plugin/index.html
 [jpackage]: https://docs.oracle.com/en/java/javase/21/docs/specs/man/jpackage.html
+[jlink]: https://docs.oracle.com/en/java/javase/21/docs/specs/man/jlink.html
 [Inno Setup]: https://jrsoftware.org/isinfo.php
 [GNU General Public License v3.0]: https://www.gnu.org/licenses/gpl-3.0.html
 [MIT License]: https://mit-license.org

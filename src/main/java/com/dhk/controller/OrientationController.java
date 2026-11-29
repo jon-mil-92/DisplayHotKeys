@@ -16,14 +16,14 @@ package com.dhk.controller;
 
 import javax.swing.JOptionPane;
 
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayModeInverter;
 import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
-import com.dhk.utility.DisplayModeInverter;
-import com.dhk.view.ConfirmationDialog;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.dialog.ConfirmationDialog;
 
 /**
  * Controls the orientation mode combo boxes. Listeners are added to the corresponding view components so that when a

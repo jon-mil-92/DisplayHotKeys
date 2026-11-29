@@ -1,9 +1,10 @@
-# Builds the Display Hot Keys jpackage app-image and injects the UAC/DPI manifest into the launcher
+# Builds the Display Hot Keys app image, which links the app into its own runtime with a class archive of every class
+# in it, and injects the UAC/DPI manifest into the launcher
 
 $ErrorActionPreference = 'Stop'
 $distDir = $PSScriptRoot
 $projectDir = Split-Path $distDir -Parent
-$version = '5.0.0'
+$version = '5.1.0'
 $jarName = "DisplayHotKeys-$version.jar"
 $copyright = "Copyright $([char]0x00A9) 2024-2026 Jonathan R. Miller"
 $inputDir = Join-Path $distDir 'input'
@@ -11,6 +12,10 @@ $outDir = Join-Path $distDir 'jpackage-out'
 $appImage = Join-Path $outDir 'DisplayHotKeys'
 $installerLicense = Join-Path $outDir 'InstallerLicense.txt'
 $appExe = Join-Path $appImage 'DisplayHotKeys.exe'
+$classArchiveName = 'DisplayHotKeys.jsa'
+$runtimeImage = Join-Path $outDir 'runtime'
+$mainModule = 'com.dhk/com.dhk.main.DhkDriver'
+$flatLafDllName = 'flatlaf-windows-x86_64.dll'
 $manifest = Join-Path $distDir 'DisplayHotKeys.manifest'
 $icon = Join-Path $distDir 'dhk.ico'
 $resourceDir = Join-Path $distDir 'jpackage-resources'
@@ -21,7 +26,14 @@ $startLauncherName = 'DisplayHotKeysLauncher.exe'
 $startLauncher = Join-Path $distDir $startLauncherName
 $uninstallScript = Join-Path $distDir 'uninstall.bat'
 $messagesDir = Join-Path $projectDir 'src\main\resources\localization'
+$languageSource = Join-Path $projectDir 'src\main\java\com\dhk\localization\Language.java'
 $installerLanguagesDir = Join-Path $distDir 'languages'
+$installerScript = Join-Path $distDir 'DisplayHotKeysInstaller.iss'
+
+# Modules the app's module graph cannot name. The JVM binds the security providers HTTPS uses, the locale data and
+# charsets, and the screen reader bridge as services at launch, and adds the flight recorder when a recording starts
+$runtimeOnlyModules = @('jdk.crypto.ec', 'jdk.crypto.mscapi', 'jdk.charsets', 'jdk.localedata', 'jdk.accessibility',
+    'jdk.jfr')
 
 # The license and its additional terms live at the project root, while the readme and third-party licenses ship from
 # the distribution folder
@@ -80,6 +92,14 @@ function Compare-Messages([hashtable] $englishMessages, [hashtable] $messages, [
     }
 }
 
+# Lists every language one place declares and the other lacks, so each language is wired up everywhere it must be
+function Compare-Languages([string[]] $languages, [string[]] $otherLanguages, [string] $source, [string] $otherSource) {
+    foreach ($mismatch in Compare-Object $languages $otherLanguages) {
+        $missingFrom = if ($mismatch.SideIndicator -eq '<=') { $otherSource } else { $source }
+        "Language $($mismatch.InputObject) is missing from $missingFrom"
+    }
+}
+
 try {
     # Resolve required tools without assuming a fixed drive or PATH layout
     $mvn = (Get-Command mvn -ErrorAction SilentlyContinue).Source
@@ -95,15 +115,20 @@ try {
         throw 'make not found on PATH (install msys2/mingw make or add it to PATH)'
     }
 
-    # Prefer the JDK named by JAVA_HOME, else fall back to jpackage on PATH
-    if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\jpackage.exe'))) {
-        $jpackage = Join-Path $env:JAVA_HOME 'bin\jpackage.exe'
-    } else {
-        $jpackage = (Get-Command jpackage -ErrorAction SilentlyContinue).Source
+    # Every JDK tool comes from JAVA_HOME, so the runtime, its archive, and the launcher all match one JDK
+    if (-not ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe')))) {
+        throw 'JAVA_HOME is not set to a valid JDK (bin\java.exe not found)'
     }
 
-    if (-not $jpackage) {
-        throw 'jpackage not found (set JAVA_HOME to a JDK 21 or add jpackage to PATH)'
+    $jdkHome = $env:JAVA_HOME
+    $jpackage = Join-Path $jdkHome 'bin\jpackage.exe'
+    $jlink = Join-Path $jdkHome 'bin\jlink.exe'
+    $jimage = Join-Path $jdkHome 'bin\jimage.exe'
+
+    foreach ($jdkTool in @($jpackage, $jlink, $jimage)) {
+        if (-not (Test-Path $jdkTool)) {
+            throw "JAVA_HOME has no $(Split-Path $jdkTool -Leaf), so it is not a full JDK: $jdkHome"
+        }
     }
 
     # Find the newest Windows SDK mt.exe under Program Files on whatever drive Windows uses
@@ -117,18 +142,12 @@ try {
         throw 'mt.exe not found (install the Windows 10/11 SDK)'
     }
 
-    # Bundle the builder's JAVA_HOME as the app runtime; it must be a JDK 21 (the app targets release 21)
-    if (-not ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe')))) {
-        throw 'JAVA_HOME is not set to a valid JDK (bin\java.exe not found)'
-    }
-
-    $runtime = $env:JAVA_HOME
-
-    # Read the feature version from the JDK release file rather than spawning java.exe
-    $releaseFile = Join-Path $runtime 'release'
+    # The app targets release 21, so the JDK it is linked from must be a JDK 21. The release file says which version
+    # it is without spawning java.exe
+    $releaseFile = Join-Path $jdkHome 'release'
 
     if (-not (Test-Path $releaseFile)) {
-        throw "Cannot verify the JDK version: no release file at $runtime"
+        throw "Cannot verify the JDK version: no release file at $jdkHome"
     }
 
     $versionLine = Get-Content $releaseFile | Where-Object { $_ -like 'JAVA_VERSION=*' } | Select-Object -First 1
@@ -140,10 +159,64 @@ try {
     $featureVersion = [int]$Matches[1]
 
     if ($featureVersion -ne 21) {
-        throw "JAVA_HOME must be a JDK 21, but found JDK $featureVersion at $runtime"
+        throw "JAVA_HOME must be a JDK 21, but found JDK $featureVersion at $jdkHome"
     }
 
-    Write-Host "Using JAVA_HOME runtime: $runtime (JDK $featureVersion)"
+    Write-Host "Using the JDK at $jdkHome (JDK $featureVersion)"
+
+    # Check every translation before the slow build, so an incomplete language never reaches a package
+    Write-Host 'Checking the translations...'
+
+    $translationProblems = @()
+    $englishMessages = Read-Messages (Join-Path $messagesDir 'Messages.properties') ''
+    $appLanguageTags = @('en')
+
+    # English is the base, so its own file holds no messages and only keeps the lookup off the Windows language
+    $translationFiles = Get-ChildItem (Join-Path $messagesDir 'Messages_*.properties') |
+        Where-Object { $_.Name -ne 'Messages_en.properties' }
+
+    foreach ($messagesFile in $translationFiles) {
+        $languageSuffix = $messagesFile.BaseName.Substring('Messages_'.Length)
+        $appLanguageTags += $languageSuffix.Replace('_', '-')
+
+        $messages = Read-Messages $messagesFile.FullName ''
+        $translationProblems += @(Compare-Messages $englishMessages $messages $messagesFile.Name)
+    }
+
+    # The app only offers the languages its Language enum lists, each by the tag its messages file is named after
+    $enumLanguageTags = [regex]::Matches([IO.File]::ReadAllText($languageSource), '(?m)^\s+[A-Z_]+\("([^"]+)"') |
+        ForEach-Object { $_.Groups[1].Value }
+
+    $translationProblems += @(Compare-Languages $enumLanguageTags $appLanguageTags 'Language.java' 'the messages files')
+
+    $englishInstallerFile = Join-Path $installerLanguagesDir 'DisplayHotKeys.English.isl'
+    $englishInstallerMessages = Read-Messages $englishInstallerFile 'CustomMessages'
+    $installerLanguageTags = @()
+    $installerLanguageNames = @()
+
+    foreach ($languageFile in Get-ChildItem (Join-Path $installerLanguagesDir 'DisplayHotKeys.*.isl')) {
+        $installerLanguageNames += $languageFile.BaseName.Substring('DisplayHotKeys.'.Length)
+        $installerMessages = Read-Messages $languageFile.FullName 'CustomMessages'
+        $installerLanguageTags += $installerMessages['AppLanguageTag']
+        $translationProblems += @(Compare-Messages $englishInstallerMessages $installerMessages $languageFile.Name)
+    }
+
+    # The installer only offers the languages its [Languages] section pairs with a messages file here
+    $installerSource = [IO.File]::ReadAllText($installerScript)
+    $registeredLanguageNames = [regex]::Matches($installerSource, 'DisplayHotKeys\.(\w+)\.isl') |
+        ForEach-Object { $_.Groups[1].Value }
+
+    $translationProblems += @(Compare-Languages $installerLanguageNames $registeredLanguageNames `
+        'the installer languages folder' 'DisplayHotKeysInstaller.iss')
+
+    # The installer can only offer a default language the app is translated into, and the reverse
+    $translationProblems += @(Compare-Languages $appLanguageTags $installerLanguageTags 'the app' 'the installer')
+
+    if ($translationProblems) {
+        $translationProblems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+
+        throw 'The translations are incomplete'
+    }
 
     # Build the native DLLs from the makefile first so distribution holds fresh libraries before packaging
     Write-Host 'Building native DLLs with make...'
@@ -158,45 +231,6 @@ try {
 
     if ($LASTEXITCODE -ne 0) {
         throw 'Native DLL build (make) failed'
-    }
-
-    # Check every translation before the slow build, so an incomplete language never reaches a package
-    Write-Host 'Checking the translations...'
-
-    $translationProblems = @()
-    $englishMessages = Read-Messages (Join-Path $messagesDir 'Messages.properties') ''
-    $appLanguageTags = @('en')
-
-    foreach ($messagesFile in Get-ChildItem (Join-Path $messagesDir 'Messages_*.properties')) {
-        $languageSuffix = $messagesFile.BaseName.Substring('Messages_'.Length)
-        $appLanguageTags += $languageSuffix.Replace('_', '-')
-
-        $messages = Read-Messages $messagesFile.FullName ''
-        $translationProblems += @(Compare-Messages $englishMessages $messages $messagesFile.Name)
-    }
-
-    $englishInstallerFile = Join-Path $installerLanguagesDir 'DisplayHotKeys.English.isl'
-    $englishInstallerMessages = Read-Messages $englishInstallerFile 'CustomMessages'
-    $installerLanguageTags = @()
-
-    foreach ($languageFile in Get-ChildItem (Join-Path $installerLanguagesDir 'DisplayHotKeys.*.isl')) {
-        $installerMessages = Read-Messages $languageFile.FullName 'CustomMessages'
-        $installerLanguageTags += $installerMessages['AppLanguageTag']
-        $translationProblems += @(Compare-Messages $englishInstallerMessages $installerMessages $languageFile.Name)
-    }
-
-    # The installer can only offer a default language the app is translated into, and the reverse
-    $languageMismatches = Compare-Object ($appLanguageTags | Sort-Object) ($installerLanguageTags | Sort-Object)
-
-    foreach ($languageMismatch in $languageMismatches) {
-        $side = if ($languageMismatch.SideIndicator -eq '<=') { 'the installer' } else { 'the app' }
-        $translationProblems += "Language $($languageMismatch.InputObject) is missing from $side"
-    }
-
-    if ($translationProblems) {
-        $translationProblems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-
-        throw 'The translations are incomplete'
     }
 
     # Verify the remaining packaging inputs exist before building
@@ -218,8 +252,9 @@ try {
         }
     }
 
-    # Build the fat jar (jpackage bundles this single jar-with-dependencies)
-    Write-Host 'Building fat jar with Maven...'
+    # Maven packages the app module and copies its libraries beside it, and jlink links them all into the runtime, so
+    # no jar ships in the app image
+    Write-Host 'Building the app module and its libraries for jlink with Maven...'
 
     & $mvn -f (Join-Path $projectDir 'pom.xml') clean package
 
@@ -227,13 +262,147 @@ try {
         throw 'Maven build failed'
     }
 
-    # Stage the jpackage input
+    # Stage the jpackage input, which the app folder receives beside the runtime that holds the app itself
     New-Item -ItemType Directory -Path $inputDir | Out-Null
-    Copy-Item (Join-Path $projectDir "target\$jarName") $inputDir
 
     foreach ($dll in $dllNames) {
         Copy-Item (Join-Path $distDir $dll) $inputDir
     }
+
+    # Link the app and its libraries into their own runtime. The class archive checks that runtime's module image by
+    # size alone, so no timestamp that a copy or an unzip changes can turn the archive away
+    Write-Host 'Linking the runtime...'
+
+    $jmodsDir = Join-Path $jdkHome 'jmods'
+
+    if (-not (Test-Path $jmodsDir)) {
+        throw "JAVA_HOME has no jmods folder, which jlink needs: $jdkHome"
+    }
+
+    $appJar = Join-Path $projectDir "target\$jarName"
+    $modulesDir = Join-Path $projectDir 'target\modules'
+    $rootModules = (@('com.dhk') + $runtimeOnlyModules) -join ','
+
+    # Locale data is only kept for the languages the app is translated into
+    $appLocales = ($appLanguageTags | ForEach-Object { $_.Split('-')[0] } | Sort-Object -Unique) -join ','
+
+    & $jlink --module-path "$jmodsDir;$appJar;$modulesDir" --add-modules $rootModules "--include-locales=$appLocales" `
+        --no-header-files --no-man-pages --output $runtimeImage
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'jlink failed'
+    }
+
+    # The archive holds every class in the runtime, so it needs no record of what the app loads. The JDK's own list goes
+    # first to keep what its default archive holds, such as the pregenerated lambda forms
+    Write-Host 'Building the class archive...'
+
+    $classListLines = [Collections.Generic.List[string]]::new()
+    $listedClasses = [Collections.Generic.HashSet[string]]::new()
+
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $runtimeImage 'lib\classlist'))) {
+        if ($line -and -not $line.StartsWith('#')) {
+            $classListLines.Add($line)
+            $null = $listedClasses.Add($line.Split(' ')[0])
+        }
+    }
+
+    $imageEntries = & $jimage list (Join-Path $runtimeImage 'lib\modules')
+
+    if ($LASTEXITCODE -ne 0) {
+        throw 'jimage could not list the runtime'
+    }
+
+    foreach ($imageEntry in $imageEntries) {
+        $entryName = $imageEntry.Trim()
+
+        if ($entryName.EndsWith('.class') -and $entryName -ne 'module-info.class' -and
+            -not $entryName.StartsWith('META-INF/')) {
+            $className = $entryName.Substring(0, $entryName.Length - '.class'.Length)
+
+            if ($listedClasses.Add($className)) {
+                $classListLines.Add($className)
+            }
+        }
+    }
+
+    # The JVM reads the list line by line, so it is written with plain line feeds
+    $classListFile = Join-Path $outDir 'DisplayHotKeys.classlist'
+    [IO.File]::WriteAllText($classListFile, ($classListLines -join "`n") + "`n")
+
+    # The archive only applies under the collector it was dumped with, so the launcher and the dump share these options
+    $gcOptions = @('-XX:+UseZGC', '-XX:+ZGenerational')
+    $classArchive = Join-Path $inputDir $classArchiveName
+    $runtimeJava = Join-Path $runtimeImage 'bin\java.exe'
+
+    $dumpOutput = & $runtimeJava @gcOptions -Xshare:dump "-XX:SharedClassListFile=$classListFile" `
+        "-XX:SharedArchiveFile=$classArchive" --add-modules com.dhk
+
+    if ($LASTEXITCODE -ne 0) {
+        $dumpOutput | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+
+        throw 'The class archive dump failed'
+    }
+
+    # The JDK only declines the flight recorder's event classes, so any other class it skips is missing from the archive
+    $skippedClasses = @($dumpOutput | Select-String 'Skipping (\S+): ' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value } |
+        Where-Object { -not ($_.StartsWith('jdk/jfr/') -or $_.StartsWith('jdk/internal/event/')) } |
+        Sort-Object -Unique)
+
+    if ($skippedClasses) {
+        $skippedClasses | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+
+        throw 'The class archive is missing classes the runtime holds'
+    }
+
+    # The JVM writes the archive read-only, which would block the installer and a portable copy from replacing it
+    Set-ItemProperty -Path $classArchive -Name IsReadOnly -Value $false
+    Remove-Item $classListFile
+
+    Write-Host "Class archive: $([math]::Round((Get-Item $classArchive).Length / 1MB, 1)) MB"
+
+    # FlatLaf loads its native library from the app folder, instead of writing a copy to the temp folder every launch
+    Write-Host 'Extracting the FlatLaf native library...'
+
+    $flatLafJar = Get-ChildItem (Join-Path $modulesDir 'flatlaf-[0-9]*.jar') | Select-Object -First 1
+
+    if (-not $flatLafJar) {
+        throw "No FlatLaf jar found in $modulesDir"
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+    $flatLafArchive = [IO.Compression.ZipFile]::OpenRead($flatLafJar.FullName)
+
+    try {
+        $flatLafDllEntry = $flatLafArchive.GetEntry("com/formdev/flatlaf/natives/$flatLafDllName")
+
+        if (-not $flatLafDllEntry) {
+            throw "The FlatLaf jar holds no $flatLafDllName"
+        }
+
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($flatLafDllEntry, (Join-Path $inputDir $flatLafDllName))
+    } finally {
+        $flatLafArchive.Dispose()
+    }
+
+    # The archive is mapped where it was dumped, since moving it would make each page a private copy. FlatLaf finds its
+    # native library through the library path, and the app reads the archive ahead to warm the file cache
+    $javaOptions = @(
+        '--enable-native-access=com.dhk,com.formdev.flatlaf',
+        '-Djava.library.path=$APPDIR',
+        '-Dflatlaf.nativeLibraryPath=system',
+        '-Xms48m',
+        '-Xmx384m'
+    ) + $gcOptions + @(
+        '-XX:SoftMaxHeapSize=256m',
+        '-XX:ZUncommitDelay=30',
+        "-XX:SharedArchiveFile=`$APPDIR\$classArchiveName",
+        '-XX:+UnlockDiagnosticVMOptions',
+        '-XX:ArchiveRelocationMode=0',
+        "-Ddhk.classArchive=`$APPDIR\$classArchiveName"
+    )
 
     $jpackageArgs = @(
         '--type', 'app-image',
@@ -245,19 +414,14 @@ try {
         '--icon', $icon,
         '--resource-dir', $resourceDir,
         '--input', $inputDir,
-        '--main-jar', $jarName,
-        '--main-class', 'com.dhk.main.DhkDriver',
-        '--runtime-image', $runtime,
-        '--dest', $outDir,
-        '--java-options', '--enable-native-access=ALL-UNNAMED',
-        '--java-options', '-Djava.library.path=$APPDIR',
-        '--java-options', '-Xms48m',
-        '--java-options', '-Xmx384m',
-        '--java-options', '-XX:+UseZGC',
-        '--java-options', '-XX:+ZGenerational',
-        '--java-options', '-XX:SoftMaxHeapSize=256m',
-        '--java-options', '-XX:ZUncommitDelay=30'
+        '--module', $mainModule,
+        '--runtime-image', $runtimeImage,
+        '--dest', $outDir
     )
+
+    foreach ($javaOption in $javaOptions) {
+        $jpackageArgs += '--java-options', $javaOption
+    }
 
     Write-Host 'Running jpackage...'
 
@@ -267,7 +431,10 @@ try {
         throw 'jpackage failed'
     }
 
-    # jpackage marks the app executable read-only, which blocks the resource rewrite; clear it first
+    # The image holds its own copy of the runtime, so the linked one was only staging
+    Remove-Item $runtimeImage -Recurse -Force
+
+    # jpackage marks the app executable read-only, which would block the resource rewrite, so that flag is cleared first
     Set-ItemProperty -Path $appExe -Name IsReadOnly -Value $false
 
     # Replace the first resource with the manifest that raises the app to the rights it needs
@@ -277,6 +444,24 @@ try {
 
     if ($LASTEXITCODE -ne 0) {
         throw 'mt.exe manifest injection failed'
+    }
+
+    # The archive must map where it was dumped, which also catches a JDK update that drops the relocation option
+    Write-Host 'Checking that the class archive maps where it was dumped...'
+
+    $imageAppDir = Join-Path $appImage 'app'
+    $imageJava = Join-Path $appImage 'runtime\bin\java.exe'
+    $checkOptions = @($javaOptions | ForEach-Object { $_.Replace('$APPDIR', $imageAppDir) })
+
+    # The app module is added so the native access option names a module the check resolves. The version goes to the
+    # same output as the log, so it is only printed when the check fails
+    $mappingLog = @(& $imageJava @checkOptions --add-modules com.dhk -Xshare:on -Xlog:cds --version)
+
+    if ($LASTEXITCODE -ne 0 -or -not ($mappingLog -match 'Mapped static +region') -or
+        ($mappingLog -match 'alternative address')) {
+        $mappingLog | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+
+        throw 'The class archive did not map where it was dumped'
     }
 
     # Place the unelevated launcher beside the app executable so shortcuts start the app without a consent prompt
@@ -321,9 +506,12 @@ try {
     # Report the failure through the exit code so a caller chaining this script can detect it
     $buildExitCode = 1
 } finally {
-    # Keep the window open when double-clicked so the build output stays readable
-    Write-Host ''
-    Read-Host 'Press Enter to close this window'
+    # Keep a double-clicked window open so the build output stays readable. A caller with no console to press Enter in
+    # skips the wait, so it gets the build's exit code instead of a failed prompt
+    if (-not [Console]::IsInputRedirected -and [Environment]::GetCommandLineArgs() -notcontains '-NonInteractive') {
+        Write-Host ''
+        Read-Host 'Press Enter to close this window'
+    }
 
     exit $buildExitCode
 }

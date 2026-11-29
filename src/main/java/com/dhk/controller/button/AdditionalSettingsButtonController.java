@@ -22,15 +22,15 @@ import javax.swing.SwingUtilities;
 import com.dhk.controller.DhkController;
 import com.dhk.controller.HotKeysController;
 import com.dhk.controller.IController;
-import com.dhk.io.RunOnStartupManager;
-import com.dhk.io.SettingsManager;
 import com.dhk.localization.Language;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
-import com.dhk.view.AdditionalSettingsDialog;
-import com.dhk.view.ConfirmationDialog;
+import com.dhk.settings.SettingsManager;
+import com.dhk.startup.RunOnStartupManager;
 import com.dhk.view.DhkView;
-import com.dhk.view.RunOnStartupNoticeDialog;
+import com.dhk.view.dialog.AdditionalSettingsDialog;
+import com.dhk.view.dialog.ConfirmationDialog;
+import com.dhk.view.dialog.RunOnStartupNoticeDialog;
 
 /**
  * Controls the Additional Settings button and the dialog it shows, which holds settings that affect all displays. Each

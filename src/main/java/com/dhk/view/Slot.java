@@ -25,13 +25,16 @@ import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingConstants;
 
+import com.dhk.display.DisplayModeUtil;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
-import com.dhk.model.button.Button;
-import com.dhk.model.button.ButtonProperties;
-import com.dhk.utility.DisplayModeUtil;
+import com.dhk.view.button.Button;
+import com.dhk.view.button.ButtonProperties;
+import com.dhk.view.button.ChangeHotKeyButton;
+import com.dhk.view.component.CenteredComboBox;
+import com.dhk.view.component.HotKeyLabel;
 
 /**
  * Defines the view components of a Slot.

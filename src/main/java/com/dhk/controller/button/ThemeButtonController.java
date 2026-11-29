@@ -15,12 +15,12 @@
 package com.dhk.controller.button;
 
 import com.dhk.controller.IController;
-import com.dhk.io.SettingsManager;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ButtonThemeUpdater;
 import com.dhk.theme.ThemeUpdater;
-import com.dhk.utility.WindowUtil;
 import com.dhk.view.DhkView;
+import com.dhk.window.WindowUtil;
 
 /**
  * Controls the Theme button. Listeners are added to the corresponding view component so that when the Theme button is

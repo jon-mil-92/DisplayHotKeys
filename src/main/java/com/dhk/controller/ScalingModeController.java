@@ -14,8 +14,8 @@
  */
 package com.dhk.controller;
 
-import com.dhk.io.SettingsManager;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
 
 /**

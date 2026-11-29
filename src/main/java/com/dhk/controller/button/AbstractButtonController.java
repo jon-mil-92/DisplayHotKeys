@@ -20,7 +20,7 @@ import java.awt.event.FocusListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-import com.dhk.model.button.AbstractButton;
+import com.dhk.view.button.AbstractButton;
 
 /**
  * Provides a method to initialize the state change listeners for a button.

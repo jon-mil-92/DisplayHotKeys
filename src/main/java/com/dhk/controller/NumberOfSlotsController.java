@@ -14,10 +14,10 @@
  */
 package com.dhk.controller;
 
-import com.dhk.io.SettingsManager;
 import com.dhk.model.DhkModel;
-import com.dhk.utility.WindowUtil;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.window.WindowUtil;
 
 /**
  * Controls the combo box for the number of active hot key slots. Listeners are added to the corresponding view

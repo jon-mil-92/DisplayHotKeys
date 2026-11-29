@@ -20,14 +20,14 @@ import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 
 import com.dhk.controller.DhkController;
-import com.dhk.controller.NativeHookInstaller;
-import com.dhk.io.SettingsManager;
-import com.dhk.io.SingleInstanceLock;
+import com.dhk.input.NativeHookInstaller;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
+import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ThemeUpdater;
-import com.dhk.view.AlreadyRunningDialog;
 import com.dhk.view.DhkView;
+import com.dhk.view.component.LanguageListCellRenderer;
+import com.dhk.view.dialog.AlreadyRunningDialog;
 
 /**
  * The main driver for Display Hot Keys that starts the model, view, and controller on the AWT event dispatch thread.
@@ -55,6 +55,9 @@ public class DhkDriver {
      *            - Command line arguments
      */
     public static void main(final String[] args) {
+        // Read the class archive ahead first, so the classes startup loads come from memory instead of a cold disk
+        ClassArchivePreloader.startPreload();
+
         /*
          * Disable the Direct3D pipeline before any UI/graphics init latches it, or frame corruption may occur after
          * interacting with components in the view
@@ -121,6 +124,9 @@ public class DhkDriver {
 
         controller.initController();
         controller.initListeners();
+
+        // The frame's own fonts are loaded by now, so the preload never holds the font lock while they are looked up
+        LanguageListCellRenderer.preloadLanguageFonts(view.getFrame().getRootPane());
     }
 
 }

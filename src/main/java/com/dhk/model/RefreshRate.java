@@ -16,6 +16,8 @@ package com.dhk.model;
 
 import java.util.Objects;
 
+import com.dhk.localization.Localizer;
+
 /**
  * An immutable exact refresh rate held as a rational (numerator / denominator) so a fractional rate such as 119.88 Hz
  * (120000 / 1001) is represented without loss. It is the refresh-rate half of a {@link DisplayMode}, letting the view
@@ -70,8 +72,8 @@ public class RefreshRate {
 
     /**
      * Formats a rational refresh rate as a whole number when it is exactly integral, otherwise to two decimal places so
-     * a fractional NTSC rate reads the way Windows Display Settings shows it (for example 119.88). The returned value
-     * carries no unit; callers append their own.
+     * a fractional NTSC rate reads the way Windows Display Settings shows it (for example 119.88), with the decimal
+     * separator of the app's language. The returned value carries no unit, so callers append their own.
      *
      * @param numerator
      *            - The numerator of the refresh rate to format
@@ -87,7 +89,8 @@ public class RefreshRate {
             return Integer.toString((int) Math.rint(refreshRateHz));
         }
 
-        return String.format("%.2f", refreshRateHz);
+        // The runtime only holds number formats for the app's languages, so the Windows format language is never used
+        return String.format(Localizer.getLanguage().getLocale(), "%.2f", refreshRateHz);
     }
 
     @Override

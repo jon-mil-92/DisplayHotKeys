@@ -17,8 +17,8 @@ package com.dhk.model;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayConfig;
+import com.dhk.settings.SettingsManager;
 
 /**
  * Defines the primary model of Display Hot Keys. Each slot in the application is initialized here.

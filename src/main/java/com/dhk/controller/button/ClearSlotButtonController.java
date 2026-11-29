@@ -16,11 +16,11 @@ package com.dhk.controller.button;
 
 import com.dhk.controller.DhkController;
 import com.dhk.controller.IController;
-import com.dhk.io.DisplayConfig;
-import com.dhk.io.SettingsManager;
+import com.dhk.display.DisplayConfig;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
 
 /**

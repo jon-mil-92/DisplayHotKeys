@@ -14,7 +14,7 @@
  */
 package com.dhk.model;
 
-import com.dhk.io.DisplaySettingsRequest;
+import com.dhk.display.DisplaySettingsRequest;
 
 /**
  * Defines the model for a Slot. The display mode, DPI scale percentage, scaling mode, orientation mode, and hot key for

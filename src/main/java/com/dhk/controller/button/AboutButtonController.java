@@ -15,8 +15,8 @@
 package com.dhk.controller.button;
 
 import com.dhk.controller.IController;
-import com.dhk.view.AboutDialog;
 import com.dhk.view.DhkView;
+import com.dhk.view.dialog.AboutDialog;
 
 /**
  * Controls the About button. Listeners are added to the corresponding view component so that when the About button is

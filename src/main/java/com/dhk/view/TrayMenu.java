@@ -22,8 +22,8 @@ import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
 import javax.swing.UIManager;
 
-import com.dhk.io.SystemTrayIcon;
 import com.dhk.localization.Localizer;
+import com.dhk.tray.SystemTrayIcon;
 import com.formdev.flatlaf.util.UIScale;
 
 /**
