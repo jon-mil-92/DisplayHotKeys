@@ -38,15 +38,10 @@ public class Localizer {
     private static ResourceBundle messages;
 
     /**
-     * Base name of the message bundles, where the English messages are the base and each other language has its own.
+     * Base name of the message bundles, where the English messages are the base and each language has its own file. The
+     * English file is empty, since finding one for every language is what keeps the lookup off the Windows language.
      */
     private static final String MESSAGES_BASE_NAME = "com.dhk.localization.Messages";
-
-    /**
-     * Bundle lookup that never consults the Windows language, so a language only ever falls back to the English base.
-     */
-    private static final ResourceBundle.Control MESSAGES_CONTROL = ResourceBundle.Control
-            .getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
 
     /**
      * Default constructor for the {@link Localizer} class.
@@ -66,7 +61,7 @@ public class Localizer {
             return;
         }
 
-        messages = ResourceBundle.getBundle(MESSAGES_BASE_NAME, language.getLocale(), MESSAGES_CONTROL);
+        messages = ResourceBundle.getBundle(MESSAGES_BASE_NAME, language.getLocale());
         selectedLanguage = language;
 
         FlatLaf.setPreferredFontFamily(language.getFontFamily());

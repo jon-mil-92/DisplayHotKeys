@@ -21,8 +21,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import org.ini4j.Wini;
-
 import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayMode;
 
@@ -37,7 +35,7 @@ public class SettingsValidator {
 
     private SettingsManager settingsMgr;
     private DisplayConfig displayConfig;
-    private Wini ini;
+    private IniFile ini;
     private String[] displayIds;
     private Map<String, DisplayMode[]> landscapeDisplayModesMap;
     private Map<String, DisplayMode[]> portraitDisplayModesMap;
@@ -143,7 +141,7 @@ public class SettingsValidator {
      *            - The value to write for the property
      */
     private void repairProperty(String section, String key, Object value) {
-        ini.put(section, key, value);
+        ini.put(section, key, String.valueOf(value));
 
         repairedProperty = true;
     }
@@ -534,11 +532,11 @@ public class SettingsValidator {
             repairProperty(iniSection, SettingsManager.HOT_KEY_SIZE_PROPERTY, 0);
         }
 
-        int validatedHotKeySize = ini.get(iniSection, SettingsManager.HOT_KEY_SIZE_PROPERTY, int.class);
+        int validatedHotKeySize = ini.getInt(iniSection, SettingsManager.HOT_KEY_SIZE_PROPERTY);
         int numOfSetKeys = 0;
 
         for (int keyId = 1; keyId <= 3; keyId++) {
-            int validatedKeyCode = ini.get(iniSection, SettingsManager.keyProperty(keyId), int.class);
+            int validatedKeyCode = ini.getInt(iniSection, SettingsManager.keyProperty(keyId));
 
             if (validatedKeyCode != UNSET_KEY_CODE) {
                 numOfSetKeys++;

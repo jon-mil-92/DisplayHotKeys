@@ -14,17 +14,14 @@
  */
 package com.dhk.io;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-
-import org.ini4j.Wini;
 
 import com.dhk.localization.Language;
 import com.dhk.model.DisplayMode;
@@ -40,20 +37,24 @@ import com.dhk.model.Key;
  */
 public class SettingsManager {
 
-    private Wini ini;
     private DisplayConfig displayConfig;
     private int numOfConnectedDisplays;
     private String[] displayIds;
     private int[] displayNumbers;
     private Map<String, DisplayMode[]> landscapeDisplayModesMap;
     private Map<String, DisplayMode[]> portraitDisplayModesMap;
-    private File settingsFile;
 
     /**
      * Identifier the installer writes on every install, read once at launch so every later validation can record it
      * without reading the installer's file again, or null when no installer set this copy up.
      */
     private static String installId;
+
+    /**
+     * Settings file shared by the launch readers and the settings manager, so the file is only read again once it
+     * changes on disk.
+     */
+    private static IniFile ini;
 
     /**
      * Most slots each display can show in the slot table.
@@ -71,9 +72,9 @@ public class SettingsManager {
     private static final String SETTINGS_FILE_HOME_PATH = "\\Documents\\DisplayHotKeys\\settings.ini";
 
     /**
-     * Section line found only in the settings files of early versions, whose format is rebuilt from scratch.
+     * Section found only in the settings files of early versions, whose format is rebuilt from scratch.
      */
-    private static final String OLD_FORMAT_SECTION_LINE = "[Slot1]";
+    private static final String OLD_FORMAT_SECTION = "Slot1";
 
     /**
      * System property the packaged launcher sets to the application executable's path, which a development run lacks.
@@ -273,7 +274,7 @@ public class SettingsManager {
      * @return The value for the dark mode property
      */
     public boolean getIniDarkMode() {
-        return ini.get(APPLICATION_SECTION, DARK_MODE_PROPERTY, boolean.class);
+        return ini.getBoolean(APPLICATION_SECTION, DARK_MODE_PROPERTY);
     }
 
     /**
@@ -295,7 +296,7 @@ public class SettingsManager {
      * @return The saved dark mode value, or false when it cannot be read
      */
     public static boolean getSavedDarkMode() {
-        return Boolean.parseBoolean(readApplicationSettings(new File(getSettingsFilePath())).get(DARK_MODE_PROPERTY));
+        return Boolean.parseBoolean(getApplicationSettings(loadSettings()).get(DARK_MODE_PROPERTY));
     }
 
     /**
@@ -318,7 +319,7 @@ public class SettingsManager {
      * @return The language to show at launch
      */
     public static Language getStartupLanguage() {
-        Map<String, String> savedSettings = readApplicationSettings(new File(getSettingsFilePath()));
+        Map<String, String> savedSettings = getApplicationSettings(loadSettings());
         Map<String, String> installerDefaults = Map.of();
 
         // Only the packaged launcher sets the executable path, and the installer writes its defaults beside it
@@ -326,7 +327,7 @@ public class SettingsManager {
 
         if (appExePath != null) {
             installerDefaults = readApplicationSettings(
-                    new File(new File(appExePath).getParentFile(), INSTALLER_DEFAULTS_FILE_NAME));
+                    Path.of(appExePath).resolveSibling(INSTALLER_DEFAULTS_FILE_NAME));
         }
 
         Language savedLanguage = Language.fromTag(savedSettings.get(LANGUAGE_PROPERTY));
@@ -388,23 +389,43 @@ public class SettingsManager {
     }
 
     /**
-     * Reads the application section straight from an ini file, so a caller that needs several of its properties parses
-     * the file only once.
+     * Loads the settings file unless the shared copy still matches it on disk, rebuilding a file left by an early
+     * version from scratch.
      *
-     * @param iniFile
-     *            - The ini file to read
+     * @return The settings file, or null if it could not be read
+     */
+    private static IniFile loadSettings() {
+        if (ini != null && ini.isCurrent()) {
+            return ini;
+        }
+
+        Path settingsPath = Path.of(getSettingsFilePath());
+
+        try {
+            ini = IniFile.load(settingsPath);
+
+            if (ini.getSection(OLD_FORMAT_SECTION) != null) {
+                Files.delete(settingsPath);
+                ini = IniFile.load(settingsPath);
+            }
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+
+        return ini;
+    }
+
+    /**
+     * Reads the application section straight from an ini file that is only read at launch.
+     *
+     * @param iniPath
+     *            - The path of the ini file to read
      *
      * @return The properties of the application section, empty when the file or section is missing or unreadable
      */
-    private static Map<String, String> readApplicationSettings(File iniFile) {
-        if (!iniFile.exists()) {
-            return Map.of();
-        }
-
+    private static Map<String, String> readApplicationSettings(Path iniPath) {
         try {
-            Map<String, String> applicationSettings = new Wini(iniFile).get(APPLICATION_SECTION);
-
-            return applicationSettings != null ? applicationSettings : Map.of();
+            return getApplicationSettings(IniFile.load(iniPath));
         } catch (IOException e) {
             e.printStackTrace();
 
@@ -413,12 +434,26 @@ public class SettingsManager {
     }
 
     /**
+     * Gets the application section of an ini file.
+     *
+     * @param iniFile
+     *            - The ini file to read, or null when it could not be read
+     *
+     * @return The properties of the application section, empty when the file or section is missing
+     */
+    private static Map<String, String> getApplicationSettings(IniFile iniFile) {
+        Map<String, String> applicationSettings = iniFile == null ? null : iniFile.getSection(APPLICATION_SECTION);
+
+        return applicationSettings != null ? applicationSettings : Map.of();
+    }
+
+    /**
      * Gets the minimize to tray property value from the settings file object.
      *
      * @return The value for the minimize to tray property
      */
     public boolean getIniMinimizeToTray() {
-        return ini.get(APPLICATION_SECTION, MINIMIZE_TO_TRAY_PROPERTY, boolean.class);
+        return ini.getBoolean(APPLICATION_SECTION, MINIMIZE_TO_TRAY_PROPERTY);
     }
 
     /**
@@ -439,7 +474,7 @@ public class SettingsManager {
      * @return The value for the close to tray property
      */
     public boolean getIniCloseToTray() {
-        return ini.get(APPLICATION_SECTION, CLOSE_TO_TRAY_PROPERTY, boolean.class);
+        return ini.getBoolean(APPLICATION_SECTION, CLOSE_TO_TRAY_PROPERTY);
     }
 
     /**
@@ -460,7 +495,7 @@ public class SettingsManager {
      * @return The value for the run on startup property
      */
     public boolean getIniRunOnStartup() {
-        return ini.get(APPLICATION_SECTION, RUN_ON_STARTUP_PROPERTY, boolean.class);
+        return ini.getBoolean(APPLICATION_SECTION, RUN_ON_STARTUP_PROPERTY);
     }
 
     /**
@@ -481,7 +516,7 @@ public class SettingsManager {
      * @return The value for the auto show info overlay property
      */
     public boolean getIniAutoShowInfoOverlay() {
-        return ini.get(APPLICATION_SECTION, AUTO_SHOW_INFO_OVERLAY_PROPERTY, boolean.class);
+        return ini.getBoolean(APPLICATION_SECTION, AUTO_SHOW_INFO_OVERLAY_PROPERTY);
     }
 
     /**
@@ -502,7 +537,7 @@ public class SettingsManager {
      * @return The value for the info overlay position property
      */
     public int getIniInfoOverlayPosition() {
-        return ini.get(APPLICATION_SECTION, INFO_OVERLAY_POSITION_PROPERTY, int.class);
+        return ini.getInt(APPLICATION_SECTION, INFO_OVERLAY_POSITION_PROPERTY);
     }
 
     /**
@@ -523,7 +558,7 @@ public class SettingsManager {
      * @return The value for the info overlay scale property
      */
     public int getIniInfoOverlayScale() {
-        return ini.get(APPLICATION_SECTION, INFO_OVERLAY_SCALE_PROPERTY, int.class);
+        return ini.getInt(APPLICATION_SECTION, INFO_OVERLAY_SCALE_PROPERTY);
     }
 
     /**
@@ -544,7 +579,7 @@ public class SettingsManager {
      * @return The value for the info overlay opacity property
      */
     public int getIniInfoOverlayOpacity() {
-        return ini.get(APPLICATION_SECTION, INFO_OVERLAY_OPACITY_PROPERTY, int.class);
+        return ini.getInt(APPLICATION_SECTION, INFO_OVERLAY_OPACITY_PROPERTY);
     }
 
     /**
@@ -565,7 +600,7 @@ public class SettingsManager {
      * @return The value for the info overlay duration property
      */
     public int getIniInfoOverlayDuration() {
-        return ini.get(APPLICATION_SECTION, INFO_OVERLAY_DURATION_PROPERTY, int.class);
+        return ini.getInt(APPLICATION_SECTION, INFO_OVERLAY_DURATION_PROPERTY);
     }
 
     /**
@@ -589,7 +624,7 @@ public class SettingsManager {
      * @return The value for the number of slots property
      */
     public int getIniNumOfSlotsForDisplay(String displayId) {
-        return ini.get(APPLICATION_SECTION, numOfSlotsProperty(displayId), int.class);
+        return ini.getInt(APPLICATION_SECTION, numOfSlotsProperty(displayId));
     }
 
     /**
@@ -623,10 +658,10 @@ public class SettingsManager {
          * The validator writes the exact refresh rate as a numerator/denominator pair before the model is built (a slot
          * missing it, such as a pre-fractional one, is reset to the default), so both are present here
          */
-        DisplayMode slotDisplayMode = new DisplayMode(ini.get(iniSection, DISPLAY_MODE_WIDTH_PROPERTY, int.class),
-                ini.get(iniSection, DISPLAY_MODE_HEIGHT_PROPERTY, int.class),
-                ini.get(iniSection, DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY, int.class),
-                ini.get(iniSection, DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY, int.class));
+        DisplayMode slotDisplayMode = new DisplayMode(ini.getInt(iniSection, DISPLAY_MODE_WIDTH_PROPERTY),
+                ini.getInt(iniSection, DISPLAY_MODE_HEIGHT_PROPERTY),
+                ini.getInt(iniSection, DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY),
+                ini.getInt(iniSection, DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY));
 
         return slotDisplayMode;
     }
@@ -666,7 +701,7 @@ public class SettingsManager {
     public int getIniSlotDpiScalePercentage(String displayId, int slotId) {
         String iniSection = slotSection(displayId, slotId);
 
-        return ini.get(iniSection, DPI_SCALE_PERCENTAGE_PROPERTY, int.class);
+        return ini.getInt(iniSection, DPI_SCALE_PERCENTAGE_PROPERTY);
     }
 
     /**
@@ -699,7 +734,7 @@ public class SettingsManager {
     public int getIniSlotScalingMode(String displayId, int slotId) {
         String iniSection = slotSection(displayId, slotId);
 
-        return ini.get(iniSection, SCALING_MODE_PROPERTY, int.class);
+        return ini.getInt(iniSection, SCALING_MODE_PROPERTY);
     }
 
     /**
@@ -732,7 +767,7 @@ public class SettingsManager {
     public int getIniSlotOrientationMode(String displayId, int slotId) {
         String iniSection = slotSection(displayId, slotId);
 
-        return ini.get(iniSection, ORIENTATION_MODE_PROPERTY, int.class);
+        return ini.getInt(iniSection, ORIENTATION_MODE_PROPERTY);
     }
 
     /**
@@ -809,10 +844,10 @@ public class SettingsManager {
      */
     private HotKey getIniHotKey(String iniSection) {
         HotKey hotKey = new HotKey(new ArrayList<Key>());
-        int hotKeySize = ini.get(iniSection, HOT_KEY_SIZE_PROPERTY, int.class);
+        int hotKeySize = ini.getInt(iniSection, HOT_KEY_SIZE_PROPERTY);
 
         for (int keyId = 1; keyId <= hotKeySize; keyId++) {
-            int keyCode = ini.get(iniSection, keyProperty(keyId), int.class);
+            int keyCode = ini.getInt(iniSection, keyProperty(keyId));
             hotKey.getKeys().add(new Key(keyCode, KeyText.getKeyCodeText(keyCode), false));
         }
 
@@ -849,7 +884,7 @@ public class SettingsManager {
      *
      * @return The settings ini file.
      */
-    public Wini getIni() {
+    public IniFile getIni() {
         return ini;
     }
 
@@ -979,7 +1014,7 @@ public class SettingsManager {
      *
      * @return The settings file path
      */
-    private static String getSettingsFilePath() {
+    public static String getSettingsFilePath() {
         return System.getProperty(USER_HOME_SYSTEM_PROPERTY) + SETTINGS_FILE_HOME_PATH;
     }
 
@@ -987,17 +1022,7 @@ public class SettingsManager {
      * Initializes the settings file.
      */
     private void initSettingsFile() {
-        checkSettingsFileVersion();
-
-        try {
-            settingsFile = new File(getSettingsFilePath());
-            settingsFile.getParentFile().mkdirs();
-            settingsFile.createNewFile();
-
-            ini = new Wini(settingsFile);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
+        loadSettings();
 
         SettingsValidator validator = new SettingsValidator(this);
         boolean repaired = validator.validateAllProperties();
@@ -1009,50 +1034,10 @@ public class SettingsManager {
     }
 
     /**
-     * Deletes the settings file if it is from a previous application version so it can be rebuilt for the new
-     * application version.
-     */
-    private void checkSettingsFileVersion() {
-        boolean oldSettingsFileVersion = false;
-        File settingsFile = new File(getSettingsFilePath());
-
-        // If the settings file has already been created from previously starting the application
-        if (settingsFile.exists()) {
-            BufferedReader settingsFileReader;
-
-            try {
-                settingsFileReader = new BufferedReader(new FileReader(settingsFile));
-                String line;
-
-                while ((line = settingsFileReader.readLine()) != null) {
-                    if (line.equals(OLD_FORMAT_SECTION_LINE)) {
-                        oldSettingsFileVersion = true;
-                    }
-                }
-                settingsFileReader.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
-
-            if (oldSettingsFileVersion) {
-                try {
-                    Files.deleteIfExists(settingsFile.toPath());
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-            }
-        }
-    }
-
-    /**
-     * Wraps the Wini store call in a try/catch block.
+     * Saves the settings file on a background thread, so a setting change never waits on the disk.
      */
     private void updateSettingsFile() {
-        try {
-            ini.store();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
+        ini.store();
     }
 
 }

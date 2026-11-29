@@ -47,10 +47,10 @@ public class LaunchTaskUtility {
     private static final int TASK_COMMAND_SUCCESS = 0;
 
     /**
-     * Lets the task start a second instance so it reaches the single-instance check and reports that the application is
-     * already running, instead of dropping the launch silently.
+     * Priority the task runs the application at, which gives it the normal processor, disk, and memory priority of an
+     * application started from Explorer. The scheduler's default of 7 runs the application as a background process.
      */
-    private static final String MULTIPLE_INSTANCES_POLICY = "Parallel";
+    private static final String NORMAL_TASK_PRIORITY = "4";
 
     /**
      * Opening tag of the task definition's triggers block.
@@ -73,9 +73,21 @@ public class LaunchTaskUtility {
     private static final String DISABLED_ELEMENT = "<Enabled>false</Enabled>";
 
     /**
-     * Little endian UTF-16 byte order mark that the task command requires ahead of a task definition.
+     * Opening tag of the task definition's priority. The scheduler stores its background default of 7 as no priority
+     * element at all, so only a task with some other priority carries this tag.
      */
-    private static final byte[] BYTE_ORDER_MARK = {(byte) 0xFF, (byte) 0xFE};
+    private static final String PRIORITY_OPEN_ELEMENT = "<Priority>";
+
+    /**
+     * Closing tag of the task definition's priority, which ends the value read from and written to the definition.
+     */
+    private static final String PRIORITY_CLOSE_ELEMENT = "</Priority>";
+
+    /**
+     * Byte order mark the task command requires ahead of a task definition, which little endian UTF-16 writes as the
+     * bytes FF FE.
+     */
+    private static final String BYTE_ORDER_MARK = "\uFEFF";
 
     /**
      * Path of the packaged executable the task runs, or null in a development run that has none.
@@ -103,12 +115,14 @@ public class LaunchTaskUtility {
             return false;
         }
 
+        String taskXml = queryTaskXml();
+
         // Re-registering on every launch would spawn a process each time, so only do so when the task is out of date
-        if (isTaskCurrent(runOnStartup)) {
+        if (isTaskCurrent(taskXml, runOnStartup)) {
             return true;
         }
 
-        return writeTask(runOnStartup);
+        return writeTask(runOnStartup, resolveTaskPriority(taskXml));
     }
 
     /**
@@ -154,32 +168,138 @@ public class LaunchTaskUtility {
     }
 
     /**
-     * Determines whether the task is registered and already matches the running executable, the wanted logon trigger
-     * state, and the wanted instance policy. A portable copy can move between launches, which leaves a stale task that
-     * would silently fail to start.
+     * Resolves the path of the executable that the task runs.
      *
+     * @return The application executable path, or null when the application is not running from its own executable
+     */
+    private static String resolveAppExePath() {
+        /*
+         * Only the packaged launcher sets this, and it is the executable both the installed and portable packages run.
+         * A development run has no executable of its own, and registering a task that starts a class output directory
+         * would only yield one that can never start the application
+         */
+        return System.getProperty("jpackage.app-path");
+    }
+
+    /**
+     * Reads the registered task definition.
+     *
+     * @return The task definition XML, or null when the task is not registered
+     */
+    private static String queryTaskXml() {
+        return runTaskCommand("/Query", "/TN", TASK_NAME, "/XML");
+    }
+
+    /**
+     * Runs the task command line utility with the given arguments.
+     *
+     * @param taskArguments
+     *            - The arguments to pass to the task command line utility
+     *
+     * @return The command's output, or null if the command failed
+     */
+    private static String runTaskCommand(String... taskArguments) {
+        List<String> taskCommand = new ArrayList<String>();
+        taskCommand.add(TASK_COMMAND);
+        taskCommand.addAll(Arrays.asList(taskArguments));
+
+        ProcessBuilder taskCommandBuilder = new ProcessBuilder(taskCommand);
+        taskCommandBuilder.redirectErrorStream(true);
+
+        try {
+            Process taskProcess = taskCommandBuilder.start();
+
+            // Read the whole output before waiting, so the utility never blocks on a full pipe
+            String taskOutput = new String(taskProcess.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+            return taskProcess.waitFor() == TASK_COMMAND_SUCCESS ? taskOutput : null;
+        } catch (IOException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            return null;
+        }
+    }
+
+    /**
+     * Determines whether the task is registered and already matches the running executable, the wanted logon trigger
+     * state, the wanted instance policy, and an explicit priority. A portable copy can move between launches, which
+     * leaves a stale task that would silently fail to start.
+     *
+     * @param taskXml
+     *            - The registered task definition XML, or null when the task is not registered
      * @param runOnStartup
      *            - The wanted logon trigger state
      *
-     * @return True if the registered task matches the current executable, trigger state, and policy, false otherwise
+     * @return True if the registered task matches the current executable, trigger state, policy, and priority
      */
-    private static boolean isTaskCurrent(boolean runOnStartup) {
-        String taskXml = queryTaskXml();
-
+    private static boolean isTaskCurrent(String taskXml, boolean runOnStartup) {
         if (taskXml == null) {
             return false;
         }
 
-        if (!taskXml.contains("<Command>" + escapeXml(APP_EXE_PATH) + "</Command>")) {
+        // The scheduler rewrites the definition's whitespace, so a built element is matched without its own
+        if (!taskXml.contains(buildCommand().strip())) {
             return false;
         }
 
         // A task registered by an earlier version suppresses a second instance, so rewrite it when the policy is stale
-        if (!taskXml.contains("<MultipleInstancesPolicy>" + MULTIPLE_INSTANCES_POLICY + "</MultipleInstancesPolicy>")) {
+        if (!taskXml.contains(buildMultipleInstancesPolicy().strip())) {
+            return false;
+        }
+
+        // A task registered by an earlier version runs the application as a background process, so rewrite it
+        if (!hasExplicitPriority(taskXml)) {
             return false;
         }
 
         return isTriggerEnabled(taskXml) == runOnStartup;
+    }
+
+    /**
+     * Builds the command element, which holds the path of the executable the task runs.
+     *
+     * @return The command XML
+     */
+    private static String buildCommand() {
+        return "      <Command>" + escapeXml(APP_EXE_PATH) + "</Command>\n";
+    }
+
+    /**
+     * Escapes the characters that would otherwise terminate or corrupt the enclosing XML element, since an installation
+     * path may legitimately contain an ampersand.
+     *
+     * @param text
+     *            - The text to escape
+     *
+     * @return The escaped text
+     */
+    private static String escapeXml(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /**
+     * Builds the multiple instances policy element. The task starts a second instance in parallel so it reaches the
+     * single-instance check and reports that the application is already running, instead of dropping the launch.
+     *
+     * @return The multiple instances policy XML
+     */
+    private static String buildMultipleInstancesPolicy() {
+        return "    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>\n";
+    }
+
+    /**
+     * Determines whether a task definition carries a priority element, which it lacks at the scheduler's background
+     * default of 7 because the scheduler leaves that default out of the definition it stores.
+     *
+     * @param taskXml
+     *            - The registered task definition XML, or null when the task is not registered
+     *
+     * @return True if the task is registered with a priority other than the background default, false otherwise
+     */
+    private static boolean hasExplicitPriority(String taskXml) {
+        return taskXml != null && taskXml.contains(PRIORITY_OPEN_ELEMENT);
     }
 
     /**
@@ -216,30 +336,28 @@ public class LaunchTaskUtility {
     }
 
     /**
-     * Reads the registered task definition.
+     * Resolves the priority to register the task with. A priority the user set on the registered task is kept, while a
+     * task at the background default, or no task at all, gets the normal priority.
      *
-     * @return The task definition XML, or null when the task is not registered
+     * @param taskXml
+     *            - The registered task definition XML, or null when the task is not registered
+     *
+     * @return The priority to register the task with
      */
-    private static String queryTaskXml() {
-        ProcessBuilder taskQueryBuilder = new ProcessBuilder(TASK_COMMAND, "/Query", "/TN", TASK_NAME, "/XML");
-        taskQueryBuilder.redirectErrorStream(true);
-
-        try {
-            Process taskQuery = taskQueryBuilder.start();
-            String taskXml = new String(taskQuery.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-
-            if (taskQuery.waitFor() != TASK_COMMAND_SUCCESS) {
-                return null;
-            }
-
-            return taskXml;
-        } catch (IOException e) {
-            return null;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-
-            return null;
+    private static String resolveTaskPriority(String taskXml) {
+        if (!hasExplicitPriority(taskXml)) {
+            return NORMAL_TASK_PRIORITY;
         }
+
+        int priorityStart = taskXml.indexOf(PRIORITY_OPEN_ELEMENT) + PRIORITY_OPEN_ELEMENT.length();
+        int priorityEnd = taskXml.indexOf(PRIORITY_CLOSE_ELEMENT, priorityStart);
+
+        // A priority element that never closes holds no value to keep
+        if (priorityEnd == -1) {
+            return NORMAL_TASK_PRIORITY;
+        }
+
+        return taskXml.substring(priorityStart, priorityEnd);
     }
 
     /**
@@ -247,10 +365,12 @@ public class LaunchTaskUtility {
      *
      * @param runOnStartup
      *            - Whether the task's logon trigger should be enabled
+     * @param priority
+     *            - The priority the task runs the application at
      *
      * @return True if the task was registered, false when registration failed
      */
-    private static boolean writeTask(boolean runOnStartup) {
+    private static boolean writeTask(boolean runOnStartup, String priority) {
         Path taskDefinitionFile = null;
 
         try {
@@ -260,15 +380,10 @@ public class LaunchTaskUtility {
              * The task command line utility only reads task definitions encoded as little endian UTF-16, and it rejects
              * one lacking a byte order mark as malformed, so write the mark ahead of the definition
              */
-            byte[] definitionBytes = buildTaskDefinition(runOnStartup).getBytes(StandardCharsets.UTF_16LE);
-            byte[] taskDefinitionBytes = new byte[BYTE_ORDER_MARK.length + definitionBytes.length];
+            Files.writeString(taskDefinitionFile, BYTE_ORDER_MARK + buildTaskDefinition(runOnStartup, priority),
+                    StandardCharsets.UTF_16LE);
 
-            System.arraycopy(BYTE_ORDER_MARK, 0, taskDefinitionBytes, 0, BYTE_ORDER_MARK.length);
-            System.arraycopy(definitionBytes, 0, taskDefinitionBytes, BYTE_ORDER_MARK.length, definitionBytes.length);
-
-            Files.write(taskDefinitionFile, taskDefinitionBytes);
-
-            return runTaskCommand("/Create", "/TN", TASK_NAME, "/XML", taskDefinitionFile.toString(), "/F");
+            return runTaskCommand("/Create", "/TN", TASK_NAME, "/XML", taskDefinitionFile.toString(), "/F") != null;
         } catch (IOException e) {
             return false;
         } finally {
@@ -283,48 +398,18 @@ public class LaunchTaskUtility {
     }
 
     /**
-     * Runs the task command line utility with the given arguments.
-     *
-     * @param taskArguments
-     *            - The arguments to pass to the task command line utility
-     *
-     * @return True if the command succeeded, false otherwise
-     */
-    private static boolean runTaskCommand(String... taskArguments) {
-        List<String> taskCommand = new ArrayList<String>();
-        taskCommand.add(TASK_COMMAND);
-        taskCommand.addAll(Arrays.asList(taskArguments));
-
-        ProcessBuilder taskCommandBuilder = new ProcessBuilder(taskCommand);
-        taskCommandBuilder.redirectErrorStream(true);
-
-        try {
-            Process taskProcess = taskCommandBuilder.start();
-
-            // Drain the output so the utility never blocks on a full pipe
-            taskProcess.getInputStream().readAllBytes();
-
-            return taskProcess.waitFor() == TASK_COMMAND_SUCCESS;
-        } catch (IOException e) {
-            return false;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-
-            return false;
-        }
-    }
-
-    /**
      * Builds the task definition. The command line utility's own flags force settings that would stop the application
      * from starting on battery power and would terminate it when a laptop is unplugged, so the definition is supplied
      * as XML instead to turn those off.
      *
      * @param runOnStartup
      *            - Whether the logon trigger should be enabled
+     * @param priority
+     *            - The priority the task runs the application at
      *
      * @return The task definition XML
      */
-    private static String buildTaskDefinition(boolean runOnStartup) {
+    private static String buildTaskDefinition(boolean runOnStartup, String priority) {
         StringBuilder taskDefinition = new StringBuilder();
 
         taskDefinition.append("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n");
@@ -341,8 +426,7 @@ public class LaunchTaskUtility {
         taskDefinition.append("    </Principal>\n");
         taskDefinition.append("  </Principals>\n");
         taskDefinition.append("  <Settings>\n");
-        taskDefinition
-                .append("    <MultipleInstancesPolicy>" + MULTIPLE_INSTANCES_POLICY + "</MultipleInstancesPolicy>\n");
+        taskDefinition.append(buildMultipleInstancesPolicy());
         taskDefinition.append("    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n");
         taskDefinition.append("    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n");
         taskDefinition.append("    <AllowHardTerminate>false</AllowHardTerminate>\n");
@@ -357,19 +441,31 @@ public class LaunchTaskUtility {
         taskDefinition.append("    <Hidden>false</Hidden>\n");
         taskDefinition.append("    <RunOnlyIfIdle>false</RunOnlyIfIdle>\n");
         taskDefinition.append("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n");
-        taskDefinition.append("    <Priority>7</Priority>\n");
+        taskDefinition.append(buildPriority(priority));
         taskDefinition.append("  </Settings>\n");
         taskDefinition.append("  <Triggers>\n");
         taskDefinition.append(buildLogonTrigger(runOnStartup));
         taskDefinition.append("  </Triggers>\n");
         taskDefinition.append("  <Actions Context=\"Author\">\n");
         taskDefinition.append("    <Exec>\n");
-        taskDefinition.append("      <Command>" + escapeXml(APP_EXE_PATH) + "</Command>\n");
+        taskDefinition.append(buildCommand());
         taskDefinition.append("    </Exec>\n");
         taskDefinition.append("  </Actions>\n");
         taskDefinition.append("</Task>\n");
 
         return taskDefinition.toString();
+    }
+
+    /**
+     * Builds the priority element, which sets the processor, disk, and memory priority of the application it starts.
+     *
+     * @param priority
+     *            - The priority the task runs the application at
+     *
+     * @return The priority XML
+     */
+    private static String buildPriority(String priority) {
+        return "    " + PRIORITY_OPEN_ELEMENT + priority + PRIORITY_CLOSE_ELEMENT + "\n";
     }
 
     /**
@@ -389,33 +485,6 @@ public class LaunchTaskUtility {
         logonTrigger.append("    </LogonTrigger>\n");
 
         return logonTrigger.toString();
-    }
-
-    /**
-     * Escapes the characters that would otherwise terminate or corrupt the enclosing XML element, since an installation
-     * path may legitimately contain an ampersand.
-     *
-     * @param text
-     *            - The text to escape
-     *
-     * @return The escaped text
-     */
-    private static String escapeXml(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
-    /**
-     * Resolves the path of the executable that the task runs.
-     *
-     * @return The application executable path, or null when the application is not running from its own executable
-     */
-    private static String resolveAppExePath() {
-        /*
-         * Only the packaged launcher sets this, and it is the executable both the installed and portable packages run.
-         * A development run has no executable of its own, and registering a task that starts a class output directory
-         * would only yield one that can never start the application
-         */
-        return System.getProperty("jpackage.app-path");
     }
 
 }

@@ -428,6 +428,7 @@ public class AdditionalSettingsDialog extends OverlayDialog {
 
         // Each language is listed by its own name, so every reader can find their language whatever is shown
         languageComboBox = new CenteredComboBox<Language>(Language.values());
+        languageComboBox.setRenderer(new LanguageListCellRenderer());
         languageComboBox.setSelectedItem(Localizer.getLanguage());
 
         infoOverlayPositionLabel = new JLabel(Localizer.getText("settings.infoOverlayPosition"), SwingConstants.LEFT);
