@@ -53,6 +53,12 @@ public class LaunchTaskUtility {
     private static final String NORMAL_TASK_PRIORITY = "4";
 
     /**
+     * Priority the scheduler gives a task by default, which runs the application as a background process. A task that
+     * records a version and carries no priority element was set to this by the user.
+     */
+    private static final String BACKGROUND_TASK_PRIORITY = "7";
+
+    /**
      * Opening tag of the task definition's triggers block.
      */
     private static final String TRIGGERS_OPEN_ELEMENT = "<Triggers>";
@@ -84,6 +90,17 @@ public class LaunchTaskUtility {
     private static final String PRIORITY_CLOSE_ELEMENT = "</Priority>";
 
     /**
+     * Opening tag of the task definition's version, which holds the version of the application that last registered the
+     * task. Versions before 5.1.0 never wrote one, so a task with this tag already had its priority set.
+     */
+    private static final String VERSION_OPEN_ELEMENT = "<Version>";
+
+    /**
+     * Closing tag of the task definition's version.
+     */
+    private static final String VERSION_CLOSE_ELEMENT = "</Version>";
+
+    /**
      * Byte order mark the task command requires ahead of a task definition, which little endian UTF-16 writes as the
      * bytes FF FE.
      */
@@ -93,6 +110,11 @@ public class LaunchTaskUtility {
      * Path of the packaged executable the task runs, or null in a development run that has none.
      */
     private static final String APP_EXE_PATH = resolveAppExePath();
+
+    /**
+     * Version of this application, which the task records so a task registered by another version is rewritten.
+     */
+    private static final String APP_VERSION = VersionRetriever.getVersion();
 
     /**
      * Default constructor for the {@link LaunchTaskUtility} class.
@@ -224,22 +246,22 @@ public class LaunchTaskUtility {
 
     /**
      * Determines whether the task is registered and already matches the running executable, the wanted logon trigger
-     * state, the wanted instance policy, and an explicit priority. A portable copy can move between launches, which
-     * leaves a stale task that would silently fail to start.
+     * state, the wanted instance policy, and this application's version. The scheduler rewrites the whitespace of the
+     * definition it stores, so each built element is matched without its own.
      *
      * @param taskXml
      *            - The registered task definition XML, or null when the task is not registered
      * @param runOnStartup
      *            - The wanted logon trigger state
      *
-     * @return True if the registered task matches the current executable, trigger state, policy, and priority
+     * @return True if the registered task matches the current executable, trigger state, policy, and version
      */
     private static boolean isTaskCurrent(String taskXml, boolean runOnStartup) {
         if (taskXml == null) {
             return false;
         }
 
-        // The scheduler rewrites the definition's whitespace, so a built element is matched without its own
+        // A portable copy may have moved since the task was registered, leaving a task that silently fails to start
         if (!taskXml.contains(buildCommand().strip())) {
             return false;
         }
@@ -249,8 +271,8 @@ public class LaunchTaskUtility {
             return false;
         }
 
-        // A task registered by an earlier version runs the application as a background process, so rewrite it
-        if (!hasExplicitPriority(taskXml)) {
+        // A task registered by another version is rewritten, so the version it records is always the one running
+        if (!taskXml.contains(buildVersion().strip())) {
             return false;
         }
 
@@ -290,16 +312,12 @@ public class LaunchTaskUtility {
     }
 
     /**
-     * Determines whether a task definition carries a priority element, which it lacks at the scheduler's background
-     * default of 7 because the scheduler leaves that default out of the definition it stores.
+     * Builds the version element, which records the version of the application that registered the task.
      *
-     * @param taskXml
-     *            - The registered task definition XML, or null when the task is not registered
-     *
-     * @return True if the task is registered with a priority other than the background default, false otherwise
+     * @return The version XML
      */
-    private static boolean hasExplicitPriority(String taskXml) {
-        return taskXml != null && taskXml.contains(PRIORITY_OPEN_ELEMENT);
+    private static String buildVersion() {
+        return "    " + VERSION_OPEN_ELEMENT + APP_VERSION + VERSION_CLOSE_ELEMENT + "\n";
     }
 
     /**
@@ -336,8 +354,8 @@ public class LaunchTaskUtility {
     }
 
     /**
-     * Resolves the priority to register the task with. A priority the user set on the registered task is kept, while a
-     * task at the background default, or no task at all, gets the normal priority.
+     * Resolves the priority to register the task with, which keeps the registered task's own priority. A task from
+     * before 5.1.0 is still at the background default it was registered with, so it gets the normal priority instead.
      *
      * @param taskXml
      *            - The registered task definition XML, or null when the task is not registered
@@ -345,11 +363,18 @@ public class LaunchTaskUtility {
      * @return The priority to register the task with
      */
     private static String resolveTaskPriority(String taskXml) {
-        if (!hasExplicitPriority(taskXml)) {
+        if (taskXml == null) {
             return NORMAL_TASK_PRIORITY;
         }
 
-        int priorityStart = taskXml.indexOf(PRIORITY_OPEN_ELEMENT) + PRIORITY_OPEN_ELEMENT.length();
+        int priorityOpenIndex = taskXml.indexOf(PRIORITY_OPEN_ELEMENT);
+
+        // The scheduler stores the background default as no priority, which only a task with a version was set to
+        if (priorityOpenIndex == -1) {
+            return taskXml.contains(VERSION_OPEN_ELEMENT) ? BACKGROUND_TASK_PRIORITY : NORMAL_TASK_PRIORITY;
+        }
+
+        int priorityStart = priorityOpenIndex + PRIORITY_OPEN_ELEMENT.length();
         int priorityEnd = taskXml.indexOf(PRIORITY_CLOSE_ELEMENT, priorityStart);
 
         // A priority element that never closes holds no value to keep
@@ -418,6 +443,7 @@ public class LaunchTaskUtility {
         taskDefinition.append("  <RegistrationInfo>\n");
         taskDefinition.append("    <Author>Jonathan R. Miller</Author>\n");
         taskDefinition.append("    <Description>Launches Display Hot Keys</Description>\n");
+        taskDefinition.append(buildVersion());
         taskDefinition.append("  </RegistrationInfo>\n");
         taskDefinition.append("  <Principals>\n");
         taskDefinition.append("    <Principal id=\"Author\">\n");
