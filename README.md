@@ -192,6 +192,8 @@ The language works as follows:
 
 * The legal notices and the license are shown in English in every language.
 
+**Note:** These are not perfect translations, and they will continue to improve over time. Display Hot Keys is primarily an English language product.
+
 #### Supported Languages
 
 * English
@@ -298,6 +300,7 @@ The theme can be changed between "Light Mode" and "Dark Mode" by clicking the "C
 - [x] &thinsp; Add the ability to display an info overlay.
 - [x] &thinsp; Add language settings.
 - [x] &thinsp; Add info overlay customization.
+- [x] &thinsp; Create a custom ini parser implementation.
 
 See [open issues] for a full list of proposed features (and known issues).
 
