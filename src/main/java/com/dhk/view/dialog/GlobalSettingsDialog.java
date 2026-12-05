@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
 
-import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -35,23 +34,23 @@ import javax.swing.SwingConstants;
 import com.dhk.localization.Language;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
+import com.dhk.model.DpiScaleStep;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
-import com.dhk.view.button.Button;
 import com.dhk.view.button.ButtonProperties;
-import com.dhk.view.button.ChangeHotKeyButton;
+import com.dhk.view.button.ThemeableToggleButton;
 import com.dhk.view.component.CenteredComboBox;
-import com.dhk.view.component.HotKeyLabel;
+import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.component.LanguageListCellRenderer;
 import com.dhk.view.component.LightweightTooltip;
 import com.dhk.view.component.ToggleSwitch;
 
 /**
- * Shows an "Additional Settings" dialog over the darkened main frame, holding the settings that affect all displays.
+ * Shows a "Global Settings" dialog over the darkened main frame, holding the settings that affect all displays.
  *
  * @author Jonathan R. Miller
  */
-public class AdditionalSettingsDialog extends OverlayDialog {
+public class GlobalSettingsDialog extends OverlayDialog {
 
     private DhkModel model;
     private GridBagLayout mainLayout;
@@ -96,10 +95,10 @@ public class AdditionalSettingsDialog extends OverlayDialog {
     private JLabel infoOverlayDurationValueLabel;
     private JLabel hotKeysSectionLabel;
     private JSeparator hotKeysSeparator;
-    private JLabel displayInfoHotKeyLabel;
-    private HotKeyLabel displayInfoHotKey;
-    private Button clearHotKeyButton;
-    private JButton changeHotKeyButton;
+    private HotKeyRow displayInfoHotKeyRow;
+    private HotKeyRow increaseDpiScaleHotKeyRow;
+    private HotKeyRow decreaseDpiScaleHotKeyRow;
+    private ThemeableToggleButton linkDpiScalesButton;
     private boolean controlsEnabled;
 
     /**
@@ -126,14 +125,14 @@ public class AdditionalSettingsDialog extends OverlayDialog {
             "overlayPosition.center", "overlayPosition.bottomLeft", "overlayPosition.bottomRight"};
 
     /**
-     * Constructor for the {@link AdditionalSettingsDialog} class.
+     * Constructor for the {@link GlobalSettingsDialog} class.
      *
      * @param model
      *            - The model for the application
      * @param view
      *            - The view for the application
      */
-    public AdditionalSettingsDialog(DhkModel model, DhkView view) {
+    public GlobalSettingsDialog(DhkModel model, DhkView view) {
         super(view, Localizer.getText("settings.title"));
         this.model = model;
         this.controlsEnabled = true;
@@ -143,14 +142,14 @@ public class AdditionalSettingsDialog extends OverlayDialog {
     }
 
     /**
-     * Shows an "Additional Settings" dialog on the AWT event dispatching thread.
+     * Shows a "Global Settings" dialog on the AWT event dispatching thread.
      *
      * @param onCloseAction
      *            - The action to run when the dialog closes (not required)
      * @param reopenAction
      *            - The action that shows the dialog again, which a re-initialization runs to rebuild it in its window
      */
-    public void showAdditionalSettingsDialog(Runnable onCloseAction, Runnable reopenAction) {
+    public void showGlobalSettingsDialog(Runnable onCloseAction, Runnable reopenAction) {
         showDialog(onCloseAction, reopenAction);
     }
 
@@ -271,42 +270,33 @@ public class AdditionalSettingsDialog extends OverlayDialog {
     }
 
     /**
-     * Gets the button that starts recording a new Display Info hot key.
+     * Gets the row of the Display Info hot key, which shows each display's applied settings.
      *
-     * @return The Change Hot Key button
+     * @return The Show Info Overlay hot key row
      */
-    public JButton getChangeHotKeyButton() {
-        return changeHotKeyButton;
+    public HotKeyRow getDisplayInfoHotKeyRow() {
+        return displayInfoHotKeyRow;
     }
 
     /**
-     * Gets the button that clears the Display Info hot key.
+     * Gets the row of the global hot key that moves every display's DPI scale by the given step.
      *
-     * @return The Clear Hot Key button
+     * @param dpiScaleStep
+     *            - The DPI scale step of the hot key
+     *
+     * @return The global DPI scale hot key row of the given step
      */
-    public Button getClearHotKeyButton() {
-        return clearHotKeyButton;
+    public HotKeyRow getDpiScaleHotKeyRow(DpiScaleStep dpiScaleStep) {
+        return (dpiScaleStep == DpiScaleStep.INCREASE) ? increaseDpiScaleHotKeyRow : decreaseDpiScaleHotKeyRow;
     }
 
     /**
-     * Shows the given text as the Display Info hot key, resizing a showing dialog to fit the text within its display.
+     * Gets the button that turns linking the DPI scales of every display on or off for the global DPI scale hot keys.
      *
-     * @param hotKeyText
-     *            - The text of the Display Info hot key
+     * @return The Link DPI Scales button
      */
-    public void setDisplayInfoHotKeyText(String hotKeyText) {
-        displayInfoHotKey.setText(hotKeyText);
-        refitShowingDialog();
-    }
-
-    /**
-     * Sets whether the Display Info hot key is being recorded, which outlines it in the theme's focus color.
-     *
-     * @param recording
-     *            - Whether the Display Info hot key is being recorded
-     */
-    public void setDisplayInfoHotKeyRecording(boolean recording) {
-        displayInfoHotKey.setRecording(recording);
+    public ThemeableToggleButton getLinkDpiScalesButton() {
+        return linkDpiScalesButton;
     }
 
     /**
@@ -321,7 +311,7 @@ public class AdditionalSettingsDialog extends OverlayDialog {
 
     /**
      * Enables or disables every control of the dialog, which is done while a hot key is being recorded so nothing can
-     * be pressed or closed partway through. The Clear Hot Key button is only enabled while a hot key is set.
+     * be pressed or closed partway through. Each Clear Hot Key button is only enabled while its hot key is set.
      *
      * @param enabled
      *            - Whether the controls should be enabled
@@ -338,17 +328,17 @@ public class AdditionalSettingsDialog extends OverlayDialog {
         infoOverlayScaleSlider.setEnabled(enabled);
         infoOverlayOpacitySlider.setEnabled(enabled);
         infoOverlayDurationSlider.setEnabled(enabled);
-        changeHotKeyButton.setEnabled(enabled);
-        clearHotKeyButton.setEnabled(enabled && model.getDisplayInfoHotKey().getKeys().size() > 0);
+        displayInfoHotKeyRow.setControlsEnabled(enabled, model.getDisplayInfoHotKey().getKeys().size() > 0);
 
-        // A button re-enabled under the cursor gets no mouseEntered, so restore rollover from the pointer
-        if (enabled && changeHotKeyButton.isShowing()) {
-            changeHotKeyButton.getModel().setRollover(changeHotKeyButton.getMousePosition() != null);
-        }
+        increaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
+                model.getGlobalDpiScaleHotKey(DpiScaleStep.INCREASE).getKeys().size() > 0);
+        decreaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
+                model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE).getKeys().size() > 0);
+        linkDpiScalesButton.setEnabled(enabled);
     }
 
     /**
-     * Initializes panels for a additional settings dialog.
+     * Initializes panels for a global settings dialog.
      *
      * @param contentPanel
      *            - The dialog's scrolling content panel to lay the settings out in
@@ -388,7 +378,7 @@ public class AdditionalSettingsDialog extends OverlayDialog {
     }
 
     /**
-     * Initializes components for a additional settings dialog.
+     * Initializes components for a global settings dialog.
      */
     private void initComponents() {
         optionsSectionLabel = new JLabel(Localizer.getText("settings.options"), SwingConstants.LEFT);
@@ -488,21 +478,25 @@ public class AdditionalSettingsDialog extends OverlayDialog {
 
         hotKeysSeparator = new JSeparator();
 
-        displayInfoHotKeyLabel = new JLabel(Localizer.getText("settings.showInfoOverlay"), SwingConstants.LEFT);
-        new LightweightTooltip(displayInfoHotKeyLabel).setText(Localizer.getText("settings.showInfoOverlay.tooltip"));
+        displayInfoHotKeyRow = new HotKeyRow("settings.showInfoOverlay", model.getDisplayInfoHotKey());
+        increaseDpiScaleHotKeyRow = new HotKeyRow("settings.increaseDpiScale",
+                model.getGlobalDpiScaleHotKey(DpiScaleStep.INCREASE));
+        decreaseDpiScaleHotKeyRow = new HotKeyRow("settings.decreaseDpiScale",
+                model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE));
 
-        displayInfoHotKey = new HotKeyLabel(model.getDisplayInfoHotKey().getHotKeyString());
-
-        ButtonProperties clearHotKeyButtonProps = new ButtonProperties(Localizer.getText("hotKey.clear"),
-                new Dimension(18, 20), 0.70f, 0.60f);
-        clearHotKeyButton = new Button("/clear_hot_key_idle.svg", "/clear_hot_key_hover.svg", clearHotKeyButtonProps,
-                model.getDisplayInfoHotKey().getKeys().size() > 0);
-
-        changeHotKeyButton = new ChangeHotKeyButton();
+        /*
+         * The button is sized to the link glyph with the margin the Clear Hot Key button leaves around its own, so it
+         * only hovers over the glyph. The hover icon is the same whether the link is on or off
+         */
+        ButtonProperties linkDpiScalesButtonProps = new ButtonProperties(
+                Localizer.getText("settings.linkDpiScales.tooltip"), new Dimension(21, 14), 0.70f, 0.60f);
+        linkDpiScalesButton = new ThemeableToggleButton("/link_on_idle.svg", "/link_off_idle.svg",
+                "/link_light_hover.svg", "/link_light_hover.svg", "/link_dark_hover.svg", "/link_dark_hover.svg",
+                linkDpiScalesButtonProps, true, model.isDarkMode(), model.isLinkDpiScales());
     }
 
     /**
-     * Adds components to a additional settings dialog.
+     * Adds components to a global settings dialog.
      *
      * @param contentPanel
      *            - The dialog's scrolling content panel to add the settings to
@@ -580,17 +574,19 @@ public class AdditionalSettingsDialog extends OverlayDialog {
         addSetting(customizationPanel, customizationPanelConstraints, infoOverlayDurationValueLabel, 2, 4, 1,
                 GridBagConstraints.WEST, GridBagConstraints.NONE, labelInsets);
 
-        // The hot key outline is drawn at its own edge, so the whole gap below the last row comes from its inset
-        Insets hotKeyRowInsets = new Insets(leadingInset, leadingInset, SECTION_GAP, trailingInset);
+        Insets hotKeyRowInsets = new Insets(leadingInset, leadingInset, trailingInset, trailingInset);
 
-        addSetting(hotKeysPanel, hotKeysPanelConstraints, displayInfoHotKeyLabel, 0, 0, 1, GridBagConstraints.WEST,
-                GridBagConstraints.NONE, hotKeyRowInsets);
-        addSetting(hotKeysPanel, hotKeysPanelConstraints, displayInfoHotKey, 1, 0, 1, GridBagConstraints.CENTER,
-                GridBagConstraints.VERTICAL, hotKeyRowInsets);
-        addSetting(hotKeysPanel, hotKeysPanelConstraints, clearHotKeyButton, 2, 0, 1, GridBagConstraints.CENTER,
-                GridBagConstraints.NONE, hotKeyRowInsets);
-        addSetting(hotKeysPanel, hotKeysPanelConstraints, changeHotKeyButton, 3, 0, 1, GridBagConstraints.CENTER,
-                GridBagConstraints.NONE, hotKeyRowInsets);
+        // The hot key outline is drawn at its own edge, so the whole gap below the last row comes from its inset
+        Insets lastHotKeyRowInsets = new Insets(leadingInset, leadingInset, SECTION_GAP, trailingInset);
+
+        displayInfoHotKeyRow.addTo(hotKeysPanel, 0, hotKeyRowInsets);
+        increaseDpiScaleHotKeyRow.addTo(hotKeysPanel, 1, hotKeyRowInsets);
+        decreaseDpiScaleHotKeyRow.addTo(hotKeysPanel, 2, lastHotKeyRowInsets);
+
+        // The link spans both DPI scale rows with their outer insets, so it centers between their controls
+        hotKeysPanelConstraints.gridheight = 2;
+        addSetting(hotKeysPanel, hotKeysPanelConstraints, linkDpiScalesButton, 4, 1, 1, GridBagConstraints.CENTER,
+                GridBagConstraints.NONE, lastHotKeyRowInsets);
 
         /*
          * Each section lays out its own table, so a long hot key widens only the hot key table and never moves the

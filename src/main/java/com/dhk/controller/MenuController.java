@@ -18,7 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.dhk.controller.button.AboutButtonController;
-import com.dhk.controller.button.AdditionalSettingsButtonController;
+import com.dhk.controller.button.AdditionalHotKeysButtonController;
+import com.dhk.controller.button.GlobalSettingsButtonController;
 import com.dhk.controller.button.ThemeButtonController;
 import com.dhk.model.DhkModel;
 import com.dhk.settings.SettingsManager;
@@ -37,7 +38,8 @@ public class MenuController implements IController {
     private DhkController controller;
     private SettingsManager settingsMgr;
     private HotKeysController hotKeysController;
-    private AdditionalSettingsButtonController additionalSettingsButtonController;
+    private AdditionalHotKeysButtonController additionalHotKeysButtonController;
+    private GlobalSettingsButtonController globalSettingsButtonController;
     private AboutButtonController aboutButtonController;
     private List<IController> menuButtonControllers;
 
@@ -66,12 +68,15 @@ public class MenuController implements IController {
 
     @Override
     public void initController() {
-        additionalSettingsButtonController = new AdditionalSettingsButtonController(model, view, controller,
-                settingsMgr, hotKeysController);
+        additionalHotKeysButtonController = new AdditionalHotKeysButtonController(model, view, controller,
+                hotKeysController);
+        globalSettingsButtonController = new GlobalSettingsButtonController(model, view, controller, settingsMgr,
+                hotKeysController);
         aboutButtonController = new AboutButtonController(view);
 
         menuButtonControllers = new ArrayList<IController>();
-        menuButtonControllers.add(additionalSettingsButtonController);
+        menuButtonControllers.add(additionalHotKeysButtonController);
+        menuButtonControllers.add(globalSettingsButtonController);
         menuButtonControllers.add(aboutButtonController);
         menuButtonControllers.add(new ThemeButtonController(model, view, settingsMgr));
 
@@ -92,12 +97,21 @@ public class MenuController implements IController {
     }
 
     /**
-     * Gets the controller of the Additional Settings button, which also shows the dialog for the tray.
+     * Gets the controller of the Additional Hot Keys button, which also rebuilds the dialog after a re-initialization.
      *
-     * @return The Additional Settings button controller
+     * @return The Additional Hot Keys button controller
      */
-    public AdditionalSettingsButtonController getAdditionalSettingsButtonController() {
-        return additionalSettingsButtonController;
+    public AdditionalHotKeysButtonController getAdditionalHotKeysButtonController() {
+        return additionalHotKeysButtonController;
+    }
+
+    /**
+     * Gets the controller of the Global Settings button, which also shows the dialog for the tray.
+     *
+     * @return The Global Settings button controller
+     */
+    public GlobalSettingsButtonController getGlobalSettingsButtonController() {
+        return globalSettingsButtonController;
     }
 
     /**

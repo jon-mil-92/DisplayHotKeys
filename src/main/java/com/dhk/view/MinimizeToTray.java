@@ -57,7 +57,7 @@ public class MinimizeToTray {
      * @param iconResourcePath
      *            - The icon resource path for the tray icon
      * @param settingsDialogShower
-     *            - The action that shows the "Additional Settings" dialog, given the action to run when it closes
+     *            - The action that shows the "Global Settings" dialog, given the action to run when it closes
      * @param aboutDialogShower
      *            - The action that shows the "About App" dialog, given the action to run when it closes
      */
@@ -197,7 +197,7 @@ public class MinimizeToTray {
     }
 
     /**
-     * Shows the "Additional Settings" dialog.
+     * Shows the "Global Settings" dialog.
      */
     private void settingsAction() {
         hideSystemTray();
@@ -207,9 +207,9 @@ public class MinimizeToTray {
     }
 
     /**
-     * Shows the tray icon again when the "Additional Settings" dialog opened from it closes, or restores the
-     * application instead when minimizing to the tray was turned off in that dialog, since the application should then
-     * no longer sit in the tray.
+     * Shows the tray icon again when the "Global Settings" dialog opened from it closes, or restores the application
+     * instead when minimizing to the tray was turned off in that dialog, since the application should then no longer
+     * sit in the tray.
      */
     private void settingsClosedAction() {
         if (!model.isMinimizeToTray()) {

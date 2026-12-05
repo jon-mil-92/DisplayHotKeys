@@ -25,21 +25,23 @@ import com.dhk.controller.IController;
 import com.dhk.localization.Language;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
+import com.dhk.model.DpiScaleStep;
 import com.dhk.settings.SettingsManager;
 import com.dhk.startup.RunOnStartupManager;
 import com.dhk.view.DhkView;
-import com.dhk.view.dialog.AdditionalSettingsDialog;
+import com.dhk.view.component.HotKeyRow;
+import com.dhk.view.dialog.GlobalSettingsDialog;
 import com.dhk.view.dialog.ConfirmationDialog;
 import com.dhk.view.dialog.RunOnStartupNoticeDialog;
 
 /**
- * Controls the Additional Settings button and the dialog it shows, which holds settings that affect all displays. Each
+ * Controls the Global Settings button and the dialog it shows, which holds settings that affect all displays. Each
  * setting is applied and saved as it changes, and the saved run on startup state is put in place whenever this
  * controller initializes.
  *
  * @author Jonathan R. Miller
  */
-public class AdditionalSettingsButtonController extends AbstractButtonController implements IController {
+public class GlobalSettingsButtonController extends AbstractButtonController implements IController {
 
     private DhkModel model;
     private DhkView view;
@@ -47,12 +49,12 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
     private SettingsManager settingsMgr;
     private HotKeysController hotKeysController;
     private RunOnStartupManager runOnStartupManager;
-    private AdditionalSettingsDialog additionalSettingsDialog;
+    private GlobalSettingsDialog globalSettingsDialog;
     private boolean applyingRunOnStartup;
     private boolean runOnStartupRequestPending;
 
     /**
-     * Constructor for the {@link AdditionalSettingsButtonController} class.
+     * Constructor for the {@link GlobalSettingsButtonController} class.
      *
      * @param model
      *            - The model for the application
@@ -66,7 +68,7 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * @param hotKeysController
      *            - The controller for hot key management
      */
-    public AdditionalSettingsButtonController(DhkModel model, DhkView view, DhkController controller,
+    public GlobalSettingsButtonController(DhkModel model, DhkView view, DhkController controller,
             SettingsManager settingsMgr, HotKeysController hotKeysController) {
         this.model = model;
         this.view = view;
@@ -84,9 +86,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
 
     @Override
     public void initListeners() {
-        view.getAdditionalSettingsButton().addActionListener(e -> showAdditionalSettingsDialog(null));
+        view.getGlobalSettingsButton().addActionListener(e -> showGlobalSettingsDialog(null));
 
-        initStateChangeListeners(view.getAdditionalSettingsButton(), view.getDefaultFocusComponent());
+        initStateChangeListeners(view.getGlobalSettingsButton(), view.getDefaultFocusComponent());
     }
 
     @Override
@@ -94,14 +96,14 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
     }
 
     /**
-     * Shows an "Additional Settings" dialog with its settings wired, so each one is applied and saved as it changes.
+     * Shows a "Global Settings" dialog with its settings wired, so each one is applied and saved as it changes.
      *
      * @param onCloseAction
      *            - The action to run when the dialog closes (not required)
      */
-    public void showAdditionalSettingsDialog(Runnable onCloseAction) {
-        AdditionalSettingsDialog dialog = new AdditionalSettingsDialog(model, view);
-        additionalSettingsDialog = dialog;
+    public void showGlobalSettingsDialog(Runnable onCloseAction) {
+        GlobalSettingsDialog dialog = new GlobalSettingsDialog(model, view);
+        globalSettingsDialog = dialog;
 
         dialog.getRunOnStartupSwitch().addActionListener(e -> runOnStartupSwitchAction(dialog));
         dialog.getMinimizeToTraySwitch().addActionListener(e -> minimizeToTraySwitchAction(dialog));
@@ -116,15 +118,34 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
         dialog.getInfoOverlayOpacitySlider().addChangeListener(e -> infoOverlayOpacitySliderAction(dialog));
         dialog.getInfoOverlayDurationSlider().addChangeListener(e -> infoOverlayDurationSliderAction(dialog));
 
-        dialog.getChangeHotKeyButton().addActionListener(e -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
-        dialog.getClearHotKeyButton().addActionListener(e -> clearDisplayInfoHotKeyButtonAction(dialog));
+        HotKeyRow displayInfoHotKeyRow = dialog.getDisplayInfoHotKeyRow();
 
-        initStateChangeListeners(dialog.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
+        displayInfoHotKeyRow.getChangeHotKeyButton()
+                .addActionListener(e -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
+        displayInfoHotKeyRow.getClearHotKeyButton()
+                .addActionListener(e -> hotKeysController.clearDisplayInfoHotKey(dialog));
+
+        initStateChangeListeners(displayInfoHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
+
+        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
+            HotKeyRow dpiScaleHotKeyRow = dialog.getDpiScaleHotKeyRow(dpiScaleStep);
+
+            dpiScaleHotKeyRow.getChangeHotKeyButton()
+                    .addActionListener(e -> hotKeysController.globalDpiScaleHotKeyChangeEvent(dialog, dpiScaleStep));
+            dpiScaleHotKeyRow.getClearHotKeyButton()
+                    .addActionListener(e -> hotKeysController.clearGlobalDpiScaleHotKey(dialog, dpiScaleStep));
+
+            initStateChangeListeners(dpiScaleHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
+        }
+
+        dialog.getLinkDpiScalesButton().addActionListener(e -> linkDpiScalesButtonAction(dialog));
+
+        initStateChangeListeners(dialog.getLinkDpiScalesButton(), dialog.getDefaultFocusComponent());
 
         // A re-initialization rebuilds the dialog in its window through the controller that replaced this one
-        Runnable reopenAction = () -> controller.showAdditionalSettingsDialog(onCloseAction);
+        Runnable reopenAction = () -> controller.showGlobalSettingsDialog(onCloseAction);
 
-        dialog.showAdditionalSettingsDialog(onCloseAction, reopenAction);
+        dialog.showGlobalSettingsDialog(onCloseAction, reopenAction);
     }
 
     /**
@@ -132,9 +153,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * the dialog in the new language. A declined change puts the previous language back in the combo box.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Language combo box
+     *            - The global settings dialog showing the Language combo box
      */
-    private void languageComboBoxAction(AdditionalSettingsDialog dialog) {
+    private void languageComboBoxAction(GlobalSettingsDialog dialog) {
         Language language = (Language) dialog.getLanguageComboBox().getSelectedItem();
 
         // Putting the previous language back fires this action again, which then finds nothing to change
@@ -166,9 +187,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * so only the state switched to last is written.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Run on Startup switch
+     *            - The global settings dialog showing the Run on Startup switch
      */
-    private void runOnStartupSwitchAction(AdditionalSettingsDialog dialog) {
+    private void runOnStartupSwitchAction(GlobalSettingsDialog dialog) {
         boolean runOnStartup = dialog.getRunOnStartupSwitch().isSelected();
 
         model.setRunOnStartup(runOnStartup);
@@ -193,9 +214,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * switch, which only applies while it is on.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Minimize to Tray switch
+     *            - The global settings dialog showing the Minimize to Tray switch
      */
-    private void minimizeToTraySwitchAction(AdditionalSettingsDialog dialog) {
+    private void minimizeToTraySwitchAction(GlobalSettingsDialog dialog) {
         boolean minimizeToTray = dialog.getMinimizeToTraySwitch().isSelected();
 
         model.setMinimizeToTray(minimizeToTray);
@@ -210,9 +231,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * at the next close.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Close to Tray switch
+     *            - The global settings dialog showing the Close to Tray switch
      */
-    private void closeToTraySwitchAction(AdditionalSettingsDialog dialog) {
+    private void closeToTraySwitchAction(GlobalSettingsDialog dialog) {
         boolean closeToTray = dialog.getCloseToTraySwitch().isSelected();
 
         model.setCloseToTray(closeToTray);
@@ -226,9 +247,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * change.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Auto Show Info Overlay switch
+     *            - The global settings dialog showing the Auto Show Info Overlay switch
      */
-    private void autoShowInfoOverlaySwitchAction(AdditionalSettingsDialog dialog) {
+    private void autoShowInfoOverlaySwitchAction(GlobalSettingsDialog dialog) {
         boolean autoShowInfoOverlay = dialog.getAutoShowInfoOverlaySwitch().isSelected();
 
         model.setAutoShowInfoOverlay(autoShowInfoOverlay);
@@ -241,9 +262,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * Saves where the info overlay sits on each display, and shows the overlay there as a preview of the position.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Info Overlay Position combo box
+     *            - The global settings dialog showing the Info Overlay Position combo box
      */
-    private void infoOverlayPositionComboBoxAction(AdditionalSettingsDialog dialog) {
+    private void infoOverlayPositionComboBoxAction(GlobalSettingsDialog dialog) {
         int infoOverlayPosition = dialog.getInfoOverlayPositionComboBox().getSelectedIndex();
 
         model.setInfoOverlayPosition(infoOverlayPosition);
@@ -258,9 +279,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * settings file only once. The slider keeps the focus, so its arrow keys keep adjusting the scale.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Info Overlay Scale slider
+     *            - The global settings dialog showing the Info Overlay Scale slider
      */
-    private void infoOverlayScaleSliderAction(AdditionalSettingsDialog dialog) {
+    private void infoOverlayScaleSliderAction(GlobalSettingsDialog dialog) {
         int infoOverlayScale = dialog.getInfoOverlayScale();
 
         model.setInfoOverlayScale(infoOverlayScale);
@@ -276,9 +297,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * the settings file only once. The slider keeps the focus, so its arrow keys keep adjusting the opacity.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Info Overlay Opacity slider
+     *            - The global settings dialog showing the Info Overlay Opacity slider
      */
-    private void infoOverlayOpacitySliderAction(AdditionalSettingsDialog dialog) {
+    private void infoOverlayOpacitySliderAction(GlobalSettingsDialog dialog) {
         int infoOverlayOpacity = dialog.getInfoOverlayOpacity();
 
         model.setInfoOverlayOpacity(infoOverlayOpacity);
@@ -294,9 +315,9 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * writes the settings file only once. Each preview restarts the overlay's timer, so it stays for the new duration.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Info Overlay Duration slider
+     *            - The global settings dialog showing the Info Overlay Duration slider
      */
-    private void infoOverlayDurationSliderAction(AdditionalSettingsDialog dialog) {
+    private void infoOverlayDurationSliderAction(GlobalSettingsDialog dialog) {
         int infoOverlayDuration = dialog.getInfoOverlayDurationSlider().getValue();
 
         model.setInfoOverlayDuration(infoOverlayDuration);
@@ -308,17 +329,16 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
     }
 
     /**
-     * Clears the Display Info hot key and saves the cleared hot key.
+     * Toggles whether the global DPI scale hot keys move every display together and saves the new state, which takes
+     * effect at the next press.
      *
      * @param dialog
-     *            - The additional settings dialog showing the Display Info hot key
+     *            - The global settings dialog showing the Link DPI Scales button
      */
-    private void clearDisplayInfoHotKeyButtonAction(AdditionalSettingsDialog dialog) {
-        model.getDisplayInfoHotKey().getKeys().clear();
-        dialog.setDisplayInfoHotKeyText(model.getDisplayInfoHotKey().getHotKeyString());
-        dialog.getClearHotKeyButton().setEnabled(false);
-        settingsMgr.saveIniDisplayInfoHotKey(model.getDisplayInfoHotKey());
-        hotKeysController.rebuildActiveKeyCodes();
+    private void linkDpiScalesButtonAction(GlobalSettingsDialog dialog) {
+        model.setLinkDpiScales(!model.isLinkDpiScales());
+        dialog.getLinkDpiScalesButton().setOn(model.isLinkDpiScales());
+        settingsMgr.saveIniLinkDpiScales(model.isLinkDpiScales());
 
         dialog.getDefaultFocusComponent().requestFocusInWindow();
     }
@@ -458,8 +478,8 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
     private void showRunOnStartup(boolean runOnStartup) {
         model.setRunOnStartup(runOnStartup);
 
-        if (additionalSettingsDialog != null) {
-            additionalSettingsDialog.getRunOnStartupSwitch().setSelected(runOnStartup);
+        if (globalSettingsDialog != null) {
+            globalSettingsDialog.getRunOnStartupSwitch().setSelected(runOnStartup);
         }
     }
 
@@ -470,8 +490,8 @@ public class AdditionalSettingsButtonController extends AbstractButtonController
      * @return The window to center the notice on
      */
     private Window getNoticeOwner() {
-        Window settingsWindow = (additionalSettingsDialog != null)
-                ? SwingUtilities.getWindowAncestor(additionalSettingsDialog.getRunOnStartupSwitch())
+        Window settingsWindow = (globalSettingsDialog != null)
+                ? SwingUtilities.getWindowAncestor(globalSettingsDialog.getRunOnStartupSwitch())
                 : null;
 
         return (settingsWindow != null && settingsWindow.isShowing()) ? settingsWindow : view.getFrame();

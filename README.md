@@ -172,7 +172,7 @@ This application is distributed as a portable package and as an installer. You o
 
 ### Changing the Language
 
-1. Click the "Additional Settings" button.
+1. Click the "Global Settings" button.
 
 2. Click the "Language" drop-down box.
 
@@ -234,9 +234,19 @@ Individual hot key slots can be reset by clicking the "Clear Slot" button for a 
 
 All hot key slots for the selected display can be reset by clicking the "Clear All Slots" button.
 
-#### Additional Settings
+#### Additional Hot Keys
 
-Opens a window with additional app settings. The window can also be opened by clicking the system tray icon and selecting "Settings".
+Opens a window with additional hot keys for the selected display.
+
+* "Increase DPI Scale" sets a hot key that changes the display's DPI scale to the next larger scale in the "DPI Scale" list a slot shows for the display's current resolution. At the largest scale, the DPI scale stays the same.
+
+* "Decrease DPI Scale" sets a hot key that changes the display's DPI scale to the next smaller scale in that list. At the smallest scale, the DPI scale stays the same.
+
+Set each hot key with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. Each hot key belongs to one display only, so it cannot be the same as, or a subset of, any other hot key, including another display's. To change every display at once, use the DPI scale hot keys in "Global Settings".
+
+#### Global Settings
+
+Opens a window with global app settings. The window can also be opened by clicking the system tray icon and selecting "Settings".
 
 * "Run on Startup" starts the application automatically when you sign in to Windows.
 
@@ -256,7 +266,15 @@ Opens a window with additional app settings. The window can also be opened by cl
 
 * "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 6 seconds.
 
-* "Show Info Overlay" sets a hot key that shows each display's applied settings on demand. Set it with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. It cannot be the same as a slot's hot key on any display, and neither can be a subset of the other.
+* "Show Info Overlay" sets a hot key that shows each display's applied settings on demand.
+
+* "Increase DPI Scale" and "Decrease DPI Scale" set hot keys that change every display's DPI scale to its next larger or smaller scale in the "DPI Scale" list a slot shows for that display's current resolution.
+
+* The link button beside them chooses how these two hot keys move the displays. It is on by default.
+  * On (green): every display moves together, so the displays always stay the same number of scales apart. If any display is already at its largest or smallest scale, no display moves. For example, with one display at 150% (its largest scale) and another at 250%, "Increase DPI Scale" changes nothing, and "Decrease DPI Scale" changes them to 125% and 225%.
+  * Off (gray): each display moves on its own, and a display already at its largest or smallest scale stays there while the others move.
+
+Set each hot key in this section with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. None of them can be the same as, or a subset of, any other hot key.
 
 **Note:** Changing the info overlay position, scale, opacity, or duration shows the info overlay so the change can be previewed.
 
