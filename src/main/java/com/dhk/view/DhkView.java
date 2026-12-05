@@ -358,12 +358,11 @@ public class DhkView implements IView {
         }
 
         ButtonProperties clearAllButtonProps = new ButtonProperties(Localizer.getText("main.clearAllSlots"),
-                new Dimension(50, 28), 0.70f, 0.60f);
+                new Dimension(44, 44), 0.70f, 0.60f);
         clearAllButton = new Button("/clear_all_idle.svg", "/clear_all_hover.svg", clearAllButtonProps, true);
 
-        // FlatLaf's 1.25 UI scale for the 14 pt theme font draws each 48px menu SVG at 0.70 in exactly 42x42 px
         ButtonProperties additionalHotKeysButtonProps = new ButtonProperties(
-                Localizer.getText("main.additionalHotKeys"), new Dimension(42, 42), 0.70f, 0.60f);
+                Localizer.getText("main.additionalHotKeys"), new Dimension(44, 44), 0.70f, 0.60f);
 
         // The dialog shows the selected display's hot keys, so it has nothing to show while no display is connected
         additionalHotKeysButton = new ThemeableButton("/additional_hot_keys_idle.svg",
@@ -372,18 +371,18 @@ public class DhkView implements IView {
                 model.getNumOfConnectedDisplays() > 0, model.isDarkMode());
 
         ButtonProperties globalSettingsButtonProps = new ButtonProperties(Localizer.getText("main.globalSettings"),
-                new Dimension(42, 42), 0.70f, 0.60f);
+                new Dimension(44, 44), 0.70f, 0.60f);
         globalSettingsButton = new ThemeableButton("/global_settings_idle.svg", "/global_settings_light_hover.svg",
                 "/global_settings_idle.svg", "/global_settings_dark_hover.svg", globalSettingsButtonProps, true,
                 model.isDarkMode());
 
-        ButtonProperties aboutButtonProps = new ButtonProperties(Localizer.getText("main.about"), new Dimension(42, 42),
+        ButtonProperties aboutButtonProps = new ButtonProperties(Localizer.getText("main.about"), new Dimension(44, 44),
                 0.70f, 0.60f);
         aboutButton = new ThemeableButton("/about_idle.svg", "/about_light_hover.svg", "/about_idle.svg",
                 "/about_dark_hover.svg", aboutButtonProps, true, model.isDarkMode());
 
         ButtonProperties themeButtonProps = new ButtonProperties(Localizer.getText("main.changeTheme"),
-                new Dimension(42, 42), 0.70f, 0.60f);
+                new Dimension(44, 44), 0.70f, 0.60f);
         themeButton = new ThemeableButton("/light_mode_idle.svg", "/light_mode_hover.svg", "/dark_mode_idle.svg",
                 "/dark_mode_hover.svg", themeButtonProps, true, model.isDarkMode());
 
