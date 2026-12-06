@@ -232,9 +232,9 @@ Opens a window with global app settings. The window can also be opened by clicki
 
 * "Increase DPI Scale" and "Decrease DPI Scale" set hot keys that change every display's DPI scale to its next larger or smaller scale in the "DPI Scale" list a slot shows for that display's current resolution.
 
-* The link button beside them chooses how these two hot keys move the displays. It is on by default.
-  * On (green): every display moves together, so the displays always stay the same number of scales apart. If any display is already at its largest or smallest scale, no display moves. For example, with one display at 150% (its largest scale) and another at 250%, "Increase DPI Scale" changes nothing, and "Decrease DPI Scale" changes them to 125% and 225%.
-  * Off (gray): each display moves on its own, and a display already at its largest or smallest scale stays there while the others move.
+* The "Link DPI Scales" button beside "Increase DPI Scale" and "Decrease DPI Scale" chooses how these two hot keys move the displays. It is on by default.
+  * When set to on (green), every display moves together, so the displays always stay the same number of scales apart. If any display is already at its largest or smallest scale, no display moves. For example, with one display at 250% (its largest scale) and another at 150%, "Increase DPI Scale" changes nothing, and "Decrease DPI Scale" changes them to 225% and 125%.
+  * When set to off, each display moves on its own, and a display already at its largest or smallest scale stays there while the others move.
 
 Set each hot key in this section with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. None of them can be the same as, or a subset of, any other hot key.
 
