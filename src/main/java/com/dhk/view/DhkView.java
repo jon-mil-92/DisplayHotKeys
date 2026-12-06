@@ -43,6 +43,7 @@ import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
+import com.dhk.theme.IconColors;
 import com.dhk.view.button.Button;
 import com.dhk.view.button.ButtonProperties;
 import com.dhk.view.button.ThemeableButton;
@@ -85,9 +86,9 @@ public class DhkView implements IView {
     private CenteredComboBox<Integer> noDisplayIdsPlaceholder;
     private CenteredComboBox<Integer> noActiveSlotsPlaceholder;
     private Button clearAllButton;
-    private ThemeableButton additionalHotKeysButton;
-    private ThemeableButton globalSettingsButton;
-    private ThemeableButton aboutButton;
+    private Button additionalHotKeysButton;
+    private Button globalSettingsButton;
+    private Button aboutButton;
     private ThemeableButton themeButton;
     private List<Button> buttons;
     private int shownDisplayIndex;
@@ -359,32 +360,31 @@ public class DhkView implements IView {
 
         ButtonProperties clearAllButtonProps = new ButtonProperties(Localizer.getText("main.clearAllSlots"),
                 new Dimension(44, 44), 0.70f, 0.60f);
-        clearAllButton = new Button("/clear_all_idle.svg", "/clear_all_hover.svg", clearAllButtonProps, true);
+        clearAllButton = new Button("/clear_all.svg", IconColors.LIGHT_IDLE, IconColors.CLEAR, IconColors.DARK_IDLE,
+                IconColors.CLEAR, clearAllButtonProps, true);
 
         ButtonProperties additionalHotKeysButtonProps = new ButtonProperties(
                 Localizer.getText("main.additionalHotKeys"), new Dimension(44, 44), 0.70f, 0.60f);
 
         // The dialog shows the selected display's hot keys, so it has nothing to show while no display is connected
-        additionalHotKeysButton = new ThemeableButton("/additional_hot_keys_idle.svg",
-                "/additional_hot_keys_light_hover.svg", "/additional_hot_keys_idle.svg",
-                "/additional_hot_keys_dark_hover.svg", additionalHotKeysButtonProps,
-                model.getNumOfConnectedDisplays() > 0, model.isDarkMode());
+        additionalHotKeysButton = new Button("/additional_hot_keys.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, additionalHotKeysButtonProps,
+                model.getNumOfConnectedDisplays() > 0);
 
         ButtonProperties globalSettingsButtonProps = new ButtonProperties(Localizer.getText("main.globalSettings"),
                 new Dimension(44, 44), 0.70f, 0.60f);
-        globalSettingsButton = new ThemeableButton("/global_settings_idle.svg", "/global_settings_light_hover.svg",
-                "/global_settings_idle.svg", "/global_settings_dark_hover.svg", globalSettingsButtonProps, true,
-                model.isDarkMode());
+        globalSettingsButton = new Button("/global_settings.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, globalSettingsButtonProps, true);
 
         ButtonProperties aboutButtonProps = new ButtonProperties(Localizer.getText("main.about"), new Dimension(44, 44),
                 0.70f, 0.60f);
-        aboutButton = new ThemeableButton("/about_idle.svg", "/about_light_hover.svg", "/about_idle.svg",
-                "/about_dark_hover.svg", aboutButtonProps, true, model.isDarkMode());
+        aboutButton = new Button("/about.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT, IconColors.DARK_IDLE,
+                IconColors.DARK_ACCENT, aboutButtonProps, true);
 
         ButtonProperties themeButtonProps = new ButtonProperties(Localizer.getText("main.changeTheme"),
                 new Dimension(44, 44), 0.70f, 0.60f);
-        themeButton = new ThemeableButton("/light_mode_idle.svg", "/light_mode_hover.svg", "/dark_mode_idle.svg",
-                "/dark_mode_hover.svg", themeButtonProps, true, model.isDarkMode());
+        themeButton = new ThemeableButton("/light_mode.svg", "/dark_mode.svg", IconColors.LIGHT_IDLE, IconColors.SUN,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, themeButtonProps, true, model.isDarkMode());
 
         buttons.add(clearAllButton);
         buttons.add(additionalHotKeysButton);
@@ -777,7 +777,7 @@ public class DhkView implements IView {
      *
      * @return The additional hot keys button
      */
-    public ThemeableButton getAdditionalHotKeysButton() {
+    public Button getAdditionalHotKeysButton() {
         return additionalHotKeysButton;
     }
 
@@ -786,7 +786,7 @@ public class DhkView implements IView {
      *
      * @return The global settings button
      */
-    public ThemeableButton getGlobalSettingsButton() {
+    public Button getGlobalSettingsButton() {
         return globalSettingsButton;
     }
 
@@ -795,7 +795,7 @@ public class DhkView implements IView {
      *
      * @return The about button
      */
-    public ThemeableButton getAboutButton() {
+    public Button getAboutButton() {
         return aboutButton;
     }
 

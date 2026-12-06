@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Display Hot Keys About icon. Copyright © 2024-2026 Jonathan R. Miller. Licensed under version 3 of the GNU General Public License with the additional terms in ADDITIONAL_TERMS.txt. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="#212121">
-  <path d="M 24,13.25 C 22.76,13.25 21.75,14.26 21.75,15.5 C 21.75,16.74 22.76,17.75 24,17.75 C 25.24,17.75 26.25,16.74 26.25,15.5 C 26.25,14.26 25.24,13.25 24,13.25 Z M 24,20.5 C 23.17,20.5 22.5,21.17 22.5,22 L 22.5,32.5 C 22.5,33.33 23.17,34 24,34 C 24.83,34 25.5,33.33 25.5,32.5 L 25.5,22 C 25.5,21.17 24.83,20.5 24,20.5 Z M 24,6 C 33.94,6 42,14.06 42,24 C 42,33.94 33.94,42 24,42 C 14.06,42 6,33.94 6,24 C 6,14.06 14.06,6 24,6 Z M 24,3 C 12.4,3 3,12.4 3,24 C 3,35.6 12.4,45 24,45 C 35.6,45 45,35.6 45,24 C 45,12.4 35.6,3 24,3 Z"/>
-</svg>

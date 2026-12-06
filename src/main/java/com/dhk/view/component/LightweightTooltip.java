@@ -22,7 +22,6 @@ import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
@@ -66,16 +65,6 @@ public class LightweightTooltip {
      * Smallest space kept between the tooltip and the edges of the layered pane.
      */
     private static final int TOOLTIP_EDGE_MARGIN_PX = 8;
-
-    /**
-     * Space above and below the tooltip text.
-     */
-    private static final int TOOLTIP_PADDING_VERTICAL_PX = 6;
-
-    /**
-     * Space to the left and right of the tooltip text.
-     */
-    private static final int TOOLTIP_PADDING_HORIZONTAL_PX = 6;
 
     /**
      * Tooltip background used when the look and feel defines none.
@@ -293,7 +282,10 @@ public class LightweightTooltip {
      */
     private JLabel createTooltipLabel(String text) {
         JLabel tooltipLabel = new JLabel(text);
-        tooltipLabel.setOpaque(true);
+
+        // The label fills only its rounded shape, so the window shows through the corners like a native tooltip
+        tooltipLabel.setOpaque(false);
+        tooltipLabel.putClientProperty("FlatLaf.style", "arc: " + 2 * UIManager.getInt("ToolTip.borderCornerRadius"));
 
         Color background = UIManager.getColor("ToolTip.background");
         tooltipLabel.setBackground(background != null ? background : TOOLTIP_DEFAULT_BACKGROUND);
@@ -305,10 +297,7 @@ public class LightweightTooltip {
         }
 
         tooltipLabel.setFont(UIManager.getFont("ToolTip.font"));
-
-        tooltipLabel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Color.GRAY),
-                BorderFactory.createEmptyBorder(TOOLTIP_PADDING_VERTICAL_PX, TOOLTIP_PADDING_HORIZONTAL_PX,
-                        TOOLTIP_PADDING_VERTICAL_PX, TOOLTIP_PADDING_HORIZONTAL_PX)));
+        tooltipLabel.setBorder(UIManager.getBorder("ToolTip.border"));
 
         return tooltipLabel;
     }

@@ -36,9 +36,10 @@ import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DpiScaleStep;
 import com.dhk.settings.SettingsManager;
+import com.dhk.theme.IconColors;
 import com.dhk.view.DhkView;
 import com.dhk.view.button.ButtonProperties;
-import com.dhk.view.button.ThemeableToggleButton;
+import com.dhk.view.button.ToggleButton;
 import com.dhk.view.component.CenteredComboBox;
 import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.component.LanguageListCellRenderer;
@@ -98,7 +99,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private HotKeyRow displayInfoHotKeyRow;
     private HotKeyRow increaseDpiScaleHotKeyRow;
     private HotKeyRow decreaseDpiScaleHotKeyRow;
-    private ThemeableToggleButton linkDpiScalesButton;
+    private ToggleButton linkDpiScalesButton;
     private boolean controlsEnabled;
 
     /**
@@ -295,7 +296,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
      *
      * @return The Link DPI Scales button
      */
-    public ThemeableToggleButton getLinkDpiScalesButton() {
+    public ToggleButton getLinkDpiScalesButton() {
         return linkDpiScalesButton;
     }
 
@@ -484,15 +485,12 @@ public class GlobalSettingsDialog extends OverlayDialog {
         decreaseDpiScaleHotKeyRow = new HotKeyRow("settings.decreaseDpiScale",
                 model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE));
 
-        /*
-         * The button is sized to the link glyph with the margin the Clear Hot Key button leaves around its own, so it
-         * only hovers over the glyph. The hover icon is the same whether the link is on or off
-         */
         ButtonProperties linkDpiScalesButtonProps = new ButtonProperties(
                 Localizer.getText("settings.linkDpiScales.tooltip"), new Dimension(21, 14), 0.70f, 0.60f);
-        linkDpiScalesButton = new ThemeableToggleButton("/link_on_idle.svg", "/link_off_idle.svg",
-                "/link_light_hover.svg", "/link_light_hover.svg", "/link_dark_hover.svg", "/link_dark_hover.svg",
-                linkDpiScalesButtonProps, true, model.isDarkMode(), model.isLinkDpiScales());
+        linkDpiScalesButton = new ToggleButton("/link.svg", IconColors.APPLY, IconColors.LIGHT_IDLE,
+                IconColors.LIGHT_ACCENT, IconColors.LIGHT_ACCENT, IconColors.APPLY, IconColors.DARK_IDLE,
+                IconColors.DARK_ACCENT, IconColors.DARK_ACCENT, linkDpiScalesButtonProps, true,
+                model.isLinkDpiScales());
     }
 
     /**

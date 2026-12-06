@@ -14,6 +14,7 @@
  */
 package com.dhk.view.button;
 
+import java.awt.Color;
 import java.awt.Insets;
 
 import javax.swing.Icon;
@@ -37,20 +38,27 @@ public class Button extends AbstractButton {
     /**
      * Constructor for the {@link Button} class.
      *
-     * @param idleIconPath
-     *            - The resource path for the idle icon
-     * @param hoverIconPath
-     *            - The resource path for the hover icon
+     * @param iconPath
+     *            - The resource path for the black icon
+     * @param idleColor
+     *            - The color of the idle icon in the light theme
+     * @param hoverColor
+     *            - The color of the hover and held icons in the light theme
+     * @param darkIdleColor
+     *            - The color of the idle icon in the dark theme
+     * @param darkHoverColor
+     *            - The color of the hover and held icons in the dark theme
      * @param properties
      *            - The properties of the button
      * @param enabled
      *            - The initial enabled state of the button
      */
-    public Button(String idleIconPath, String hoverIconPath, ButtonProperties properties, boolean enabled) {
+    public Button(String iconPath, Color idleColor, Color hoverColor, Color darkIdleColor, Color darkHoverColor,
+            ButtonProperties properties, boolean enabled) {
         setButtonProperties(properties);
-        this.idleIcon = getSvgIcon(idleIconPath, properties.getIdleScale());
-        this.hoverIcon = getSvgIcon(hoverIconPath, properties.getIdleScale());
-        this.heldIcon = getSvgIcon(hoverIconPath, properties.getHeldScale());
+        this.idleIcon = getSvgIcon(iconPath, properties.getIdleScale(), idleColor, darkIdleColor);
+        this.hoverIcon = getSvgIcon(iconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
+        this.heldIcon = getSvgIcon(iconPath, properties.getHeldScale(), hoverColor, darkHoverColor);
 
         updateIdleIcon();
         getInputMap().clear();

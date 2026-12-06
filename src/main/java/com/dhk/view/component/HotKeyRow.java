@@ -28,6 +28,7 @@ import javax.swing.SwingUtilities;
 
 import com.dhk.localization.Localizer;
 import com.dhk.model.HotKey;
+import com.dhk.theme.IconColors;
 import com.dhk.view.button.Button;
 import com.dhk.view.button.ButtonProperties;
 import com.dhk.view.button.ChangeHotKeyButton;
@@ -64,8 +65,8 @@ public class HotKeyRow {
 
         ButtonProperties clearHotKeyButtonProps = new ButtonProperties(Localizer.getText("hotKey.clear"),
                 new Dimension(18, 20), 0.70f, 0.60f);
-        clearHotKeyButton = new Button("/clear_hot_key_idle.svg", "/clear_hot_key_hover.svg", clearHotKeyButtonProps,
-                hotKeySet);
+        clearHotKeyButton = new Button("/clear_hot_key.svg", IconColors.LIGHT_IDLE, IconColors.CLEAR,
+                IconColors.DARK_IDLE, IconColors.CLEAR, clearHotKeyButtonProps, hotKeySet);
 
         changeHotKeyButton = new ChangeHotKeyButton();
     }
