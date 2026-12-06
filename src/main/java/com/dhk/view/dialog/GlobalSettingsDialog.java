@@ -486,7 +486,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
                 model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE));
 
         ButtonProperties linkDpiScalesButtonProps = new ButtonProperties(
-                Localizer.getText("settings.linkDpiScales.tooltip"), new Dimension(21, 14), 0.80f, 0.68f);
+                Localizer.getText("settings.linkDpiScales.tooltip"), new Dimension(22, 14), 0.80f, 0.68f);
         linkDpiScalesButton = new ToggleButton("/link.svg", IconColors.APPLY, IconColors.LIGHT_IDLE,
                 IconColors.LIGHT_ACCENT, IconColors.LIGHT_ACCENT, IconColors.APPLY, IconColors.DARK_IDLE,
                 IconColors.DARK_ACCENT, IconColors.DARK_ACCENT, linkDpiScalesButtonProps, true,
