@@ -359,12 +359,12 @@ public class DhkView implements IView {
         }
 
         ButtonProperties clearAllButtonProps = new ButtonProperties(Localizer.getText("main.clearAllSlots"),
-                new Dimension(44, 44), 0.70f, 0.60f);
+                new Dimension(42, 42), 0.70f, 0.60f);
         clearAllButton = new Button("/clear_all.svg", IconColors.LIGHT_IDLE, IconColors.CLEAR, IconColors.DARK_IDLE,
                 IconColors.CLEAR, clearAllButtonProps, true);
 
         ButtonProperties additionalHotKeysButtonProps = new ButtonProperties(
-                Localizer.getText("main.additionalHotKeys"), new Dimension(44, 44), 0.70f, 0.60f);
+                Localizer.getText("main.additionalHotKeys"), new Dimension(42, 42), 0.70f, 0.60f);
 
         // The dialog shows the selected display's hot keys, so it has nothing to show while no display is connected
         additionalHotKeysButton = new Button("/additional_hot_keys.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
@@ -372,17 +372,17 @@ public class DhkView implements IView {
                 model.getNumOfConnectedDisplays() > 0);
 
         ButtonProperties globalSettingsButtonProps = new ButtonProperties(Localizer.getText("main.globalSettings"),
-                new Dimension(44, 44), 0.70f, 0.60f);
+                new Dimension(42, 42), 0.70f, 0.60f);
         globalSettingsButton = new Button("/global_settings.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
                 IconColors.DARK_IDLE, IconColors.DARK_ACCENT, globalSettingsButtonProps, true);
 
-        ButtonProperties aboutButtonProps = new ButtonProperties(Localizer.getText("main.about"), new Dimension(44, 44),
+        ButtonProperties aboutButtonProps = new ButtonProperties(Localizer.getText("main.about"), new Dimension(42, 42),
                 0.70f, 0.60f);
         aboutButton = new Button("/about.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT, IconColors.DARK_IDLE,
                 IconColors.DARK_ACCENT, aboutButtonProps, true);
 
         ButtonProperties themeButtonProps = new ButtonProperties(Localizer.getText("main.changeTheme"),
-                new Dimension(44, 44), 0.70f, 0.60f);
+                new Dimension(42, 42), 0.70f, 0.60f);
         themeButton = new ThemeableButton("/light_mode.svg", "/dark_mode.svg", IconColors.LIGHT_IDLE, IconColors.SUN,
                 IconColors.DARK_IDLE, IconColors.DARK_ACCENT, themeButtonProps, true, model.isDarkMode());
 

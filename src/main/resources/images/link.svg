@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Modified by Jonathan R. Miller for Display Hot Keys (recolored and edited) from a Google Material Symbols icon licensed under the Apache License 2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#000000">
-  <path d="M11,17H7q-2.07,0-3.54-1.46T2,12Q2,9.92 3.46,8.46T7,7h4V9H7Q5.75,9 4.88,9.88T4,12t0.88,2.13T7,15h4v2ZM8,13V11h8v2H8Zm5,4V15h4q1.25,0 2.13-0.88T20,12T19.13,9.88T17,9H13V7h4q2.07,0 3.54,1.46T22,12t-1.46,3.54T17,17H13Z"/>
+<!-- Display Hot Keys Link icon. Copyright © 2024-2026 Jonathan R. Miller. Licensed under version 3 of the GNU General Public License with the additional terms in ADDITIONAL_TERMS.txt. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M9,8 H7 A4,4 0 0 0 3,12 A4,4 0 0 0 7,16 H9 M14,8 H16 A4,4 0 0 1 20,12 A4,4 0 0 1 16,16 H14 M8,12 H15"/>
 </svg>

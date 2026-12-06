@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Modified by Jonathan R. Miller for Display Hot Keys (recolored and edited) from a Google Material Symbols icon licensed under the Apache License 2.0 -->
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 -960 960 960" fill="#000000">
-  <path d="m 600,-240 v -80 h 160 v 80 z m 0,-320 v -80 h 280 v 80 z m 0,160 v -80 h 240 v 80 z M 120,-640 H 80 v -80 h 160 v -60 h 160 v 60 h 160 v 80 h -40 v 360 q 0,33 -23.5,56.5 Q 473,-200 440,-200 H 200 q -33,0 -56.5,-23.5 Q 120,-247 120,-280 Z m 80,0 v 360 h 240 v -360 z m 0,0 v 360 z"/>
+<!-- Display Hot Keys Clear Slot icon. Copyright © 2024-2026 Jonathan R. Miller. Licensed under version 3 of the GNU General Public License with the additional terms in ADDITIONAL_TERMS.txt. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2,6 H14 M3,9 V18 A1,1 0 0 0 4,19 H12 A1,1 0 0 0 13,18 V9"/>
+  <path stroke-width="1" d="M5.5,5 V4 A0.5,0.5 0 0 1 6,3.5 H10 A0.5,0.5 0 0 1 10.5,4 V5 M6.5,10.5 V16.5 M9.5,10.5 V16.5"/>
+  <path d="M17,9 H23 M17,14 H22 M17,19 H21"/>
 </svg>

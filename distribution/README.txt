@@ -278,8 +278,6 @@ See [open issues] for a full list of proposed features (and known issues).
 
 * [jsvg] <b>·</b> [MIT License]
 
-* [Material Symbols] <b>·</b> [Apache License 2.0] <b>·</b> Recolored and edited for Display Hot Keys
-
 * [Apache Maven Dependency Plugin] <b>·</b> [Apache License 2.0]
 
 * [Maven Compiler Plugin] <b>·</b> [Apache License 2.0]
@@ -351,7 +349,6 @@ If Microsoft Defender SmartScreen shows "Windows protected your PC" when you run
 [open issues]: https://github.com/jon-mil-92/DisplayHotKeys/issues
 [FlatLaf - Flat Look and Feel]: https://github.com/JFormDesigner/FlatLaf
 [jsvg]: https://github.com/weisj/jsvg
-[Material Symbols]: https://github.com/google/material-design-icons
 [Apache Maven Dependency Plugin]: https://maven.apache.org/plugins/maven-dependency-plugin/index.html
 [Maven Compiler Plugin]: https://maven.apache.org/plugins/maven-compiler-plugin/index.html
 [jpackage]: https://docs.oracle.com/en/java/javase/21/docs/specs/man/jpackage.html

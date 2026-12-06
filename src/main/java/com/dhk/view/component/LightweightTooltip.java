@@ -283,9 +283,9 @@ public class LightweightTooltip {
     private JLabel createTooltipLabel(String text) {
         JLabel tooltipLabel = new JLabel(text);
 
-        // The label fills only its rounded shape, so the window shows through the corners like a native tooltip
+        // The label fills only its rounded shape, matching every other component's corner as the window shows through
         tooltipLabel.setOpaque(false);
-        tooltipLabel.putClientProperty("FlatLaf.style", "arc: " + 2 * UIManager.getInt("ToolTip.borderCornerRadius"));
+        tooltipLabel.putClientProperty("FlatLaf.style", "arc: " + UIManager.getInt("Component.arc"));
 
         Color background = UIManager.getColor("ToolTip.background");
         tooltipLabel.setBackground(background != null ? background : TOOLTIP_DEFAULT_BACKGROUND);

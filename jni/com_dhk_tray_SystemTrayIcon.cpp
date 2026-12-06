@@ -51,9 +51,11 @@ static void showTrayMenu(int anchorX, int anchorY);
 static int trackTrayMenu(const TrayMenuDefinition &definition, int anchorX, int anchorY);
 static void applyMenuAppMode(COLORREF backgroundColor);
 static LRESULT CALLBACK styleMenuWindow(int hookCode, WPARAM messageSource, LPARAM messageData);
+static LRESULT CALLBACK handleMenuPopupEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static UINT trayMenuAlignment(HMONITOR anchorMonitor);
 LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void drawMenuItem(const DRAWITEMSTRUCT &drawItem);
+static void paintMenuFrame(HWND menuPopupWindow);
 static void invokeMenuItemSelectedCallback(int itemIndex);
 
 /**
@@ -233,6 +235,21 @@ static thread_local HFONT activeMenuFont = NULL;
  * DPI of the display the current thread's open menu is shown on.
  */
 static thread_local UINT activeMenuDpi = USER_DEFAULT_SCREEN_DPI;
+
+/**
+ * Window the system draws the current thread's open menu in, set only once its frame is painted here instead.
+ */
+static thread_local HWND activeMenuPopupWindow = NULL;
+
+/**
+ * Window procedure the system gave the current thread's menu window, which every message still passes through.
+ */
+static thread_local WNDPROC systemMenuPopupProc = nullptr;
+
+/**
+ * Bounds of the highlighted item in the current thread's menu window, in client coordinates, empty when none is.
+ */
+static thread_local RECT activeMenuHighlight = {};
 
 /**
  * Identifier distinguishing the icon within the owning window.
@@ -1296,8 +1313,8 @@ static void applyMenuAppMode(COLORREF backgroundColor) {
 }
 
 /**
- * Colors the border of the menu window and rounds its corners as the system creates it, before it is ever shown.
- * Windows 10 rejects both requests, so its menus keep their own square border.
+ * Colors the border of the menu window, rounds its corners, and takes over painting its frame as the system creates it,
+ * before it is ever shown. Windows 10 rejects the border and corner requests, so its menus keep their own square frame.
  *
  * @param hookCode
  *            - Whether the hook should process the message
@@ -1315,15 +1332,46 @@ static LRESULT CALLBACK styleMenuWindow(int hookCode, WPARAM messageSource, LPAR
         GetClassWord(message->hwnd, GCW_ATOM) == MENU_WINDOW_CLASS_ATOM) {
         COLORREF borderColor = activeMenuDefinition->borderColor;
 
-        // Requested explicitly, since Windows 11 leaves an owner drawn menu square unless asked to round it
-        DWM_WINDOW_CORNER_PREFERENCE cornerPreference = DWMWCP_ROUNDSMALL;
+        // Requested explicitly to match the windows' 8 px corner, since Windows 11 leaves an owner drawn menu square
+        DWM_WINDOW_CORNER_PREFERENCE cornerPreference = DWMWCP_ROUND;
 
-        DwmSetWindowAttribute(message->hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor));
         DwmSetWindowAttribute(message->hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPreference,
                               sizeof(cornerPreference));
+
+        // The frame is painted here only where Windows 11 draws its border over it, so Windows 10 keeps its own frame
+        if (SUCCEEDED(DwmSetWindowAttribute(message->hwnd, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor)))) {
+            activeMenuPopupWindow = message->hwnd;
+            systemMenuPopupProc =
+                (WNDPROC) SetWindowLongPtrW(message->hwnd, GWLP_WNDPROC, (LONG_PTR) handleMenuPopupEvents);
+        }
     }
 
     return CallNextHookEx(NULL, hookCode, messageSource, messageData);
+}
+
+/**
+ * Handles the messages of the window the system draws the menu in by passing each to the system's own procedure, and
+ * repaints the frame after the system paints it, so a highlighted item still reaches the border.
+ *
+ * @param windowHandle
+ *            - The handle to the menu window
+ * @param message
+ *            - The message identifier
+ * @param eventType
+ *            - The WPARAM event type
+ * @param eventData
+ *            - The LPARAM event data
+ *
+ * @return The result of the system's message processing
+ */
+static LRESULT CALLBACK handleMenuPopupEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+    LRESULT result = CallWindowProcW(systemMenuPopupProc, windowHandle, message, eventType, eventData);
+
+    if (message == WM_NCPAINT) {
+        paintMenuFrame(windowHandle);
+    }
+
+    return result;
 }
 
 /**
@@ -1434,6 +1482,59 @@ static void drawMenuItem(const DRAWITEMSTRUCT &drawItem) {
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
     RestoreDC(deviceContext, savedState);
+
+    // Only the item recorded clears the record, whichever order the system redraws the old and new highlighted items in
+    if (selected) {
+        activeMenuHighlight = drawItem.rcItem;
+    } else if (EqualRect(&activeMenuHighlight, &drawItem.rcItem)) {
+        SetRectEmpty(&activeMenuHighlight);
+    }
+
+    if (activeMenuPopupWindow) {
+        paintMenuFrame(activeMenuPopupWindow);
+    }
+}
+
+/**
+ * Paints the menu window's frame in the menu background and the band beside the highlighted item in its highlight
+ * color, so the highlight runs out to the border Windows 11 draws over the frame's outer edge.
+ *
+ * @param menuPopupWindow
+ *            - The window the system draws the menu in
+ */
+static void paintMenuFrame(HWND menuPopupWindow) {
+    const TrayMenuDefinition &definition = *activeMenuDefinition;
+    RECT windowRect;
+    RECT clientRect;
+    POINT clientOrigin = {0, 0};
+
+    GetWindowRect(menuPopupWindow, &windowRect);
+    GetClientRect(menuPopupWindow, &clientRect);
+    ClientToScreen(menuPopupWindow, &clientOrigin);
+
+    // The window's device context starts at its top-left corner, so the client area moves into the same coordinates
+    OffsetRect(&clientRect, clientOrigin.x - windowRect.left, clientOrigin.y - windowRect.top);
+
+    RECT frameRect = {0, 0, windowRect.right - windowRect.left, windowRect.bottom - windowRect.top};
+    HDC windowContext = GetWindowDC(menuPopupWindow);
+
+    // Only the frame is painted, so the items drawn in the client area stay untouched
+    ExcludeClipRect(windowContext, clientRect.left, clientRect.top, clientRect.right, clientRect.bottom);
+    SetDCBrushColor(windowContext, definition.backgroundColor);
+    FillRect(windowContext, &frameRect, (HBRUSH) GetStockObject(DC_BRUSH));
+
+    if (!IsRectEmpty(&activeMenuHighlight)) {
+        // The first and last items' bands also cover the top and bottom of the frame, reaching the border there too
+        LONG bandTop = activeMenuHighlight.top > 0 ? clientRect.top + activeMenuHighlight.top : frameRect.top;
+        LONG itemBottom = clientRect.top + activeMenuHighlight.bottom;
+        LONG bandBottom = itemBottom < clientRect.bottom ? itemBottom : frameRect.bottom;
+        RECT highlightBand = {frameRect.left, bandTop, frameRect.right, bandBottom};
+
+        SetDCBrushColor(windowContext, definition.selectionBackgroundColor);
+        FillRect(windowContext, &highlightBand, (HBRUSH) GetStockObject(DC_BRUSH));
+    }
+
+    ReleaseDC(menuPopupWindow, windowContext);
 }
 
 /**
