@@ -99,7 +99,7 @@ public class HotKeysController implements IController {
     /**
      * Message key of the button text shown when the pressed keys are a subset of another hot key, or the reverse.
      */
-    private static final String NO_SUBSETS_KEY = "hotKey.noSubsets";
+    private static final String SUBSET_FORBIDDEN_KEY = "hotKey.subsetForbidden";
 
     /**
      * Message key of the button text confirming that the new hot key was set.
@@ -271,7 +271,7 @@ public class HotKeysController implements IController {
 
             if (anyHotKeyConflict()) {
                 // Notify the user that hot keys cannot be a subset of another hot key
-                recordingTarget.getChangeHotKeyButton().setText(Localizer.getText(NO_SUBSETS_KEY));
+                recordingTarget.getChangeHotKeyButton().setText(Localizer.getText(SUBSET_FORBIDDEN_KEY));
 
                 anyHotKeySubset = true;
             } else {

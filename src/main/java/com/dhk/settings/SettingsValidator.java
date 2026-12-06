@@ -278,7 +278,7 @@ public class SettingsValidator {
 
     /**
      * Validates the value for the infoOverlayScale property from the settings file. If the value is not a step of the
-     * info overlay's scale range, then it writes the default 130% scale for the infoOverlayScale property.
+     * info overlay's scale range, then it writes the default 100% scale for the infoOverlayScale property.
      */
     private void validateInfoOverlayScale() {
         String infoOverlayScale = ini.get(SettingsManager.APPLICATION_SECTION,
@@ -288,13 +288,13 @@ public class SettingsValidator {
                 || Integer.valueOf(infoOverlayScale) < SettingsManager.MIN_INFO_OVERLAY_SCALE
                 || Integer.valueOf(infoOverlayScale) > SettingsManager.MAX_INFO_OVERLAY_SCALE
                 || Integer.valueOf(infoOverlayScale) % SettingsManager.INFO_OVERLAY_SCALE_STEP != 0) {
-            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_SCALE_PROPERTY, 130);
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_SCALE_PROPERTY, 100);
         }
     }
 
     /**
      * Validates the value for the infoOverlayOpacity property from the settings file. If the value is not a step of the
-     * info overlay's opacity range, then it writes the default 80% opacity for the infoOverlayOpacity property.
+     * info overlay's opacity range, then it writes the default 100% opacity for the infoOverlayOpacity property.
      */
     private void validateInfoOverlayOpacity() {
         String infoOverlayOpacity = ini.get(SettingsManager.APPLICATION_SECTION,
@@ -304,13 +304,13 @@ public class SettingsValidator {
                 || Integer.valueOf(infoOverlayOpacity) < SettingsManager.MIN_INFO_OVERLAY_OPACITY
                 || Integer.valueOf(infoOverlayOpacity) > SettingsManager.MAX_INFO_OVERLAY_OPACITY
                 || Integer.valueOf(infoOverlayOpacity) % SettingsManager.INFO_OVERLAY_OPACITY_STEP != 0) {
-            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_OPACITY_PROPERTY, 80);
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_OPACITY_PROPERTY, 100);
         }
     }
 
     /**
      * Validates the value for the infoOverlayDuration property from the settings file. If the value is not within the
-     * info overlay's duration range, then it writes the default 6 seconds for the infoOverlayDuration property.
+     * info overlay's duration range, then it writes the default 5 seconds for the infoOverlayDuration property.
      */
     private void validateInfoOverlayDuration() {
         String infoOverlayDuration = ini.get(SettingsManager.APPLICATION_SECTION,
@@ -319,7 +319,7 @@ public class SettingsValidator {
         if (infoOverlayDuration == null || !isPositiveInt(infoOverlayDuration)
                 || Integer.valueOf(infoOverlayDuration) < SettingsManager.MIN_INFO_OVERLAY_DURATION
                 || Integer.valueOf(infoOverlayDuration) > SettingsManager.MAX_INFO_OVERLAY_DURATION) {
-            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_DURATION_PROPERTY, 6);
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_DURATION_PROPERTY, 5);
         }
     }
 

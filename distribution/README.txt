@@ -222,11 +222,11 @@ Opens a window with global app settings. The window can also be opened by clicki
 
 * "Info Overlay Position" chooses whether the info overlay appears in the top-left corner, top-right corner, center, bottom-left corner, or bottom-right corner of each display. The default is the top-right corner.
 
-* "Info Overlay Scale" changes the size of the info overlay from 100% to 200% in steps of 10%. The default is 130%.
+* "Info Overlay Scale" changes the size of the info overlay from 100% to 200% in steps of 10%. The default is 100%.
 
-* "Info Overlay Opacity" changes the opacity of the info overlay from 0% to 100% in steps of 10%, where 0% makes it invisible. The default is 80%.
+* "Info Overlay Opacity" changes the opacity of the info overlay from 0% to 100% in steps of 10%, where 0% makes it invisible. The default is 100%.
 
-* "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 6 seconds.
+* "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 5 seconds.
 
 * "Show Info Overlay" sets a hot key that shows each display's applied settings on demand.
 

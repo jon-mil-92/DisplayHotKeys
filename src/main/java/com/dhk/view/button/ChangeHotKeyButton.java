@@ -41,7 +41,7 @@ public class ChangeHotKeyButton extends JButton {
      * Message key of every text the button shows while no hot key is recorded and while one is.
      */
     private static final String[] STATE_TEXT_KEYS = {"hotKey.change", "hotKey.press", "hotKey.release",
-            "hotKey.noSubsets", "hotKey.set", "hotKey.notChanged"};
+            "hotKey.subsetForbidden", "hotKey.set", "hotKey.notChanged"};
 
     /**
      * Default constructor for the {@link ChangeHotKeyButton} class.
