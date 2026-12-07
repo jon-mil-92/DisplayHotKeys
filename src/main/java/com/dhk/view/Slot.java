@@ -105,14 +105,14 @@ public class Slot {
         slotHotKey = new HotKeyLabel("");
 
         ButtonProperties clearHotKeyButtonProps = new ButtonProperties(Localizer.getText("hotKey.clear"),
-                new Dimension(18, 20), 0.80f, 0.68f);
+                new Dimension(16, 19), 0.80f, 0.68f);
         clearHotKeyButton = new Button("/clear_hot_key.svg", IconColors.LIGHT_IDLE, IconColors.CLEAR,
                 IconColors.DARK_IDLE, IconColors.CLEAR, clearHotKeyButtonProps, false);
 
         slotChangeHotKeyButton = new ChangeHotKeyButton();
 
         ButtonProperties clearSlotButtonProps = new ButtonProperties(Localizer.getText("slot.clear"),
-                new Dimension(24, 20), 0.80f, 0.68f);
+                new Dimension(24, 19), 0.80f, 0.68f);
         clearSlotButton = new Button("/clear_slot.svg", IconColors.LIGHT_IDLE, IconColors.CLEAR, IconColors.DARK_IDLE,
                 IconColors.CLEAR, clearSlotButtonProps, true);
 

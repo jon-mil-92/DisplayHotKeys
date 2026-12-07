@@ -14,6 +14,13 @@
  */
 package com.dhk.theme;
 
+import java.awt.Window;
+import java.beans.PropertyChangeEvent;
+
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+
+import com.dhk.window.WindowUtil;
 import com.formdev.flatlaf.FlatDarculaLaf;
 import com.formdev.flatlaf.FlatIntelliJLaf;
 import com.formdev.flatlaf.FlatLaf;
@@ -45,6 +52,33 @@ public class ThemeUpdater {
 
         // Set the package for theme properties, whose default font takes the selected language's font family
         FlatLaf.registerCustomDefaultsSource("com.dhk.theme");
+
+        // FlatLaf re-applies the installed theme by itself when the Windows text size changes, so windows are re-fitted
+        UIManager.addPropertyChangeListener(ThemeUpdater::refitAfterThemeReapplied);
+    }
+
+    /**
+     * Re-fits every showing fitted window after FlatLaf has re-applied the installed theme by itself, which it does
+     * when the Windows text size changes and which re-lays out every window without fitting it to its new content size.
+     *
+     * @param lookAndFeelChangeEvent
+     *            - The property change event fired by the {@link UIManager}
+     */
+    private static void refitAfterThemeReapplied(PropertyChangeEvent lookAndFeelChangeEvent) {
+        // A theme switch installs a new look and feel, while FlatLaf's own re-apply fires the installed one again
+        if (!"lookAndFeel".equals(lookAndFeelChangeEvent.getPropertyName())
+                || lookAndFeelChangeEvent.getOldValue() != lookAndFeelChangeEvent.getNewValue()) {
+            return;
+        }
+
+        // FlatLaf re-lays out every window right after firing this event, so the re-fit is queued behind that layout
+        SwingUtilities.invokeLater(() -> {
+            for (Window window : Window.getWindows()) {
+                if (window.isShowing()) {
+                    WindowUtil.refitWindow(window);
+                }
+            }
+        });
     }
 
     /**

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Display Hot Keys Link icon. Copyright © 2024-2026 Jonathan R. Miller. Licensed under version 3 of the GNU General Public License with the additional terms in ADDITIONAL_TERMS.txt. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M9,8 H7 A4,4 0 0 0 3,12 A4,4 0 0 0 7,16 H9 M14,8 H16 A4,4 0 0 1 20,12 A4,4 0 0 1 16,16 H14 M8,12 H15"/>
+  <path d="M10,8 H8 A4,4 0 0 0 4,12 A4,4 0 0 0 8,16 H10 M15,8 H17 A4,4 0 0 1 21,12 A4,4 0 0 1 17,16 H15 M9,12 H16"/>
 </svg>

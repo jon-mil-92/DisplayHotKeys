@@ -64,7 +64,7 @@ public class HotKeyRow {
         hotKeyLabel = new HotKeyLabel((hotKey != null) ? hotKey.getHotKeyString() : "");
 
         ButtonProperties clearHotKeyButtonProps = new ButtonProperties(Localizer.getText("hotKey.clear"),
-                new Dimension(18, 20), 0.80f, 0.68f);
+                new Dimension(16, 19), 0.80f, 0.68f);
         clearHotKeyButton = new Button("/clear_hot_key.svg", IconColors.LIGHT_IDLE, IconColors.CLEAR,
                 IconColors.DARK_IDLE, IconColors.CLEAR, clearHotKeyButtonProps, hotKeySet);
 
