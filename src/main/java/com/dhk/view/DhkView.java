@@ -598,10 +598,9 @@ public class DhkView implements IView {
         mainPanelConstraints.anchor = GridBagConstraints.EAST;
         mainPanel.add(menuPanel, mainPanelConstraints);
 
-        // Separate the top controls from the slot table, relying on the spacing of the rows around it for its gap
         mainPanelConstraints.anchor = GridBagConstraints.CENTER;
         mainPanelConstraints.fill = GridBagConstraints.HORIZONTAL;
-        mainPanelConstraints.insets = new Insets(0, 8, 0, 8);
+        mainPanelConstraints.insets = new Insets(0, 8, 9, 8);
         mainPanelConstraints.gridy = 1;
         mainPanel.add(slotTableSeparator, mainPanelConstraints);
 

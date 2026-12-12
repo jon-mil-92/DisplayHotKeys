@@ -54,7 +54,7 @@ public class LightweightTooltip {
     /**
      * Space between the component's bottom edge and a tooltip shown below it.
      */
-    private static final int TOOLTIP_GAP_BELOW_PX = 18;
+    private static final int TOOLTIP_GAP_BELOW_PX = 19;
 
     /**
      * Space between the component's top edge and a tooltip that flips above it for lack of room below.
