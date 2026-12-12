@@ -85,7 +85,13 @@ public class LightweightTooltip {
             @Override
             public void ancestorRemoved(AncestorEvent ancestorEvent) {
                 cancelScheduledShow();
-                hide();
+
+                // Removing the label now could make a removal in progress take out the wrong child, so only hide it
+                if (layeredTooltipLabel != null) {
+                    layeredTooltipLabel.setVisible(false);
+                }
+
+                SwingUtilities.invokeLater(LightweightTooltip.this::hide);
             }
 
             @Override
