@@ -156,6 +156,8 @@ The language works as follows:
 
 * The legal notices and the license are shown in English in every language.
 
+**Note:** These are not perfect translations, and they will continue to improve over time. Display Hot Keys is primarily an English language product.
+
 #### Supported Languages
 
 * English
