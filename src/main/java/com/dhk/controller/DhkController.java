@@ -89,7 +89,7 @@ public class DhkController implements IController {
         hotKeyDispatcher = hookInstaller.getHotKeyDispatcher();
 
         // Create the minimize-to-tray object once so app refreshes reuse the live tray instead of rebuilding it
-        minimizeToTray = new MinimizeToTray(model, view, "/tray_icon.svg", this::showAdditionalSettingsDialog,
+        minimizeToTray = new MinimizeToTray(model, view, "/tray_icon.svg", this::showGlobalSettingsDialog,
                 this::showAboutDialog);
 
         // Create the display info overlay once so app refreshes can still hide panels shown before them
@@ -225,18 +225,29 @@ public class DhkController implements IController {
     }
 
     /**
-     * Shows the "Additional Settings" dialog through the current menu controller, which wires its settings, so the tray
-     * can open it even though every app refresh replaces that controller.
+     * Shows the "Additional Hot Keys" dialog through the current menu controller, which wires its hot keys, so a
+     * re-initialization can rebuild it even though every app refresh replaces that controller.
      *
      * @param onCloseAction
      *            - The action to run when the dialog closes
      */
-    public void showAdditionalSettingsDialog(Runnable onCloseAction) {
-        menuController.getAdditionalSettingsButtonController().showAdditionalSettingsDialog(onCloseAction);
+    public void showAdditionalHotKeysDialog(Runnable onCloseAction) {
+        menuController.getAdditionalHotKeysButtonController().showAdditionalHotKeysDialog(onCloseAction);
     }
 
     /**
-     * Shows the application in the given language by rebuilding it, which rebuilds the "Additional Settings" dialog the
+     * Shows the "Global Settings" dialog through the current menu controller, which wires its settings, so the tray can
+     * open it even though every app refresh replaces that controller.
+     *
+     * @param onCloseAction
+     *            - The action to run when the dialog closes
+     */
+    public void showGlobalSettingsDialog(Runnable onCloseAction) {
+        menuController.getGlobalSettingsButtonController().showGlobalSettingsDialog(onCloseAction);
+    }
+
+    /**
+     * Shows the application in the given language by rebuilding it, which rebuilds the "Global Settings" dialog the
      * language was chosen in.
      *
      * @param language

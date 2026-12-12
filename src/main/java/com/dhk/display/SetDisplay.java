@@ -98,6 +98,16 @@ public class SetDisplay {
     private native void preserveDisplayArrangement(String[] arrangementSnapshot);
 
     /**
+     * Defines a JNI function to immediately apply only the given DPI scale percentage to a display.
+     *
+     * @param displayId
+     *            - The ID of the display to apply the DPI scale percentage for
+     * @param dpiScalePercentage
+     *            - The DPI scale percentage to apply
+     */
+    private native void setDpiScale(String displayId, int dpiScalePercentage);
+
+    /**
      * Immediately applies the given settings to each display, rotating each display before applying its display mode,
      * scaling mode, and DPI scale percentage.
      *
@@ -123,6 +133,19 @@ public class SetDisplay {
         }
 
         setDisplays(displayIds, displaySettings);
+    }
+
+    /**
+     * Immediately applies the given DPI scale percentage to a display, leaving its display mode, scaling mode, and
+     * orientation mode untouched.
+     *
+     * @param displayId
+     *            - The ID of the display to apply the DPI scale percentage for
+     * @param dpiScalePercentage
+     *            - The DPI scale percentage to apply
+     */
+    public void applyDpiScalePercentage(String displayId, int dpiScalePercentage) {
+        setDpiScale(displayId, dpiScalePercentage);
     }
 
     /**

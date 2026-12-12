@@ -14,6 +14,7 @@
  */
 package com.dhk.view.button;
 
+import java.awt.Color;
 import java.net.URL;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.swing.JButton;
 
 import com.dhk.view.component.LightweightTooltip;
+import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 
 /**
@@ -52,17 +54,25 @@ public abstract class AbstractButton extends JButton {
     }
 
     /**
-     * Gets an SVG icon for the resource at the given path with the given image scale percentage.
+     * Gets an SVG icon for the black icon resource at the given path, scaled by the given percentage and painted in the
+     * given color of whichever theme is applied when it paints, so a theme change recolors it on the next repaint.
      *
      * @param path
-     *            - The path to the icon resource
+     *            - The path to the black icon resource
      * @param scale
      *            - The image scale percentage
+     * @param lightColor
+     *            - The color the icon is painted in while the light theme is applied
+     * @param darkColor
+     *            - The color the icon is painted in while the dark theme is applied
      *
-     * @return The SVG icon for the resource at the given path with the given image scale percentage
+     * @return The SVG icon for the resource at the given path with the given image scale percentage and colors
      */
-    protected FlatSVGIcon getSvgIcon(String path, float scale) {
-        return new FlatSVGIcon(ICON_URLS.computeIfAbsent(path, getClass()::getResource)).derive(scale);
+    protected FlatSVGIcon getSvgIcon(String path, float scale, Color lightColor, Color darkColor) {
+        FlatSVGIcon svgIcon = new FlatSVGIcon(ICON_URLS.computeIfAbsent(path, getClass()::getResource)).derive(scale);
+        svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(color -> FlatLaf.isLafDark() ? darkColor : lightColor));
+
+        return svgIcon;
     }
 
     /**

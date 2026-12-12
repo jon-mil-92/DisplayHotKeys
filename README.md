@@ -172,7 +172,7 @@ This application is distributed as a portable package and as an installer. You o
 
 ### Changing the Language
 
-1. Click the "Additional Settings" button.
+1. Click the "Global Settings" button.
 
 2. Click the "Language" drop-down box.
 
@@ -236,9 +236,19 @@ Individual hot key slots can be reset by clicking the "Clear Slot" button for a 
 
 All hot key slots for the selected display can be reset by clicking the "Clear All Slots" button.
 
-#### Additional Settings
+#### Additional Hot Keys
 
-Opens a window with additional app settings. The window can also be opened by clicking the system tray icon and selecting "Settings".
+Opens a window with additional hot keys for the selected display.
+
+* "Increase DPI Scale" sets a hot key that changes the display's DPI scale to the next larger scale in the "DPI Scale" list a slot shows for the display's current resolution. At the largest scale, the DPI scale stays the same.
+
+* "Decrease DPI Scale" sets a hot key that changes the display's DPI scale to the next smaller scale in that list. At the smallest scale, the DPI scale stays the same.
+
+Set each hot key with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. Each hot key belongs to one display only, so it cannot be the same as, or a subset of, any other hot key, including another display's. To change every display at once, use the DPI scale hot keys in "Global Settings".
+
+#### Global Settings
+
+Opens a window with global app settings. The window can also be opened by clicking the system tray icon and selecting "Settings".
 
 * "Run on Startup" starts the application automatically when you sign in to Windows.
 
@@ -252,19 +262,27 @@ Opens a window with additional app settings. The window can also be opened by cl
 
 * "Info Overlay Position" chooses whether the info overlay appears in the top-left corner, top-right corner, center, bottom-left corner, or bottom-right corner of each display. The default is the top-right corner.
 
-* "Info Overlay Scale" changes the size of the info overlay from 100% to 200% in steps of 10%. The default is 130%.
+* "Info Overlay Scale" changes the size of the info overlay from 100% to 200% in steps of 10%. The default is 100%.
 
-* "Info Overlay Opacity" changes the opacity of the info overlay from 0% to 100% in steps of 10%, where 0% makes it invisible. The default is 80%.
+* "Info Overlay Opacity" changes the opacity of the info overlay from 0% to 100% in steps of 10%, where 0% makes it invisible. The default is 100%.
 
-* "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 6 seconds.
+* "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 5 seconds.
 
-* "Show Info Overlay" sets a hot key that shows each display's applied settings on demand. Set it with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. It cannot be the same as a slot's hot key on any display, and neither can be a subset of the other.
+* "Show Info Overlay" sets a hot key that shows each display's applied settings on demand.
+
+* "Increase DPI Scale" and "Decrease DPI Scale" set hot keys that change every display's DPI scale to its next larger or smaller scale in the "DPI Scale" list a slot shows for that display's current resolution.
+
+* The "Link DPI Scales" button beside "Increase DPI Scale" and "Decrease DPI Scale" chooses how these two hot keys move the displays. It is on by default.
+  * When set to on (green), every display moves together, so the displays always stay the same number of scales apart. If any display is already at its largest or smallest scale, no display moves. For example, with one display at 250% (its largest scale) and another at 150%, "Increase DPI Scale" changes nothing, and "Decrease DPI Scale" changes them to 225% and 125%.
+  * When set to off, each display moves on its own, and a display already at its largest or smallest scale stays there while the others move.
+
+Set each hot key in this section with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. None of them can be the same as, or a subset of, any other hot key.
 
 **Note:** Changing the info overlay position, scale, opacity, or duration shows the info overlay so the change can be previewed.
 
 #### About App
 
-Opens a window to display the current version, the original developer, and the legal notices. The window also has the following buttons.
+Opens a window to display the current version, the original developer, and the legal notices. The window can also be opened by clicking the system tray icon and selecting "About". The window has the following buttons.
 
 * "License" shows the GNU General Public License and the additional terms.
 
@@ -296,11 +314,13 @@ The theme can be changed between "Light Mode" and "Dark Mode" by clicking the "C
 - [x] &thinsp; Add a latest version check in the "About" view.
 - [x] &thinsp; Create a custom system tray implementation.
 - [x] &thinsp; Create a custom input hook implementation.
-- [x] &thinsp; Add an "Additional Settings" view.
+- [x] &thinsp; Add a "Global Settings" view.
 - [x] &thinsp; Add the ability to display an info overlay.
 - [x] &thinsp; Add language settings.
 - [x] &thinsp; Add info overlay customization.
 - [x] &thinsp; Create a custom ini parser implementation.
+- [x] &thinsp; Add DPI scale hot keys.
+- [x] &thinsp; Create a custom icon set.
 
 See [open issues] for a full list of proposed features (and known issues).
 
@@ -325,8 +345,6 @@ Jonathan R. Miller - jonRock1992@gmail.com
 * [FlatLaf - Flat Look and Feel] <b>·</b> [Apache License 2.0]
 
 * [jsvg] <b>·</b> [MIT License]
-
-* [Material Symbols] <b>·</b> [Apache License 2.0] <b>·</b> Recolored and edited for Display Hot Keys
 
 * [Apache Maven Dependency Plugin] <b>·</b> [Apache License 2.0]
 
@@ -403,7 +421,6 @@ If Microsoft Defender SmartScreen shows "Windows protected your PC" when you run
 [open issues]: https://github.com/jon-mil-92/DisplayHotKeys/issues
 [FlatLaf - Flat Look and Feel]: https://github.com/JFormDesigner/FlatLaf
 [jsvg]: https://github.com/weisj/jsvg
-[Material Symbols]: https://github.com/google/material-design-icons
 [Apache Maven Dependency Plugin]: https://maven.apache.org/plugins/maven-dependency-plugin/index.html
 [Maven Compiler Plugin]: https://maven.apache.org/plugins/maven-compiler-plugin/index.html
 [jpackage]: https://docs.oracle.com/en/java/javase/21/docs/specs/man/jpackage.html

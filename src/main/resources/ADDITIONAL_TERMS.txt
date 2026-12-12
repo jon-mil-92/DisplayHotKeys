@@ -11,8 +11,11 @@
 General Public License (the "GPL"), which is in LICENSE.txt, together
 with the additional terms below.  The Original Author adds these terms
 under section 7 of the GPL.  They apply to all material in
-Display Hot Keys, and they continue to apply to that material in any
-work based on it, including any modified version.
+Display Hot Keys that the Original Author holds the copyright to, and
+they continue to apply to that material in any work based on it,
+including any modified version.  They do not apply to third-party
+components distributed with Display Hot Keys, which remain under their
+own licenses.
 
                         TERMS AND CONDITIONS
 

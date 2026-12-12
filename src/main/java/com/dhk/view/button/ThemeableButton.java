@@ -14,11 +14,14 @@
  */
 package com.dhk.view.button;
 
+import java.awt.Color;
+
 import javax.swing.Icon;
 import javax.swing.event.ChangeListener;
 
 /**
- * Defines a themeable button with a light and dark idle, hover, and held icon.
+ * Defines a themeable button whose icon shape differs between light and dark mode, each with an idle, hover, and held
+ * icon.
  *
  * @author Jonathan R. Miller
  */
@@ -37,14 +40,18 @@ public class ThemeableButton extends Button {
     /**
      * Constructor for the {@link ThemeableButton} class.
      *
-     * @param idleIconPath
-     *            - The resource path for the idle icon
-     * @param hoverIconPath
-     *            - The resource path for the hover icon
-     * @param darkIdleIconPath
-     *            - The resource path for the dark mode idle icon
-     * @param darkHoverIconPath
-     *            - The resource path for the dark mode hover icon
+     * @param iconPath
+     *            - The resource path for the black icon shown in light mode
+     * @param darkIconPath
+     *            - The resource path for the black icon shown in dark mode
+     * @param idleColor
+     *            - The color of the idle icon in the light theme
+     * @param hoverColor
+     *            - The color of the hover and held icons in the light theme
+     * @param darkIdleColor
+     *            - The color of the idle icon in the dark theme
+     * @param darkHoverColor
+     *            - The color of the hover and held icons in the dark theme
      * @param properties
      *            - The properties of the button
      * @param enabled
@@ -52,14 +59,14 @@ public class ThemeableButton extends Button {
      * @param darkMode
      *            - The initial dark mode state of the button
      */
-    public ThemeableButton(String idleIconPath, String hoverIconPath, String darkIdleIconPath, String darkHoverIconPath,
-            ButtonProperties properties, boolean enabled, boolean darkMode) {
-        super(idleIconPath, hoverIconPath, properties, enabled);
+    public ThemeableButton(String iconPath, String darkIconPath, Color idleColor, Color hoverColor, Color darkIdleColor,
+            Color darkHoverColor, ButtonProperties properties, boolean enabled, boolean darkMode) {
+        super(iconPath, idleColor, hoverColor, darkIdleColor, darkHoverColor, properties, enabled);
         setButtonProperties(properties);
 
-        this.darkIdleIcon = getSvgIcon(darkIdleIconPath, properties.getIdleScale());
-        this.darkHoverIcon = getSvgIcon(darkHoverIconPath, properties.getIdleScale());
-        this.darkHeldIcon = getSvgIcon(darkHoverIconPath, properties.getHeldScale());
+        this.darkIdleIcon = getSvgIcon(darkIconPath, properties.getIdleScale(), idleColor, darkIdleColor);
+        this.darkHoverIcon = getSvgIcon(darkIconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
+        this.darkHeldIcon = getSvgIcon(darkIconPath, properties.getHeldScale(), hoverColor, darkHoverColor);
         this.darkMode = darkMode;
 
         updateIdleIcon();

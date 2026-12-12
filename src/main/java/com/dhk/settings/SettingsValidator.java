@@ -25,6 +25,7 @@ import com.dhk.display.DisplayConfig;
 import com.dhk.input.NativeKeyEvent;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayMode;
+import com.dhk.model.DpiScaleStep;
 import com.dhk.overlay.DisplayInfoOverlay;
 
 /**
@@ -88,6 +89,7 @@ public class SettingsValidator {
         validateCloseToTray();
         validateRunOnStartup();
         validateAutoShowInfoOverlay();
+        validateLinkDpiScales();
         validateInfoOverlayPosition();
         validateInfoOverlayScale();
         validateInfoOverlayOpacity();
@@ -248,6 +250,18 @@ public class SettingsValidator {
     }
 
     /**
+     * Validates the value for the linkDpiScales property from the settings file. If the value is not a string
+     * representation of a boolean, then it writes the default value, true, for the linkDpiScales property.
+     */
+    private void validateLinkDpiScales() {
+        String linkDpiScales = ini.get(SettingsManager.APPLICATION_SECTION, SettingsManager.LINK_DPI_SCALES_PROPERTY);
+
+        if (linkDpiScales == null || !(linkDpiScales.equals("false") || linkDpiScales.equals("true"))) {
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.LINK_DPI_SCALES_PROPERTY, true);
+        }
+    }
+
+    /**
      * Validates the value for the infoOverlayPosition property from the settings file. If the value is not one of the
      * overlay's positions, then it writes the default top-right position for the infoOverlayPosition property.
      */
@@ -264,7 +278,7 @@ public class SettingsValidator {
 
     /**
      * Validates the value for the infoOverlayScale property from the settings file. If the value is not a step of the
-     * info overlay's scale range, then it writes the default 130% scale for the infoOverlayScale property.
+     * info overlay's scale range, then it writes the default 100% scale for the infoOverlayScale property.
      */
     private void validateInfoOverlayScale() {
         String infoOverlayScale = ini.get(SettingsManager.APPLICATION_SECTION,
@@ -274,13 +288,13 @@ public class SettingsValidator {
                 || Integer.valueOf(infoOverlayScale) < SettingsManager.MIN_INFO_OVERLAY_SCALE
                 || Integer.valueOf(infoOverlayScale) > SettingsManager.MAX_INFO_OVERLAY_SCALE
                 || Integer.valueOf(infoOverlayScale) % SettingsManager.INFO_OVERLAY_SCALE_STEP != 0) {
-            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_SCALE_PROPERTY, 130);
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_SCALE_PROPERTY, 100);
         }
     }
 
     /**
      * Validates the value for the infoOverlayOpacity property from the settings file. If the value is not a step of the
-     * info overlay's opacity range, then it writes the default 80% opacity for the infoOverlayOpacity property.
+     * info overlay's opacity range, then it writes the default 100% opacity for the infoOverlayOpacity property.
      */
     private void validateInfoOverlayOpacity() {
         String infoOverlayOpacity = ini.get(SettingsManager.APPLICATION_SECTION,
@@ -290,13 +304,13 @@ public class SettingsValidator {
                 || Integer.valueOf(infoOverlayOpacity) < SettingsManager.MIN_INFO_OVERLAY_OPACITY
                 || Integer.valueOf(infoOverlayOpacity) > SettingsManager.MAX_INFO_OVERLAY_OPACITY
                 || Integer.valueOf(infoOverlayOpacity) % SettingsManager.INFO_OVERLAY_OPACITY_STEP != 0) {
-            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_OPACITY_PROPERTY, 80);
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_OPACITY_PROPERTY, 100);
         }
     }
 
     /**
      * Validates the value for the infoOverlayDuration property from the settings file. If the value is not within the
-     * info overlay's duration range, then it writes the default 6 seconds for the infoOverlayDuration property.
+     * info overlay's duration range, then it writes the default 5 seconds for the infoOverlayDuration property.
      */
     private void validateInfoOverlayDuration() {
         String infoOverlayDuration = ini.get(SettingsManager.APPLICATION_SECTION,
@@ -305,7 +319,7 @@ public class SettingsValidator {
         if (infoOverlayDuration == null || !isPositiveInt(infoOverlayDuration)
                 || Integer.valueOf(infoOverlayDuration) < SettingsManager.MIN_INFO_OVERLAY_DURATION
                 || Integer.valueOf(infoOverlayDuration) > SettingsManager.MAX_INFO_OVERLAY_DURATION) {
-            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_DURATION_PROPERTY, 6);
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_DURATION_PROPERTY, 5);
         }
     }
 
@@ -503,8 +517,8 @@ public class SettingsValidator {
     }
 
     /**
-     * Validates the hot key of every slot of every display, and then the Display Info hot key. Each hot key is held in
-     * its own section with the same property names, so all of them are validated the same way.
+     * Validates the hot key of every slot and DPI scale step of every display, and then the global hot keys. Each hot
+     * key is held in its own section with the same property names, so all of them are validated the same way.
      */
     private void validateHotKeys() {
         for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
@@ -513,9 +527,17 @@ public class SettingsValidator {
             for (int slotId = 1; slotId <= settingsMgr.getMaxNumOfSlots(); slotId++) {
                 validateHotKey(SettingsManager.slotSection(displayId, slotId));
             }
+
+            for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
+                validateHotKey(SettingsManager.dpiScaleHotKeySection(displayId, dpiScaleStep));
+            }
         }
 
         validateHotKey(SettingsManager.DISPLAY_INFO_HOT_KEY_SECTION);
+
+        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
+            validateHotKey(SettingsManager.globalDpiScaleHotKeySection(dpiScaleStep));
+        }
     }
 
     /**

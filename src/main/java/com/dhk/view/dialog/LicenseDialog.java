@@ -27,6 +27,7 @@ import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.UIManager;
 
 import com.dhk.localization.Localizer;
 import com.dhk.window.WindowUtil;
@@ -105,6 +106,9 @@ public class LicenseDialog {
         // The license is far taller than a display, so the viewport shows part of it and the rest scrolls
         JScrollPane licenseScrollPane = new JScrollPane(licenseTextArea);
         licenseScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+
+        // The text box takes every other component's corner, while scroll panes elsewhere stay square around content
+        licenseScrollPane.putClientProperty("FlatLaf.style", "arc: " + UIManager.getInt("Component.arc"));
 
         // A viewport shorter than the text makes the pack count the vertical scroll bar's width alongside the text
         viewportHeight = Math.min(licenseTextArea.getPreferredSize().height, owner.getHeight());

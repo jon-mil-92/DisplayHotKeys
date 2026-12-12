@@ -27,6 +27,7 @@ import com.dhk.display.DisplayConfig;
 import com.dhk.input.KeyText;
 import com.dhk.localization.Language;
 import com.dhk.model.DisplayMode;
+import com.dhk.model.DpiScaleStep;
 import com.dhk.model.HotKey;
 import com.dhk.model.Key;
 
@@ -133,6 +134,11 @@ public class SettingsManager {
      * Application property holding whether the info overlay shows after every slot apply and display change.
      */
     static final String AUTO_SHOW_INFO_OVERLAY_PROPERTY = "autoShowInfoOverlay";
+
+    /**
+     * Application property holding whether the global DPI scale hot keys move every display's DPI scale together.
+     */
+    static final String LINK_DPI_SCALES_PROPERTY = "linkDpiScales";
 
     /**
      * Application property holding where the info overlay sits on each display, as one of the overlay's positions.
@@ -254,6 +260,23 @@ public class SettingsManager {
      * are read, saved, and validated alike.
      */
     static final String DISPLAY_INFO_HOT_KEY_SECTION = "DisplayInfoHotKey";
+
+    /**
+     * Settings file section for the global Increase DPI Scale hot key, whose name also ends the section of each
+     * display's own Increase DPI Scale hot key. Both reuse the property names of a slot's hot key.
+     */
+    private static final String INCREASE_DPI_SCALE_HOT_KEY_SECTION = "IncreaseDpiScaleHotKey";
+
+    /**
+     * Settings file section for the global Decrease DPI Scale hot key, whose name also ends the section of each
+     * display's own Decrease DPI Scale hot key. Both reuse the property names of a slot's hot key.
+     */
+    private static final String DECREASE_DPI_SCALE_HOT_KEY_SECTION = "DecreaseDpiScaleHotKey";
+
+    /**
+     * Text between a display's ID and the global section name in the name of that display's DPI scale hot key section.
+     */
+    private static final String DPI_SCALE_HOT_KEY_SECTION_INFIX = "--";
 
     /**
      * Constructor for the {@link SettingsManager} class.
@@ -529,6 +552,27 @@ public class SettingsManager {
      */
     public void saveIniAutoShowInfoOverlay(boolean autoShowInfoOverlay) {
         ini.put(APPLICATION_SECTION, AUTO_SHOW_INFO_OVERLAY_PROPERTY, autoShowInfoOverlay);
+
+        updateSettingsFile();
+    }
+
+    /**
+     * Gets the link DPI scales property value from the settings file object.
+     *
+     * @return The value for the link DPI scales property
+     */
+    public boolean getIniLinkDpiScales() {
+        return ini.getBoolean(APPLICATION_SECTION, LINK_DPI_SCALES_PROPERTY);
+    }
+
+    /**
+     * Sets the link DPI scales property value in the settings file object.
+     *
+     * @param linkDpiScales
+     *            - The new value for the link DPI scales property
+     */
+    public void saveIniLinkDpiScales(boolean linkDpiScales) {
+        ini.put(APPLICATION_SECTION, LINK_DPI_SCALES_PROPERTY, linkDpiScales);
 
         updateSettingsFile();
     }
@@ -837,6 +881,60 @@ public class SettingsManager {
     }
 
     /**
+     * Gets the given display's DPI scale hot key for the given step, built from the hot key properties in the settings
+     * file object.
+     *
+     * @param displayId
+     *            - The ID of the display to get the hot key for
+     * @param dpiScaleStep
+     *            - The DPI scale step to get the hot key for
+     *
+     * @return The given display's DPI scale hot key for the given step
+     */
+    public HotKey getIniDpiScaleHotKey(String displayId, DpiScaleStep dpiScaleStep) {
+        return getIniHotKey(dpiScaleHotKeySection(displayId, dpiScaleStep));
+    }
+
+    /**
+     * Sets the given display's DPI scale hot key properties for the given step in the settings file object.
+     *
+     * @param displayId
+     *            - The ID of the display to set the hot key for
+     * @param dpiScaleStep
+     *            - The DPI scale step to set the hot key for
+     * @param hotKey
+     *            - The given display's DPI scale hot key for the given step
+     */
+    public void saveIniDpiScaleHotKey(String displayId, DpiScaleStep dpiScaleStep, HotKey hotKey) {
+        saveIniHotKey(dpiScaleHotKeySection(displayId, dpiScaleStep), hotKey);
+    }
+
+    /**
+     * Gets the global DPI scale hot key for the given step, which steps every display, built from the hot key
+     * properties in the settings file object.
+     *
+     * @param dpiScaleStep
+     *            - The DPI scale step to get the hot key for
+     *
+     * @return The global DPI scale hot key for the given step
+     */
+    public HotKey getIniGlobalDpiScaleHotKey(DpiScaleStep dpiScaleStep) {
+        return getIniHotKey(globalDpiScaleHotKeySection(dpiScaleStep));
+    }
+
+    /**
+     * Sets the global DPI scale hot key properties for the given step in the settings file object.
+     *
+     * @param dpiScaleStep
+     *            - The DPI scale step to set the hot key for
+     * @param hotKey
+     *            - The global DPI scale hot key for the given step
+     */
+    public void saveIniGlobalDpiScaleHotKey(DpiScaleStep dpiScaleStep, HotKey hotKey) {
+        saveIniHotKey(globalDpiScaleHotKeySection(dpiScaleStep), hotKey);
+    }
+
+    /**
      * Gets a hot key built from the hot key properties in the given section of the settings file object.
      *
      * @param iniSection
@@ -965,6 +1063,34 @@ public class SettingsManager {
      */
     static String slotSection(String displayId, int slotId) {
         return displayId + SLOT_SECTION_INFIX + slotId;
+    }
+
+    /**
+     * Builds the name of the section that holds a display's DPI scale hot key for a step.
+     *
+     * @param displayId
+     *            - The ID of the display the hot key belongs to
+     * @param dpiScaleStep
+     *            - The DPI scale step the hot key moves the display's DPI scale by
+     *
+     * @return The name of the DPI scale hot key's section
+     */
+    static String dpiScaleHotKeySection(String displayId, DpiScaleStep dpiScaleStep) {
+        return displayId + DPI_SCALE_HOT_KEY_SECTION_INFIX + globalDpiScaleHotKeySection(dpiScaleStep);
+    }
+
+    /**
+     * Builds the name of the section that holds the global DPI scale hot key for a step.
+     *
+     * @param dpiScaleStep
+     *            - The DPI scale step the hot key moves every display's DPI scale by
+     *
+     * @return The name of the global DPI scale hot key's section
+     */
+    static String globalDpiScaleHotKeySection(DpiScaleStep dpiScaleStep) {
+        return (dpiScaleStep == DpiScaleStep.INCREASE)
+                ? INCREASE_DPI_SCALE_HOT_KEY_SECTION
+                : DECREASE_DPI_SCALE_HOT_KEY_SECTION;
     }
 
     /**

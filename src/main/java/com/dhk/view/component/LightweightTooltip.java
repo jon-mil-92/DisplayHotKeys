@@ -22,7 +22,6 @@ import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
@@ -55,7 +54,7 @@ public class LightweightTooltip {
     /**
      * Space between the component's bottom edge and a tooltip shown below it.
      */
-    private static final int TOOLTIP_GAP_BELOW_PX = 18;
+    private static final int TOOLTIP_GAP_BELOW_PX = 19;
 
     /**
      * Space between the component's top edge and a tooltip that flips above it for lack of room below.
@@ -66,16 +65,6 @@ public class LightweightTooltip {
      * Smallest space kept between the tooltip and the edges of the layered pane.
      */
     private static final int TOOLTIP_EDGE_MARGIN_PX = 8;
-
-    /**
-     * Space above and below the tooltip text.
-     */
-    private static final int TOOLTIP_PADDING_VERTICAL_PX = 6;
-
-    /**
-     * Space to the left and right of the tooltip text.
-     */
-    private static final int TOOLTIP_PADDING_HORIZONTAL_PX = 6;
 
     /**
      * Tooltip background used when the look and feel defines none.
@@ -96,7 +85,13 @@ public class LightweightTooltip {
             @Override
             public void ancestorRemoved(AncestorEvent ancestorEvent) {
                 cancelScheduledShow();
-                hide();
+
+                // Removing the label now could make a removal in progress take out the wrong child, so only hide it
+                if (layeredTooltipLabel != null) {
+                    layeredTooltipLabel.setVisible(false);
+                }
+
+                SwingUtilities.invokeLater(LightweightTooltip.this::hide);
             }
 
             @Override
@@ -293,7 +288,10 @@ public class LightweightTooltip {
      */
     private JLabel createTooltipLabel(String text) {
         JLabel tooltipLabel = new JLabel(text);
-        tooltipLabel.setOpaque(true);
+
+        // The label fills only its rounded shape, matching every other component's corner as the window shows through
+        tooltipLabel.setOpaque(false);
+        tooltipLabel.putClientProperty("FlatLaf.style", "arc: " + UIManager.getInt("Component.arc"));
 
         Color background = UIManager.getColor("ToolTip.background");
         tooltipLabel.setBackground(background != null ? background : TOOLTIP_DEFAULT_BACKGROUND);
@@ -305,10 +303,7 @@ public class LightweightTooltip {
         }
 
         tooltipLabel.setFont(UIManager.getFont("ToolTip.font"));
-
-        tooltipLabel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Color.GRAY),
-                BorderFactory.createEmptyBorder(TOOLTIP_PADDING_VERTICAL_PX, TOOLTIP_PADDING_HORIZONTAL_PX,
-                        TOOLTIP_PADDING_VERTICAL_PX, TOOLTIP_PADDING_HORIZONTAL_PX)));
+        tooltipLabel.setBorder(UIManager.getBorder("ToolTip.border"));
 
         return tooltipLabel;
     }

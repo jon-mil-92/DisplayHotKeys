@@ -150,6 +150,45 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_preserveDisplayArrangemen
 }
 
 /**
+ * Sets only the DPI scale percentage of the given display, leaving its mode, scaling mode, and orientation untouched.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param obj
+ *            - The calling object instance
+ * @param displayId
+ *            - The stable display ID of the display to modify
+ * @param dpiScalePercentage
+ *            - The DPI scale percentage to apply
+ */
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDpiScale(JNIEnv *env, jobject obj, jstring displayId,
+                                                                   jint dpiScalePercentage) {
+    (void) obj;
+
+    if (displayId == nullptr) {
+        return;
+    }
+
+    const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
+
+    if (displayIdChars == nullptr) {
+        return;
+    }
+
+    string stableId = displayIdChars;
+    env->ReleaseStringUTFChars(displayId, displayIdChars);
+
+    int displayIndex = resolveDisplayIndex(stableId);
+
+    // A display that disappeared since the caller checked is skipped, never resolved to another display
+    if (displayIndex < 0) {
+        return;
+    }
+
+    setDpiScalePercentage((UINT32) displayIndex, (int32_t) dpiScalePercentage);
+}
+
+/**
  * Reads the requested settings of each display from the display IDs and their flat settings records, skipping a display
  * that is no longer in the persisted configuration.
  *
