@@ -280,7 +280,7 @@ Set each hot key in this section with the "Change Hot Key" button, and clear it 
 
 #### About App
 
-Opens a window to display the current version, the original developer, and the legal notices. The window also has the following buttons.
+Opens a window to display the current version, the original developer, and the legal notices. The window can also be opened by clicking the system tray icon and selecting "About". The window has the following buttons.
 
 * "License" shows the GNU General Public License and the additional terms.
 
@@ -312,10 +312,11 @@ The theme can be changed between "Light Mode" and "Dark Mode" by clicking the "C
 - [x] &thinsp; Add a latest version check in the "About" view.
 - [x] &thinsp; Create a custom system tray implementation.
 - [x] &thinsp; Create a custom input hook implementation.
-- [x] &thinsp; Add an "Additional Settings" view.
+- [x] &thinsp; Add a "Global Settings" view.
 - [x] &thinsp; Add the ability to display an info overlay.
 - [x] &thinsp; Add language settings.
 - [x] &thinsp; Add info overlay customization.
+- [x] &thinsp; Add DPI scale hot keys.
 - [x] &thinsp; Create a custom icon set.
 
 See [open issues] for a full list of proposed features (and known issues).

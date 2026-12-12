@@ -242,7 +242,7 @@ Set each hot key in this section with the "Change Hot Key" button, and clear it 
 
 #### About App
 
-Opens a window to display the current version, the original developer, and the legal notices. The window also has the following buttons.
+Opens a window to display the current version, the original developer, and the legal notices. The window can also be opened by clicking the system tray icon and selecting "About". The window has the following buttons.
 
 * "License" shows the GNU General Public License and the additional terms.
 
