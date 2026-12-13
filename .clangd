@@ -1,7 +1,6 @@
 QueryDriver:
   - C:/msys64/mingw64/bin/g++.exe
 CompileFlags:
-  CompilationDatabase: C:\Users\jonRock\git\DisplayHotKeys
   Add:
     - -std=gnu++20
     - -D_WIN32
