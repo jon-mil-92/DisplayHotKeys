@@ -67,13 +67,13 @@ public class ClearHotKeyButtonController extends AbstractButtonController implem
                 int slotIndex = j;
 
                 view.getSlot(displayIndex, slotIndex).getClearHotKeyButton()
-                        .addActionListener(e -> clearHotKeyButtonAction(displayIndex, slotIndex));
+                        .addActionListener(_ -> clearHotKeyButtonAction(displayIndex, slotIndex));
 
                 initStateChangeListeners(view.getSlot(displayIndex, slotIndex).getClearHotKeyButton(),
                         view.getDefaultFocusComponent());
 
                 // Enable the clear hot key buttons for the hot keys that are set
-                if (model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().size() > 0) {
+                if (!model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().isEmpty()) {
                     view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(true);
                 }
             }

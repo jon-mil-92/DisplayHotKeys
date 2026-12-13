@@ -90,8 +90,8 @@ public class RunOnStartupNoticeDialog {
          * A frame hidden for the tray or minimized has no on-screen bounds to center on, which can happen to the notice
          * shown on launch, so the dialog then stands alone at the center of the screen
          */
-        boolean minimized = parentWindow instanceof JFrame
-                && (((JFrame) parentWindow).getExtendedState() & JFrame.ICONIFIED) != 0;
+        boolean minimized = parentWindow instanceof JFrame parentFrame
+                && (parentFrame.getExtendedState() & JFrame.ICONIFIED) != 0;
         Window owner = (parentWindow.isShowing() && !minimized) ? parentWindow : null;
 
         final JDialog dialog = new JDialog(owner, DIALOG_TITLE, JDialog.ModalityType.APPLICATION_MODAL);

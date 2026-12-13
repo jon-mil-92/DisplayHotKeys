@@ -45,7 +45,7 @@ public class AboutButtonController extends AbstractButtonController implements I
 
     @Override
     public void initListeners() {
-        view.getAboutButton().addActionListener(e -> showAboutDialog(null));
+        view.getAboutButton().addActionListener(_ -> showAboutDialog(null));
 
         initStateChangeListeners(view.getAboutButton(), view.getDefaultFocusComponent());
     }

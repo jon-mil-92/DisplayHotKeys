@@ -79,7 +79,7 @@ public class ApplySlotButtonController extends AbstractButtonController implemen
                 int slotIndex = j;
 
                 view.getSlot(displayIndex, slotIndex).getApplySlotButton()
-                        .addActionListener(e -> applySlotButtonAction(displayIndex, slotIndex));
+                        .addActionListener(_ -> applySlotButtonAction(displayIndex, slotIndex));
 
                 initStateChangeListeners(view.getSlot(displayIndex, slotIndex).getApplySlotButton(),
                         view.getDefaultFocusComponent());

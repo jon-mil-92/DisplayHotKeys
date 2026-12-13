@@ -47,11 +47,9 @@ public class Key {
             return true;
         }
 
-        if (!(object instanceof Key)) {
+        if (!(object instanceof Key keyToCompare)) {
             return false;
         }
-
-        Key keyToCompare = (Key) object;
 
         return key == keyToCompare.getKey();
     }

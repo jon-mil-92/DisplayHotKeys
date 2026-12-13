@@ -41,8 +41,8 @@ public class NativeInputHook {
      * Default constructor for the {@link NativeInputHook} class.
      */
     public NativeInputHook() {
-        keyListeners = new CopyOnWriteArrayList<NativeKeyListener>();
-        mouseListeners = new CopyOnWriteArrayList<NativeMouseListener>();
+        keyListeners = new CopyOnWriteArrayList<>();
+        mouseListeners = new CopyOnWriteArrayList<>();
     }
 
     /**

@@ -62,6 +62,12 @@ public class SettingsValidator {
     private static final DisplayMode DEFAULT_DISPLAY_MODE = new DisplayMode(0, 0, 0, 0);
 
     /**
+     * Value {@link #getPositiveIntProperty(String, String)} returns for a missing or malformed property, which every
+     * range check rejects because no stored value is negative.
+     */
+    private static final int INVALID_INT_PROPERTY = -1;
+
+    /**
      * Constructor for the {@link SettingsValidator} class.
      *
      * @param settingsMgr
@@ -114,7 +120,7 @@ public class SettingsValidator {
          * code constants. Anything else added there would silently become a hot key value the settings file accepts
          */
         Field[] keyEventFields = NativeKeyEvent.class.getDeclaredFields();
-        List<Integer> keyCodeList = new ArrayList<Integer>();
+        List<Integer> keyCodeList = new ArrayList<>();
 
         for (Field f : keyEventFields) {
             f.setAccessible(true);
@@ -184,6 +190,22 @@ public class SettingsValidator {
         }
 
         return true;
+    }
+
+    /**
+     * Reads a property that must hold a positive integer, so each validation parses the value only once.
+     *
+     * @param section
+     *            - The settings file section that holds the property
+     * @param key
+     *            - The name of the property to read
+     *
+     * @return The property's value, or {@link #INVALID_INT_PROPERTY} if it is missing or not a positive integer
+     */
+    private int getPositiveIntProperty(String section, String key) {
+        String intString = ini.get(section, key);
+
+        return (intString != null && isPositiveInt(intString)) ? Integer.parseInt(intString) : INVALID_INT_PROPERTY;
     }
 
     /**
@@ -266,11 +288,10 @@ public class SettingsValidator {
      * overlay's positions, then it writes the default top-right position for the infoOverlayPosition property.
      */
     private void validateInfoOverlayPosition() {
-        String infoOverlayPosition = ini.get(SettingsManager.APPLICATION_SECTION,
+        int infoOverlayPosition = getPositiveIntProperty(SettingsManager.APPLICATION_SECTION,
                 SettingsManager.INFO_OVERLAY_POSITION_PROPERTY);
 
-        if (infoOverlayPosition == null || !isPositiveInt(infoOverlayPosition)
-                || Integer.valueOf(infoOverlayPosition) >= DisplayInfoOverlay.OVERLAY_POSITION_COUNT) {
+        if (infoOverlayPosition < 0 || infoOverlayPosition >= DisplayInfoOverlay.OVERLAY_POSITION_COUNT) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_POSITION_PROPERTY,
                     DisplayInfoOverlay.OVERLAY_POSITION_TOP_RIGHT);
         }
@@ -281,13 +302,12 @@ public class SettingsValidator {
      * info overlay's scale range, then it writes the default 100% scale for the infoOverlayScale property.
      */
     private void validateInfoOverlayScale() {
-        String infoOverlayScale = ini.get(SettingsManager.APPLICATION_SECTION,
+        int infoOverlayScale = getPositiveIntProperty(SettingsManager.APPLICATION_SECTION,
                 SettingsManager.INFO_OVERLAY_SCALE_PROPERTY);
 
-        if (infoOverlayScale == null || !isPositiveInt(infoOverlayScale)
-                || Integer.valueOf(infoOverlayScale) < SettingsManager.MIN_INFO_OVERLAY_SCALE
-                || Integer.valueOf(infoOverlayScale) > SettingsManager.MAX_INFO_OVERLAY_SCALE
-                || Integer.valueOf(infoOverlayScale) % SettingsManager.INFO_OVERLAY_SCALE_STEP != 0) {
+        if (infoOverlayScale < SettingsManager.MIN_INFO_OVERLAY_SCALE
+                || infoOverlayScale > SettingsManager.MAX_INFO_OVERLAY_SCALE
+                || infoOverlayScale % SettingsManager.INFO_OVERLAY_SCALE_STEP != 0) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_SCALE_PROPERTY, 100);
         }
     }
@@ -297,13 +317,12 @@ public class SettingsValidator {
      * info overlay's opacity range, then it writes the default 100% opacity for the infoOverlayOpacity property.
      */
     private void validateInfoOverlayOpacity() {
-        String infoOverlayOpacity = ini.get(SettingsManager.APPLICATION_SECTION,
+        int infoOverlayOpacity = getPositiveIntProperty(SettingsManager.APPLICATION_SECTION,
                 SettingsManager.INFO_OVERLAY_OPACITY_PROPERTY);
 
-        if (infoOverlayOpacity == null || !isPositiveInt(infoOverlayOpacity)
-                || Integer.valueOf(infoOverlayOpacity) < SettingsManager.MIN_INFO_OVERLAY_OPACITY
-                || Integer.valueOf(infoOverlayOpacity) > SettingsManager.MAX_INFO_OVERLAY_OPACITY
-                || Integer.valueOf(infoOverlayOpacity) % SettingsManager.INFO_OVERLAY_OPACITY_STEP != 0) {
+        if (infoOverlayOpacity < SettingsManager.MIN_INFO_OVERLAY_OPACITY
+                || infoOverlayOpacity > SettingsManager.MAX_INFO_OVERLAY_OPACITY
+                || infoOverlayOpacity % SettingsManager.INFO_OVERLAY_OPACITY_STEP != 0) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_OPACITY_PROPERTY, 100);
         }
     }
@@ -313,12 +332,11 @@ public class SettingsValidator {
      * info overlay's duration range, then it writes the default 5 seconds for the infoOverlayDuration property.
      */
     private void validateInfoOverlayDuration() {
-        String infoOverlayDuration = ini.get(SettingsManager.APPLICATION_SECTION,
+        int infoOverlayDuration = getPositiveIntProperty(SettingsManager.APPLICATION_SECTION,
                 SettingsManager.INFO_OVERLAY_DURATION_PROPERTY);
 
-        if (infoOverlayDuration == null || !isPositiveInt(infoOverlayDuration)
-                || Integer.valueOf(infoOverlayDuration) < SettingsManager.MIN_INFO_OVERLAY_DURATION
-                || Integer.valueOf(infoOverlayDuration) > SettingsManager.MAX_INFO_OVERLAY_DURATION) {
+        if (infoOverlayDuration < SettingsManager.MIN_INFO_OVERLAY_DURATION
+                || infoOverlayDuration > SettingsManager.MAX_INFO_OVERLAY_DURATION) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_DURATION_PROPERTY, 5);
         }
     }
@@ -356,10 +374,9 @@ public class SettingsValidator {
         for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
             String displayId = displayIds[displayIndex];
             String iniProperty = SettingsManager.numOfSlotsProperty(displayId);
-            String numOfSlots = ini.get(SettingsManager.APPLICATION_SECTION, iniProperty);
+            int numOfSlots = getPositiveIntProperty(SettingsManager.APPLICATION_SECTION, iniProperty);
 
-            if (numOfSlots == null || !isPositiveInt(numOfSlots) || Integer.valueOf(numOfSlots) < 1
-                    || Integer.valueOf(numOfSlots) > settingsMgr.getMaxNumOfSlots()) {
+            if (numOfSlots < 1 || numOfSlots > settingsMgr.getMaxNumOfSlots()) {
                 repairProperty(SettingsManager.APPLICATION_SECTION, iniProperty, 4);
             }
         }
@@ -375,10 +392,9 @@ public class SettingsValidator {
 
             for (int slotId = 1; slotId <= settingsMgr.getMaxNumOfSlots(); slotId++) {
                 String iniSection = SettingsManager.slotSection(displayId, slotId);
-                String orientationMode = ini.get(iniSection, SettingsManager.ORIENTATION_MODE_PROPERTY);
+                int orientationMode = getPositiveIntProperty(iniSection, SettingsManager.ORIENTATION_MODE_PROPERTY);
 
-                if (orientationMode == null || !isPositiveInt(orientationMode)
-                        || Integer.valueOf(orientationMode) > 3) {
+                if (orientationMode < 0 || orientationMode > 3) {
                     repairProperty(iniSection, SettingsManager.ORIENTATION_MODE_PROPERTY, 0);
                 }
             }
@@ -439,12 +455,12 @@ public class SettingsValidator {
 
         String iniSection = SettingsManager.slotSection(displayId, slotId);
 
-        repairProperty(iniSection, SettingsManager.DISPLAY_MODE_WIDTH_PROPERTY, defaultDisplayMode.getWidth());
-        repairProperty(iniSection, SettingsManager.DISPLAY_MODE_HEIGHT_PROPERTY, defaultDisplayMode.getHeight());
+        repairProperty(iniSection, SettingsManager.DISPLAY_MODE_WIDTH_PROPERTY, defaultDisplayMode.width());
+        repairProperty(iniSection, SettingsManager.DISPLAY_MODE_HEIGHT_PROPERTY, defaultDisplayMode.height());
         repairProperty(iniSection, SettingsManager.DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY,
-                defaultDisplayMode.getRefreshNumerator());
+                defaultDisplayMode.refreshNumerator());
         repairProperty(iniSection, SettingsManager.DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY,
-                defaultDisplayMode.getRefreshDenominator());
+                defaultDisplayMode.refreshDenominator());
     }
 
     /**
@@ -490,8 +506,8 @@ public class SettingsValidator {
             return false;
         }
 
-        Integer[] supportedDpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(Integer.valueOf(width),
-                Integer.valueOf(height));
+        Integer[] supportedDpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(Integer.parseInt(width),
+                Integer.parseInt(height));
 
         return Arrays.asList(supportedDpiScalePercentages).contains(Integer.valueOf(dpiScalePercentage));
     }

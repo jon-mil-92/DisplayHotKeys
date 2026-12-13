@@ -74,7 +74,7 @@ public class ClearSlotButtonController extends AbstractButtonController implemen
                 int slotIndex = j;
 
                 view.getSlot(displayIndex, slotIndex).getClearSlotButton()
-                        .addActionListener(e -> clearSlotButtonAction(displayIndex, slotIndex));
+                        .addActionListener(_ -> clearSlotButtonAction(displayIndex, slotIndex));
 
                 initStateChangeListeners(view.getSlot(displayIndex, slotIndex).getClearSlotButton(),
                         view.getDefaultFocusComponent());

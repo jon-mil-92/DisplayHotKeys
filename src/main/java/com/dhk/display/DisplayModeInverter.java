@@ -38,10 +38,10 @@ public class DisplayModeInverter {
      * @return The inverted display mode
      */
     public static DisplayMode invertDisplayMode(DisplayMode displayMode) {
-        int width = displayMode.getWidth();
-        int height = displayMode.getHeight();
-        int refreshNumerator = displayMode.getRefreshNumerator();
-        int refreshDenominator = displayMode.getRefreshDenominator();
+        int width = displayMode.width();
+        int height = displayMode.height();
+        int refreshNumerator = displayMode.refreshNumerator();
+        int refreshDenominator = displayMode.refreshDenominator();
 
         // Swap the width and height for the inverted display mode, preserving the exact refresh rate
         DisplayMode invertedDisplayMode = new DisplayMode(height, width, refreshNumerator, refreshDenominator);

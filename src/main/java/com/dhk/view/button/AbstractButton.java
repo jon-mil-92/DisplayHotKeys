@@ -69,8 +69,19 @@ public abstract class AbstractButton extends JButton {
      * @return The SVG icon for the resource at the given path with the given image scale percentage and colors
      */
     protected FlatSVGIcon getSvgIcon(String path, float scale, Color lightColor, Color darkColor) {
-        FlatSVGIcon svgIcon = new FlatSVGIcon(ICON_URLS.computeIfAbsent(path, getClass()::getResource)).derive(scale);
-        svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(color -> FlatLaf.isLafDark() ? darkColor : lightColor));
+        // A method reference to the caller-sensitive getResource would spin a hidden class the archive cannot hold
+        URL iconUrl = ICON_URLS.get(path);
+
+        if (iconUrl == null) {
+            iconUrl = getClass().getResource(path);
+
+            if (iconUrl != null) {
+                ICON_URLS.put(path, iconUrl);
+            }
+        }
+
+        FlatSVGIcon svgIcon = new FlatSVGIcon(iconUrl).derive(scale);
+        svgIcon.setColorFilter(new FlatSVGIcon.ColorFilter(_ -> FlatLaf.isLafDark() ? darkColor : lightColor));
 
         return svgIcon;
     }

@@ -329,12 +329,12 @@ public class GlobalSettingsDialog extends OverlayDialog {
         infoOverlayScaleSlider.setEnabled(enabled);
         infoOverlayOpacitySlider.setEnabled(enabled);
         infoOverlayDurationSlider.setEnabled(enabled);
-        displayInfoHotKeyRow.setControlsEnabled(enabled, model.getDisplayInfoHotKey().getKeys().size() > 0);
+        displayInfoHotKeyRow.setControlsEnabled(enabled, !model.getDisplayInfoHotKey().getKeys().isEmpty());
 
         increaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                model.getGlobalDpiScaleHotKey(DpiScaleStep.INCREASE).getKeys().size() > 0);
+                !model.getGlobalDpiScaleHotKey(DpiScaleStep.INCREASE).getKeys().isEmpty());
         decreaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE).getKeys().size() > 0);
+                !model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE).getKeys().isEmpty());
         linkDpiScalesButton.setEnabled(enabled);
     }
 
@@ -424,7 +424,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
         new LightweightTooltip(languageLabel).setText(Localizer.getText("settings.language.tooltip"));
 
         // Each language is listed by its own name, so every reader can find their language whatever is shown
-        languageComboBox = new CenteredComboBox<Language>(Language.values());
+        languageComboBox = new CenteredComboBox<>(Language.values());
         languageComboBox.setRenderer(new LanguageListCellRenderer());
         languageComboBox.setSelectedItem(Localizer.getLanguage());
 
@@ -432,7 +432,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
         new LightweightTooltip(infoOverlayPositionLabel)
                 .setText(Localizer.getText("settings.infoOverlayPosition.tooltip"));
 
-        infoOverlayPositionComboBox = new CenteredComboBox<String>(Localizer.getTexts(OVERLAY_POSITION_KEYS));
+        infoOverlayPositionComboBox = new CenteredComboBox<>(Localizer.getTexts(OVERLAY_POSITION_KEYS));
         infoOverlayPositionComboBox.setSelectedIndex(model.getInfoOverlayPosition());
 
         // The combo boxes share a column, so each takes the width of the widest combo box in it like the slot table's
@@ -689,7 +689,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
             }
         };
 
-        slider.addChangeListener(e -> valueLabel.setText(valueTexts[slider.getValue() - minValue]));
+        slider.addChangeListener(_ -> valueLabel.setText(valueTexts[slider.getValue() - minValue]));
 
         return valueLabel;
     }

@@ -30,8 +30,8 @@ import com.dhk.settings.SettingsManager;
 import com.dhk.startup.RunOnStartupManager;
 import com.dhk.view.DhkView;
 import com.dhk.view.component.HotKeyRow;
-import com.dhk.view.dialog.GlobalSettingsDialog;
 import com.dhk.view.dialog.ConfirmationDialog;
+import com.dhk.view.dialog.GlobalSettingsDialog;
 import com.dhk.view.dialog.RunOnStartupNoticeDialog;
 
 /**
@@ -86,7 +86,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
 
     @Override
     public void initListeners() {
-        view.getGlobalSettingsButton().addActionListener(e -> showGlobalSettingsDialog(null));
+        view.getGlobalSettingsButton().addActionListener(_ -> showGlobalSettingsDialog(null));
 
         initStateChangeListeners(view.getGlobalSettingsButton(), view.getDefaultFocusComponent());
     }
@@ -105,25 +105,25 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         GlobalSettingsDialog dialog = new GlobalSettingsDialog(model, view);
         globalSettingsDialog = dialog;
 
-        dialog.getRunOnStartupSwitch().addActionListener(e -> runOnStartupSwitchAction(dialog));
-        dialog.getMinimizeToTraySwitch().addActionListener(e -> minimizeToTraySwitchAction(dialog));
-        dialog.getCloseToTraySwitch().addActionListener(e -> closeToTraySwitchAction(dialog));
-        dialog.getAutoShowInfoOverlaySwitch().addActionListener(e -> autoShowInfoOverlaySwitchAction(dialog));
+        dialog.getRunOnStartupSwitch().addActionListener(_ -> runOnStartupSwitchAction(dialog));
+        dialog.getMinimizeToTraySwitch().addActionListener(_ -> minimizeToTraySwitchAction(dialog));
+        dialog.getCloseToTraySwitch().addActionListener(_ -> closeToTraySwitchAction(dialog));
+        dialog.getAutoShowInfoOverlaySwitch().addActionListener(_ -> autoShowInfoOverlaySwitchAction(dialog));
 
         // A click selects the language before the drop-down closes, so the confirmation waits until it has closed
         dialog.getLanguageComboBox()
-                .addActionListener(e -> SwingUtilities.invokeLater(() -> languageComboBoxAction(dialog)));
-        dialog.getInfoOverlayPositionComboBox().addActionListener(e -> infoOverlayPositionComboBoxAction(dialog));
-        dialog.getInfoOverlayScaleSlider().addChangeListener(e -> infoOverlayScaleSliderAction(dialog));
-        dialog.getInfoOverlayOpacitySlider().addChangeListener(e -> infoOverlayOpacitySliderAction(dialog));
-        dialog.getInfoOverlayDurationSlider().addChangeListener(e -> infoOverlayDurationSliderAction(dialog));
+                .addActionListener(_ -> SwingUtilities.invokeLater(() -> languageComboBoxAction(dialog)));
+        dialog.getInfoOverlayPositionComboBox().addActionListener(_ -> infoOverlayPositionComboBoxAction(dialog));
+        dialog.getInfoOverlayScaleSlider().addChangeListener(_ -> infoOverlayScaleSliderAction(dialog));
+        dialog.getInfoOverlayOpacitySlider().addChangeListener(_ -> infoOverlayOpacitySliderAction(dialog));
+        dialog.getInfoOverlayDurationSlider().addChangeListener(_ -> infoOverlayDurationSliderAction(dialog));
 
         HotKeyRow displayInfoHotKeyRow = dialog.getDisplayInfoHotKeyRow();
 
         displayInfoHotKeyRow.getChangeHotKeyButton()
-                .addActionListener(e -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
+                .addActionListener(_ -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
         displayInfoHotKeyRow.getClearHotKeyButton()
-                .addActionListener(e -> hotKeysController.clearDisplayInfoHotKey(dialog));
+                .addActionListener(_ -> hotKeysController.clearDisplayInfoHotKey(dialog));
 
         initStateChangeListeners(displayInfoHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
 
@@ -131,14 +131,14 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
             HotKeyRow dpiScaleHotKeyRow = dialog.getDpiScaleHotKeyRow(dpiScaleStep);
 
             dpiScaleHotKeyRow.getChangeHotKeyButton()
-                    .addActionListener(e -> hotKeysController.globalDpiScaleHotKeyChangeEvent(dialog, dpiScaleStep));
+                    .addActionListener(_ -> hotKeysController.globalDpiScaleHotKeyChangeEvent(dialog, dpiScaleStep));
             dpiScaleHotKeyRow.getClearHotKeyButton()
-                    .addActionListener(e -> hotKeysController.clearGlobalDpiScaleHotKey(dialog, dpiScaleStep));
+                    .addActionListener(_ -> hotKeysController.clearGlobalDpiScaleHotKey(dialog, dpiScaleStep));
 
             initStateChangeListeners(dpiScaleHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
         }
 
-        dialog.getLinkDpiScalesButton().addActionListener(e -> linkDpiScalesButtonAction(dialog));
+        dialog.getLinkDpiScalesButton().addActionListener(_ -> linkDpiScalesButtonAction(dialog));
 
         initStateChangeListeners(dialog.getLinkDpiScalesButton(), dialog.getDefaultFocusComponent());
 

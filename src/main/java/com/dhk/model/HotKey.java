@@ -59,7 +59,7 @@ public class HotKey {
             }
         }
 
-        if (keys.size() == 0) {
+        if (keys.isEmpty()) {
             hotKeyString = Localizer.getText("hotKey.notSet");
         }
 

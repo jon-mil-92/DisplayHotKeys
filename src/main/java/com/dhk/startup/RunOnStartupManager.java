@@ -140,13 +140,9 @@ public class RunOnStartupManager {
             return false;
         }
 
-        try {
-            PrintWriter startupFileWriter = new PrintWriter(runOnStartupFile);
-
+        try (PrintWriter startupFileWriter = new PrintWriter(runOnStartupFile)) {
             // Write the command that will execute upon user login to the run on startup file
             startupFileWriter.print("start " + "\"\" \"" + appExePath + "\"");
-
-            startupFileWriter.close();
         } catch (FileNotFoundException e) {
             e.printStackTrace();
 

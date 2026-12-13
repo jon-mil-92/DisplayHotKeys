@@ -171,7 +171,7 @@ public class DhkView implements IView {
          * was built the requested index may now be out of range; fall back to index 0 when no displays are connected
          */
         int desiredDisplayIndex = (model.getNumOfConnectedDisplays() > 0)
-                ? Math.max(0, Math.min(selectedDisplayIndex, model.getNumOfConnectedDisplays() - 1))
+                ? Math.clamp(selectedDisplayIndex, 0, model.getNumOfConnectedDisplays() - 1)
                 : 0;
 
         /*
@@ -327,16 +327,16 @@ public class DhkView implements IView {
          * Every label and combo box takes the size of its own content, measured by the layout once the frame is on its
          * display, so it fits exactly in every language at every display scale
          */
-        noDisplayIdsPlaceholder = new CenteredComboBox<Integer>(new Integer[]{-1});
+        noDisplayIdsPlaceholder = new CenteredComboBox<>(new Integer[]{-1});
         noDisplayIdsPlaceholder.setEnabled(false);
 
-        noActiveSlotsPlaceholder = new CenteredComboBox<Integer>(new Integer[]{0});
+        noActiveSlotsPlaceholder = new CenteredComboBox<>(new Integer[]{0});
         noActiveSlotsPlaceholder.setEnabled(false);
 
         selectedDisplayLabel = new JLabel(Localizer.getText("main.selectedDisplay"), SwingConstants.LEFT);
 
         displayIds = model.getNumOfConnectedDisplays() > 0
-                ? new CenteredComboBox<Integer>(generateDisplayIds())
+                ? new CenteredComboBox<>(generateDisplayIds())
                 : noDisplayIdsPlaceholder;
 
         // Select the preserved display before the dependent components are added so the view is built for it directly
@@ -348,8 +348,7 @@ public class DhkView implements IView {
 
         if (model.getNumOfConnectedDisplays() > 0) {
             for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-                CenteredComboBox<Integer> numberOfActiveSlots = new CenteredComboBox<Integer>(
-                        generateNumOfSlotsValues());
+                CenteredComboBox<Integer> numberOfActiveSlots = new CenteredComboBox<>(generateNumOfSlotsValues());
                 numberOfActiveSlots.setSelectedItem(model.getNumOfSlotsForDisplay(displayIndex));
 
                 numberOfActiveSlotsMap.put(displayIndex, numberOfActiveSlots);
@@ -506,7 +505,7 @@ public class DhkView implements IView {
             String[] orientationModeNames = getOrientationModeNames();
 
             for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-                List<Slot> slots = new ArrayList<Slot>();
+                List<Slot> slots = new ArrayList<>();
 
                 /*
                  * Every combo box in a column takes the width of the column's widest combo box, shown or hidden. Each
@@ -528,7 +527,7 @@ public class DhkView implements IView {
 
                     // Offer only the DPI scale percentages Windows supports for the slot's stored resolution
                     Integer[] dpiScalePercentages = displayConfig
-                            .getSupportedDpiScalePercentages(slotDisplayMode.getWidth(), slotDisplayMode.getHeight());
+                            .getSupportedDpiScalePercentages(slotDisplayMode.width(), slotDisplayMode.height());
 
                     /*
                      * Split the stored display mode across the resolution and refresh rate combo boxes, populating the
@@ -692,8 +691,8 @@ public class DhkView implements IView {
             return;
         }
 
-        Integer[] dpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(selectedResolution.getWidth(),
-                selectedResolution.getHeight());
+        Integer[] dpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(selectedResolution.width(),
+                selectedResolution.height());
 
         getSlot(displayIndex, slotIndex).setDpiScalePercentages(dpiScalePercentages);
     }
@@ -813,7 +812,7 @@ public class DhkView implements IView {
      * @return The list of buttons used by the view
      */
     public List<Button> getButtons() {
-        List<Button> allButtons = new ArrayList<Button>();
+        List<Button> allButtons = new ArrayList<>();
 
         try {
             if (buttons != null) {

@@ -181,8 +181,8 @@ public class Slot {
      * @return The request that applies this slot's settings to the given display
      */
     public DisplaySettingsRequest toDisplaySettingsRequest(String displayId) {
-        return new DisplaySettingsRequest(displayId, displayMode.getWidth(), displayMode.getHeight(),
-                displayMode.getRefreshNumerator(), displayMode.getRefreshDenominator(), dpiScalePercentage, scalingMode,
+        return new DisplaySettingsRequest(displayId, displayMode.width(), displayMode.height(),
+                displayMode.refreshNumerator(), displayMode.refreshDenominator(), dpiScalePercentage, scalingMode,
                 orientationMode);
     }
 

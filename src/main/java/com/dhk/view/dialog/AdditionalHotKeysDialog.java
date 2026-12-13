@@ -152,9 +152,9 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
         controlsEnabled = enabled;
 
         increaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                model.getDpiScaleHotKey(displayIndex, DpiScaleStep.INCREASE).getKeys().size() > 0);
+                !model.getDpiScaleHotKey(displayIndex, DpiScaleStep.INCREASE).getKeys().isEmpty());
         decreaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                model.getDpiScaleHotKey(displayIndex, DpiScaleStep.DECREASE).getKeys().size() > 0);
+                !model.getDpiScaleHotKey(displayIndex, DpiScaleStep.DECREASE).getKeys().isEmpty());
     }
 
     /**

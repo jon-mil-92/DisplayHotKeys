@@ -42,7 +42,7 @@ public class SelectedDisplayController implements IController {
 
     @Override
     public void initListeners() {
-        view.getDisplayIds().addActionListener(e -> view.showDisplay(view.getDisplayIds().getSelectedIndex()));
+        view.getDisplayIds().addActionListener(_ -> view.showDisplay(view.getDisplayIds().getSelectedIndex()));
     }
 
     @Override

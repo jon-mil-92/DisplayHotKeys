@@ -74,7 +74,7 @@ public class MenuController implements IController {
                 hotKeysController);
         aboutButtonController = new AboutButtonController(view);
 
-        menuButtonControllers = new ArrayList<IController>();
+        menuButtonControllers = new ArrayList<>();
         menuButtonControllers.add(additionalHotKeysButtonController);
         menuButtonControllers.add(globalSettingsButtonController);
         menuButtonControllers.add(aboutButtonController);

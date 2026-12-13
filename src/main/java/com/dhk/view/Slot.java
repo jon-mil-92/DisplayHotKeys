@@ -87,20 +87,20 @@ public class Slot {
         supportedDisplayModes = displayModes;
 
         Resolution[] resolutions = DisplayModeUtil.distinctResolutions(displayModes);
-        slotResolutions = new CenteredComboBox<Resolution>(resolutions);
+        slotResolutions = new CenteredComboBox<>(resolutions);
 
         // Start with the first resolution's refresh rates; the view sets the real selection right after construction
         RefreshRate[] refreshRates = resolutions.length > 0
                 ? DisplayModeUtil.refreshRatesForResolution(displayModes, resolutions[0])
                 : new RefreshRate[0];
-        slotRefreshRates = new CenteredComboBox<RefreshRate>(refreshRates);
+        slotRefreshRates = new CenteredComboBox<>(refreshRates);
 
-        slotDpiScalePercentages = new CenteredComboBox<Integer>(dpiScalePercentages);
+        slotDpiScalePercentages = new CenteredComboBox<>(dpiScalePercentages);
         slotDpiScalePercentages.setItemTextSuffix(Localizer.getText("dpiScale.suffix"));
 
-        slotScalingModes = new CenteredComboBox<String>(scalingModes);
+        slotScalingModes = new CenteredComboBox<>(scalingModes);
 
-        slotOrientationModes = new CenteredComboBox<String>(orientationModes);
+        slotOrientationModes = new CenteredComboBox<>(orientationModes);
 
         slotHotKey = new HotKeyLabel("");
 
@@ -174,7 +174,7 @@ public class Slot {
         RefreshRate previouslySelected = (RefreshRate) slotRefreshRates.getSelectedItem();
 
         // Replacing the model leaves the registered action listeners attached so model updates still fire
-        slotRefreshRates.setModel(new DefaultComboBoxModel<RefreshRate>(refreshRates));
+        slotRefreshRates.setModel(new DefaultComboBoxModel<>(refreshRates));
 
         if (previouslySelected != null && Arrays.asList(refreshRates).contains(previouslySelected)) {
             slotRefreshRates.setSelectedItem(previouslySelected);
@@ -203,7 +203,7 @@ public class Slot {
         Integer previouslySelected = (Integer) slotDpiScalePercentages.getSelectedItem();
 
         // Replacing the model leaves the registered action listeners attached so model updates still fire
-        slotDpiScalePercentages.setModel(new DefaultComboBoxModel<Integer>(dpiScalePercentages));
+        slotDpiScalePercentages.setModel(new DefaultComboBoxModel<>(dpiScalePercentages));
 
         if (previouslySelected != null && Arrays.asList(dpiScalePercentages).contains(previouslySelected)) {
             slotDpiScalePercentages.setSelectedItem(previouslySelected);

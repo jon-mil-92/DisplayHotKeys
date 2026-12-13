@@ -102,7 +102,7 @@ public class VersionRetriever {
             props.load(in);
 
             return props.getProperty("app.version", UNKNOWN_VERSION);
-        } catch (Throwable t) {
+        } catch (Throwable _) {
             return UNKNOWN_VERSION;
         }
     }
@@ -142,12 +142,12 @@ public class VersionRetriever {
             }
 
             return latestVersion;
-        } catch (Throwable t) {
+        } catch (InterruptedException _) {
             // Sending clears the interrupt flag when it throws, so restore it rather than swallowing the interrupt
-            if (t instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
+            Thread.currentThread().interrupt();
 
+            return UNKNOWN_VERSION;
+        } catch (Throwable _) {
             return UNKNOWN_VERSION;
         }
     }

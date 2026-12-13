@@ -57,7 +57,7 @@ public class PortableUninstaller {
      * delete the saved settings, and then reports what was done.
      */
     public void uninstall() {
-        List<String> results = new ArrayList<String>();
+        List<String> results = new ArrayList<>();
 
         // A running copy keeps the lock file and its own files in use, which blocks deleting them, so close it first
         if (closeRunningApp()) {

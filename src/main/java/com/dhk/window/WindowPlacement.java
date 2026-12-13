@@ -253,6 +253,18 @@ public class WindowPlacement {
      *            - The display's bounds minus the task bar and any other bar docked to it
      */
     public record DisplayArea(String name, int dpi, Rectangle bounds, Rectangle workingArea) {
+
+        @Override
+        public boolean equals(Object object) {
+            return object instanceof DisplayArea other && name.equals(other.name) && dpi == other.dpi
+                    && bounds.equals(other.bounds) && workingArea.equals(other.workingArea);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * (31 * (31 + name.hashCode()) + dpi) + bounds.hashCode()) + workingArea.hashCode();
+        }
+
     }
 
     /**
@@ -266,6 +278,18 @@ public class WindowPlacement {
      *            - The DPI Windows last scaled the window for, which reaches a display's new DPI on its own schedule
      */
     public record WindowBounds(Rectangle bounds, boolean minimizedOrMaximized, int dpi) {
+
+        @Override
+        public boolean equals(Object object) {
+            return object instanceof WindowBounds other && bounds.equals(other.bounds)
+                    && minimizedOrMaximized == other.minimizedOrMaximized && dpi == other.dpi;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * (31 + bounds.hashCode()) + Boolean.hashCode(minimizedOrMaximized)) + dpi;
+        }
+
     }
 
 }

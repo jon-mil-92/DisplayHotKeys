@@ -62,7 +62,7 @@ public class AdditionalHotKeysButtonController extends AbstractButtonController 
 
     @Override
     public void initListeners() {
-        view.getAdditionalHotKeysButton().addActionListener(e -> showAdditionalHotKeysDialog(null));
+        view.getAdditionalHotKeysButton().addActionListener(_ -> showAdditionalHotKeysDialog(null));
 
         initStateChangeListeners(view.getAdditionalHotKeysButton(), view.getDefaultFocusComponent());
     }
@@ -85,9 +85,9 @@ public class AdditionalHotKeysButtonController extends AbstractButtonController 
             HotKeyRow dpiScaleHotKeyRow = dialog.getDpiScaleHotKeyRow(dpiScaleStep);
 
             dpiScaleHotKeyRow.getChangeHotKeyButton()
-                    .addActionListener(e -> hotKeysController.dpiScaleHotKeyChangeEvent(dialog, dpiScaleStep));
+                    .addActionListener(_ -> hotKeysController.dpiScaleHotKeyChangeEvent(dialog, dpiScaleStep));
             dpiScaleHotKeyRow.getClearHotKeyButton()
-                    .addActionListener(e -> hotKeysController.clearDpiScaleHotKey(dialog, dpiScaleStep));
+                    .addActionListener(_ -> hotKeysController.clearDpiScaleHotKey(dialog, dpiScaleStep));
 
             initStateChangeListeners(dpiScaleHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
         }

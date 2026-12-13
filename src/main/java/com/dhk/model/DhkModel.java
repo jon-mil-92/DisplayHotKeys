@@ -66,7 +66,7 @@ public class DhkModel {
         closeToTray = settingsMgr.getIniCloseToTray();
         runOnStartup = settingsMgr.getIniRunOnStartup();
         displayInfoHotKey = settingsMgr.getIniDisplayInfoHotKey();
-        globalDpiScaleHotKeys = new EnumMap<DpiScaleStep, HotKey>(DpiScaleStep.class);
+        globalDpiScaleHotKeys = new EnumMap<>(DpiScaleStep.class);
 
         for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
             globalDpiScaleHotKeys.put(dpiScaleStep, settingsMgr.getIniGlobalDpiScaleHotKey(dpiScaleStep));
@@ -82,12 +82,12 @@ public class DhkModel {
         maxNumOfSlots = settingsMgr.getMaxNumOfSlots();
         displayIds = settingsMgr.getDisplayIds();
         displayNumbers = settingsMgr.getDisplayNumbers();
-        displays = new ArrayList<Display>(maxNumOfSlots);
+        displays = new ArrayList<>(maxNumOfSlots);
         numOfConnectedDisplays = displayIds.length;
 
         for (int displayIndex = 0; displayIndex < numOfConnectedDisplays; displayIndex++) {
             String displayId = displayIds[displayIndex];
-            List<Slot> slots = new ArrayList<Slot>(maxNumOfSlots);
+            List<Slot> slots = new ArrayList<>(maxNumOfSlots);
 
             for (int slotId = 1; slotId <= maxNumOfSlots; slotId++) {
                 DisplayMode displayMode = settingsMgr.getIniSlotDisplayMode(displayId, slotId);
@@ -99,7 +99,7 @@ public class DhkModel {
                 slots.add(new Slot(displayMode, dpiScalePercentage, scalingMode, orientationMode, false, hotKey));
             }
 
-            Map<DpiScaleStep, HotKey> dpiScaleHotKeys = new EnumMap<DpiScaleStep, HotKey>(DpiScaleStep.class);
+            Map<DpiScaleStep, HotKey> dpiScaleHotKeys = new EnumMap<>(DpiScaleStep.class);
 
             for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
                 dpiScaleHotKeys.put(dpiScaleStep, settingsMgr.getIniDpiScaleHotKey(displayId, dpiScaleStep));
