@@ -142,7 +142,7 @@ try {
         throw 'mt.exe not found (install the Windows 10/11 SDK)'
     }
 
-    # The app targets release 21, so the JDK it is linked from must be a JDK 21. The release file says which version
+    # The app targets release 27, so the JDK it is linked from must be a JDK 27. The release file says which version
     # it is without spawning java.exe
     $releaseFile = Join-Path $jdkHome 'release'
 
@@ -158,8 +158,8 @@ try {
 
     $featureVersion = [int]$Matches[1]
 
-    if ($featureVersion -ne 21) {
-        throw "JAVA_HOME must be a JDK 21, but found JDK $featureVersion at $jdkHome"
+    if ($featureVersion -ne 27) {
+        throw "JAVA_HOME must be a JDK 27, but found JDK $featureVersion at $jdkHome"
     }
 
     Write-Host "Using the JDK at $jdkHome (JDK $featureVersion)"
@@ -273,12 +273,6 @@ try {
     # size alone, so no timestamp that a copy or an unzip changes can turn the archive away
     Write-Host 'Linking the runtime...'
 
-    $jmodsDir = Join-Path $jdkHome 'jmods'
-
-    if (-not (Test-Path $jmodsDir)) {
-        throw "JAVA_HOME has no jmods folder, which jlink needs: $jdkHome"
-    }
-
     $appJar = Join-Path $projectDir "target\$jarName"
     $modulesDir = Join-Path $projectDir 'target\modules'
     $rootModules = (@('com.dhk') + $runtimeOnlyModules) -join ','
@@ -286,7 +280,8 @@ try {
     # Locale data is only kept for the languages the app is translated into
     $appLocales = ($appLanguageTags | ForEach-Object { $_.Split('-')[0] } | Sort-Object -Unique) -join ','
 
-    & $jlink --module-path "$jmodsDir;$appJar;$modulesDir" --add-modules $rootModules "--include-locales=$appLocales" `
+    # The JDK ships no jmods folder, so jlink links the JDK's own modules from its runtime image
+    & $jlink --module-path "$appJar;$modulesDir" --add-modules $rootModules "--include-locales=$appLocales" `
         --no-header-files --no-man-pages --output $runtimeImage
 
     if ($LASTEXITCODE -ne 0) {
@@ -331,12 +326,17 @@ try {
     [IO.File]::WriteAllText($classListFile, ($classListLines -join "`n") + "`n")
 
     # The archive only applies under the collector it was dumped with, so the launcher and the dump share these options
-    $gcOptions = @('-XX:+UseZGC', '-XX:+ZGenerational')
+    $gcOptions = @('-XX:+UseZGC')
+    $nativeAccessOption = '--enable-native-access=com.dhk,com.formdev.flatlaf'
     $classArchive = Join-Path $inputDir $classArchiveName
     $runtimeJava = Join-Path $runtimeImage 'bin\java.exe'
 
-    $dumpOutput = & $runtimeJava @gcOptions -Xshare:dump "-XX:SharedClassListFile=$classListFile" `
-        "-XX:SharedArchiveFile=$classArchive" --add-modules com.dhk
+    # The dump uses the launcher's module options, so the JVM keeps its optimized module handling instead of reporting
+    # a mismatch. The resolution property keeps out the full module graph, whose archived objects would add about 35 MB
+    # of working set, so the JVM still reports at launch that it cannot use the archived heap data
+    $dumpOutput = & $runtimeJava @gcOptions -Xshare:dump -Xlog:cds "-XX:SharedClassListFile=$classListFile" `
+        "-XX:SharedArchiveFile=$classArchive" '-Djdk.module.showModuleResolution=false' $nativeAccessOption `
+        -m $mainModule
 
     if ($LASTEXITCODE -ne 0) {
         $dumpOutput | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
@@ -344,14 +344,23 @@ try {
         throw 'The class archive dump failed'
     }
 
-    # The JDK only declines the flight recorder's event classes, so any other class it skips is missing from the archive
-    $skippedClasses = @($dumpOutput | Select-String 'Skipping (\S+): ' |
-        ForEach-Object { $_.Matches[0].Groups[1].Value } |
+    # The JDK leaves out the flight recorder's classes until a recording resolves jdk.jfr, and by design skips classes
+    # used only while dumping or generated at runtime, so any other class it skips or cannot find is missing
+    $intendedSkipReasons = @('used only when dumping CDS archive', 'dynamically generated')
+
+    $skippedClasses = @($dumpOutput | Select-String 'Skipping (\S+): (.+)$' |
+        Where-Object { $_.Matches[0].Groups[2].Value -notin $intendedSkipReasons } |
+        ForEach-Object { $_.Matches[0].Groups[1].Value })
+
+    $unfoundClasses = @($dumpOutput | Select-String 'Preload Warning: Cannot find (\S+)' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value })
+
+    $missingClasses = @($skippedClasses + $unfoundClasses |
         Where-Object { -not ($_.StartsWith('jdk/jfr/') -or $_.StartsWith('jdk/internal/event/')) } |
         Sort-Object -Unique)
 
-    if ($skippedClasses) {
-        $skippedClasses | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+    if ($missingClasses) {
+        $missingClasses | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 
         throw 'The class archive is missing classes the runtime holds'
     }
@@ -390,7 +399,7 @@ try {
     # The archive is mapped where it was dumped, since moving it would make each page a private copy. FlatLaf finds its
     # native library through the library path, and the app reads the archive ahead to warm the file cache
     $javaOptions = @(
-        '--enable-native-access=com.dhk,com.formdev.flatlaf',
+        $nativeAccessOption,
         '-Djava.library.path=$APPDIR',
         '-Dflatlaf.nativeLibraryPath=system',
         '-Xms48m',
@@ -446,22 +455,24 @@ try {
         throw 'mt.exe manifest injection failed'
     }
 
-    # The archive must map where it was dumped, which also catches a JDK update that drops the relocation option
+    # The archive must map where it was dumped, which also catches a JDK update that drops the relocation option. It
+    # must also match the launcher's module options and hold no full module graph, which catches a JDK update that
+    # stops the resolution property from keeping that graph out
     Write-Host 'Checking that the class archive maps where it was dumped...'
 
     $imageAppDir = Join-Path $appImage 'app'
     $imageJava = Join-Path $appImage 'runtime\bin\java.exe'
     $checkOptions = @($javaOptions | ForEach-Object { $_.Replace('$APPDIR', $imageAppDir) })
 
-    # The app module is added so the native access option names a module the check resolves. The version goes to the
-    # same output as the log, so it is only printed when the check fails
-    $mappingLog = @(& $imageJava @checkOptions --add-modules com.dhk -Xshare:on -Xlog:cds --version)
+    # A dry run loads the main module like the launcher without running the app, so the log is all it prints
+    $mappingLog = @(& $imageJava @checkOptions -Xshare:on -Xlog:cds --dry-run -m $mainModule)
 
     if ($LASTEXITCODE -ne 0 -or -not ($mappingLog -match 'Mapped static +region') -or
-        ($mappingLog -match 'alternative address')) {
+        ($mappingLog -match 'alternative address') -or ($mappingLog -match 'Mismatched values') -or
+        ($mappingLog -match 'full module graph: enabled')) {
         $mappingLog | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
 
-        throw 'The class archive did not map where it was dumped'
+        throw 'The class archive did not map where it was dumped with the launcher''s module options'
     }
 
     # Place the unelevated launcher beside the app executable so shortcuts start the app without a consent prompt

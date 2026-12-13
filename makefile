@@ -10,7 +10,7 @@ RCFLAGS ?= --codepage=65001 -O coff
 # Empty by default to avoid passing unsupported options to g++ in some environments
 TOOLCHAIN_FLAGS ?=
 
-JAVA_HOME ?= C:\jdk21
+JAVA_HOME ?= C:\jdk27
 JAVAC ?= $(subst \,/,$(JAVA_HOME))/bin/javac
 MINGW ?= C:\msys64\mingw64
 GCCVER := $(shell $(CXX) -dumpfullversion)

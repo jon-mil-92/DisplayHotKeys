@@ -353,8 +353,8 @@ If Microsoft Defender SmartScreen shows "Windows protected your PC" when you run
 [jsvg]: https://github.com/weisj/jsvg
 [Apache Maven Dependency Plugin]: https://maven.apache.org/plugins/maven-dependency-plugin/index.html
 [Maven Compiler Plugin]: https://maven.apache.org/plugins/maven-compiler-plugin/index.html
-[jpackage]: https://docs.oracle.com/en/java/javase/21/docs/specs/man/jpackage.html
-[jlink]: https://docs.oracle.com/en/java/javase/21/docs/specs/man/jlink.html
+[jpackage]: https://docs.oracle.com/en/java/javase/27/docs/specs/man/jpackage.html
+[jlink]: https://docs.oracle.com/en/java/javase/27/docs/specs/man/jlink.html
 [Inno Setup]: https://jrsoftware.org/isinfo.php
 [GNU General Public License v3.0]: https://www.gnu.org/licenses/gpl-3.0.html
 [MIT License]: https://mit-license.org
