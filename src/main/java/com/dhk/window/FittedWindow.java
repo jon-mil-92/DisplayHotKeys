@@ -423,7 +423,7 @@ final class FittedWindow {
             return 0.0;
         }
 
-        return Math.max(0.0, Math.min(1.0, (double) offset / availableSpace));
+        return Math.clamp((double) offset / availableSpace, 0.0, 1.0);
     }
 
     /**
@@ -806,8 +806,8 @@ final class FittedWindow {
         Point preferredLocation = locationRule.locate(workingArea, startLocation, windowSize);
         int maxLeft = workingArea.x + Math.max(0, workingArea.width - windowSize.width);
         int maxTop = workingArea.y + Math.max(0, workingArea.height - windowSize.height);
-        int clampedLeft = Math.max(workingArea.x, Math.min(preferredLocation.x, maxLeft));
-        int clampedTop = Math.max(workingArea.y, Math.min(preferredLocation.y, maxTop));
+        int clampedLeft = Math.clamp(preferredLocation.x, workingArea.x, maxLeft);
+        int clampedTop = Math.clamp(preferredLocation.y, workingArea.y, maxTop);
 
         return new Point(clampedLeft, clampedTop);
     }
@@ -825,7 +825,7 @@ final class FittedWindow {
         double leftFraction = (placement != null) ? placement.leftFraction() : 0.5;
         double topFraction = (placement != null) ? placement.topFraction() : 0.5;
 
-        return (workingArea, startLocation, windowSize) -> new Point(
+        return (workingArea, _, windowSize) -> new Point(
                 (int) Math.round(workingArea.x + leftFraction * (workingArea.width - windowSize.width)),
                 (int) Math.round(workingArea.y + topFraction * (workingArea.height - windowSize.height)));
     }
@@ -836,7 +836,7 @@ final class FittedWindow {
      * @return The location rule
      */
     private static LocationRule atStartLocation() {
-        return (workingArea, startLocation, windowSize) -> startLocation;
+        return (_, startLocation, _) -> startLocation;
     }
 
     /**
@@ -848,8 +848,7 @@ final class FittedWindow {
      * @return The location rule
      */
     private static LocationRule centeredOn(Rectangle centerBounds) {
-        return (workingArea, startLocation, windowSize) -> new Point(
-                (int) Math.round(centerBounds.getCenterX() - windowSize.width / 2.0),
+        return (_, _, windowSize) -> new Point((int) Math.round(centerBounds.getCenterX() - windowSize.width / 2.0),
                 (int) Math.round(centerBounds.getCenterY() - windowSize.height / 2.0));
     }
 
@@ -974,6 +973,19 @@ final class FittedWindow {
      *            - The window's top edge as a fraction of the working area's available vertical space
      */
     private record RecordedPlacement(DisplayArea display, double leftFraction, double topFraction) {
+
+        @Override
+        public boolean equals(Object object) {
+            return object instanceof RecordedPlacement other && display.equals(other.display)
+                    && Double.compare(leftFraction, other.leftFraction) == 0
+                    && Double.compare(topFraction, other.topFraction) == 0;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * (31 + display.hashCode()) + Double.hashCode(leftFraction)) + Double.hashCode(topFraction);
+        }
+
     }
 
 }

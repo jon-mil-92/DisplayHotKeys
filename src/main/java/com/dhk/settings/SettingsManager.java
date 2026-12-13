@@ -726,10 +726,10 @@ public class SettingsManager {
     public void saveIniSlotDisplayMode(String displayId, int slotId, DisplayMode displayMode) {
         String iniSection = slotSection(displayId, slotId);
 
-        ini.put(iniSection, DISPLAY_MODE_WIDTH_PROPERTY, displayMode.getWidth());
-        ini.put(iniSection, DISPLAY_MODE_HEIGHT_PROPERTY, displayMode.getHeight());
-        ini.put(iniSection, DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY, displayMode.getRefreshNumerator());
-        ini.put(iniSection, DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY, displayMode.getRefreshDenominator());
+        ini.put(iniSection, DISPLAY_MODE_WIDTH_PROPERTY, displayMode.width());
+        ini.put(iniSection, DISPLAY_MODE_HEIGHT_PROPERTY, displayMode.height());
+        ini.put(iniSection, DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY, displayMode.refreshNumerator());
+        ini.put(iniSection, DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY, displayMode.refreshDenominator());
 
         updateSettingsFile();
     }
@@ -943,7 +943,7 @@ public class SettingsManager {
      * @return The hot key held in the given section
      */
     private HotKey getIniHotKey(String iniSection) {
-        HotKey hotKey = new HotKey(new ArrayList<Key>());
+        HotKey hotKey = new HotKey(new ArrayList<>());
         int hotKeySize = ini.getInt(iniSection, HOT_KEY_SIZE_PROPERTY);
 
         for (int keyId = 1; keyId <= hotKeySize; keyId++) {
@@ -1126,8 +1126,8 @@ public class SettingsManager {
         numOfConnectedDisplays = displayConfig.getNumOfConnectedDisplays();
         displayIds = displayConfig.getDisplayIds();
         displayNumbers = displayConfig.getDisplayNumbers();
-        landscapeDisplayModesMap = new HashMap<String, DisplayMode[]>();
-        portraitDisplayModesMap = new HashMap<String, DisplayMode[]>();
+        landscapeDisplayModesMap = new HashMap<>();
+        portraitDisplayModesMap = new HashMap<>();
 
         for (int displayIndex = 0; displayIndex < numOfConnectedDisplays; displayIndex++) {
             landscapeDisplayModesMap.put(displayIds[displayIndex],

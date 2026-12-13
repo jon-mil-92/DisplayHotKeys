@@ -56,7 +56,7 @@ public class HotKeyRow {
      *            - The hot key the row starts out showing, or null when there is no hot key to show
      */
     public HotKeyRow(String labelKey, HotKey hotKey) {
-        boolean hotKeySet = hotKey != null && hotKey.getKeys().size() > 0;
+        boolean hotKeySet = hotKey != null && !hotKey.getKeys().isEmpty();
 
         nameLabel = new JLabel(Localizer.getText(labelKey), SwingConstants.LEFT);
         new LightweightTooltip(nameLabel).setText(Localizer.getText(labelKey + ".tooltip"));

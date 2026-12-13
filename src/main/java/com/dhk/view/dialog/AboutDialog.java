@@ -212,7 +212,7 @@ public class AboutDialog extends OverlayDialog {
                     return latestComponent > currentComponent;
                 }
             }
-        } catch (NumberFormatException ex) {
+        } catch (NumberFormatException _) {
             return false;
         }
 

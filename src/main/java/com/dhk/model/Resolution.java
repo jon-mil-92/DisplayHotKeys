@@ -14,68 +14,27 @@
  */
 package com.dhk.model;
 
-import java.util.Objects;
-
 /**
  * An immutable pixel resolution (width by height). It is the resolution half of a {@link DisplayMode}, letting the view
  * present resolution and refresh rate as separate selections that recombine into a display mode.
  *
+ * @param width
+ *            - The horizontal resolution in pixels
+ * @param height
+ *            - The vertical resolution in pixels
+ *
  * @author Jonathan R. Miller
  */
-public class Resolution {
-
-    private final int width;
-    private final int height;
-
-    /**
-     * Constructor for the {@link Resolution} class.
-     *
-     * @param width
-     *            - The horizontal resolution in pixels
-     * @param height
-     *            - The vertical resolution in pixels
-     */
-    public Resolution(int width, int height) {
-        this.width = width;
-        this.height = height;
-    }
-
-    /**
-     * Gets the horizontal resolution in pixels.
-     *
-     * @return The horizontal resolution in pixels
-     */
-    public int getWidth() {
-        return width;
-    }
-
-    /**
-     * Gets the vertical resolution in pixels.
-     *
-     * @return The vertical resolution in pixels
-     */
-    public int getHeight() {
-        return height;
-    }
+public record Resolution(int width, int height) {
 
     @Override
     public boolean equals(Object object) {
-        if (this == object) {
-            return true;
-        }
-
-        if (!(object instanceof Resolution)) {
-            return false;
-        }
-
-        Resolution other = (Resolution) object;
-
-        return width == other.width && height == other.height;
+        return object instanceof Resolution other && width == other.width && height == other.height;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(width, height);
+        return 31 * (31 + width) + height;
     }
 
     @Override

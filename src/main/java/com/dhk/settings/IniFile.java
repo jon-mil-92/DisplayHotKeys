@@ -62,7 +62,7 @@ public class IniFile {
      * Newest text of each file with a save the writer has not started yet. A later save replaces the text, so only the
      * newest one is written when saves arrive faster than the disk takes them.
      */
-    private static final LinkedHashMap<IniFile, String> PENDING_TEXTS = new LinkedHashMap<IniFile, String>();
+    private static final LinkedHashMap<IniFile, String> PENDING_TEXTS = new LinkedHashMap<>();
 
     /**
      * Name of the thread that writes saved files, which identifies it in recordings and thread dumps.
@@ -138,7 +138,7 @@ public class IniFile {
      */
     private IniFile(Path path) {
         this.path = path;
-        sections = new LinkedHashMap<String, LinkedHashMap<String, String>>();
+        sections = new LinkedHashMap<>();
         size = MISSING_FILE_SIZE;
     }
 
@@ -421,7 +421,7 @@ public class IniFile {
         try {
             return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
                     StandardOpenOption.WRITE);
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             // Only a missing folder fails the open this way, so the folder is created only when it is needed
             Files.createDirectories(path.getParent());
 
@@ -438,7 +438,7 @@ public class IniFile {
             while (settingsWriter != null) {
                 try {
                     WRITE_LOCK.wait();
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
 
                     return;
@@ -456,7 +456,7 @@ public class IniFile {
      * @return The options of the section by key
      */
     private LinkedHashMap<String, String> getOrAddSection(String section) {
-        return sections.computeIfAbsent(section, name -> new LinkedHashMap<String, String>());
+        return sections.computeIfAbsent(section, _ -> new LinkedHashMap<>());
     }
 
     /**
@@ -492,7 +492,7 @@ public class IniFile {
             }
 
             return attributes.size() == size && attributes.lastModifiedTime().equals(lastModifiedTime);
-        } catch (IOException e) {
+        } catch (IOException _) {
             return false;
         }
     }
@@ -508,7 +508,7 @@ public class IniFile {
     private BasicFileAttributes readAttributes() throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class);
-        } catch (NoSuchFileException e) {
+        } catch (NoSuchFileException _) {
             return null;
         }
     }

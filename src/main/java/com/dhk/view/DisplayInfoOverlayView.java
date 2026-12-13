@@ -111,9 +111,9 @@ public class DisplayInfoOverlayView {
         }
 
         ActiveDisplaySettings[] activeDisplaySettings = displayConfig.getActiveDisplaySettings(displayIds);
-        List<String> headers = new ArrayList<String>();
-        List<String> values = new ArrayList<String>();
-        List<Integer> displayBounds = new ArrayList<Integer>();
+        List<String> headers = new ArrayList<>();
+        List<String> values = new ArrayList<>();
+        List<Integer> displayBounds = new ArrayList<>();
 
         for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
             ActiveDisplaySettings settings = activeDisplaySettings[displayIndex];
@@ -128,7 +128,7 @@ public class DisplayInfoOverlayView {
 
             // A panel shows only while its display keeps these bounds, so it never lands on a display that moved
             displayBounds.addAll(List.of(settings.getDesktopX(), settings.getDesktopY(),
-                    settings.getDisplayMode().getWidth(), settings.getDisplayMode().getHeight()));
+                    settings.getDisplayMode().width(), settings.getDisplayMode().height()));
         }
 
         // The chosen scale sizes the fonts and the spacing inside the panels, which sets the size of the overlay
@@ -219,7 +219,7 @@ public class DisplayInfoOverlayView {
      */
     private String refreshRateText(DisplayConfig displayConfig, String displayId, int orientationMode,
             DisplayMode displayMode) {
-        if (displayMode.getRefreshDenominator() == 0) {
+        if (displayMode.refreshDenominator() == 0) {
             return UNREADABLE_VALUE;
         }
 

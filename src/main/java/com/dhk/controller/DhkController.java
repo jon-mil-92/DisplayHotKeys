@@ -98,7 +98,7 @@ public class DhkController implements IController {
 
     @Override
     public void initController() {
-        controllers = new ArrayList<IController>();
+        controllers = new ArrayList<>();
 
         /*
          * Recover the hook only once, since it normally lives across re-inits with its listeners attached. Retrying on

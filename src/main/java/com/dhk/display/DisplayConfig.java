@@ -53,18 +53,17 @@ public class DisplayConfig {
     /**
      * Orders display modes from the largest resolution and refresh rate to the smallest.
      */
-    private static final Comparator<DisplayMode> DISPLAY_MODE_COMPARATOR = Comparator
-            .comparingInt(DisplayMode::getWidth).thenComparingInt(DisplayMode::getHeight)
-            .thenComparingDouble(DisplayMode::getRefreshRateHz).reversed();
+    private static final Comparator<DisplayMode> DISPLAY_MODE_COMPARATOR = Comparator.comparingInt(DisplayMode::width)
+            .thenComparingInt(DisplayMode::height).thenComparingDouble(DisplayMode::getRefreshRateHz).reversed();
 
     /**
      * Constructor for the {@link DisplayConfig} class.
      */
     public DisplayConfig() {
         getDisplay = new GetDisplay();
-        landscapeDisplayModesMap = new HashMap<String, DisplayMode[]>();
-        portraitDisplayModesMap = new HashMap<String, DisplayMode[]>();
-        supportedDpiScalePercentages = new HashMap<Long, Integer[]>();
+        landscapeDisplayModesMap = new HashMap<>();
+        portraitDisplayModesMap = new HashMap<>();
+        supportedDpiScalePercentages = new HashMap<>();
     }
 
     /**
@@ -113,8 +112,8 @@ public class DisplayConfig {
      * Gets the current array of landscape and portrait display modes for each connected (visible) display.
      */
     private void updateDisplayModes() {
-        landscapeDisplayModesMap = new HashMap<String, DisplayMode[]>(numOfConnectedDisplays);
-        portraitDisplayModesMap = new HashMap<String, DisplayMode[]>(numOfConnectedDisplays);
+        landscapeDisplayModesMap = HashMap.newHashMap(numOfConnectedDisplays);
+        portraitDisplayModesMap = HashMap.newHashMap(numOfConnectedDisplays);
 
         int[] orientations = getDisplay.getDisplayOrientations();
 

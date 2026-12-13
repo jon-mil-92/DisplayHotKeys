@@ -223,7 +223,7 @@ public class LaunchTaskUtility {
      * @return The command's output, or null if the command failed
      */
     private static String runTaskCommand(String... taskArguments) {
-        List<String> taskCommand = new ArrayList<String>();
+        List<String> taskCommand = new ArrayList<>();
         taskCommand.add(TASK_COMMAND);
         taskCommand.addAll(Arrays.asList(taskArguments));
 
@@ -237,9 +237,9 @@ public class LaunchTaskUtility {
             String taskOutput = new String(taskProcess.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
             return taskProcess.waitFor() == TASK_COMMAND_SUCCESS ? taskOutput : null;
-        } catch (IOException e) {
+        } catch (IOException _) {
             return null;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
 
             return null;
@@ -411,7 +411,7 @@ public class LaunchTaskUtility {
                     StandardCharsets.UTF_16LE);
 
             return runTaskCommand("/Create", "/TN", TASK_NAME, "/XML", taskDefinitionFile.toString(), "/F") != null;
-        } catch (IOException e) {
+        } catch (IOException _) {
             return false;
         } finally {
             if (taskDefinitionFile != null) {
@@ -439,47 +439,59 @@ public class LaunchTaskUtility {
     private static String buildTaskDefinition(boolean runOnStartup, String priority) {
         StringBuilder taskDefinition = new StringBuilder();
 
-        taskDefinition.append("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n");
-        taskDefinition.append("<Task version=\"1.2\" ");
-        taskDefinition.append("xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n");
-        taskDefinition.append("  <RegistrationInfo>\n");
-        taskDefinition.append("    <Author>Jonathan R. Miller</Author>\n");
-        taskDefinition.append("    <Description>Launches Display Hot Keys</Description>\n");
+        // Text blocks always end their lines with \n, so this CRLF source still writes the same XML
+        taskDefinition.append("""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+                  <RegistrationInfo>
+                    <Author>Jonathan R. Miller</Author>
+                    <Description>Launches Display Hot Keys</Description>
+                """);
         taskDefinition.append(buildVersion());
-        taskDefinition.append("  </RegistrationInfo>\n");
-        taskDefinition.append("  <Principals>\n");
-        taskDefinition.append("    <Principal id=\"Author\">\n");
-        taskDefinition.append("      <LogonType>InteractiveToken</LogonType>\n");
-        taskDefinition.append("      <RunLevel>HighestAvailable</RunLevel>\n");
-        taskDefinition.append("    </Principal>\n");
-        taskDefinition.append("  </Principals>\n");
-        taskDefinition.append("  <Settings>\n");
+        taskDefinition.append("""
+                  </RegistrationInfo>
+                  <Principals>
+                    <Principal id="Author">
+                      <LogonType>InteractiveToken</LogonType>
+                      <RunLevel>HighestAvailable</RunLevel>
+                    </Principal>
+                  </Principals>
+                  <Settings>
+                """);
         taskDefinition.append(buildMultipleInstancesPolicy());
-        taskDefinition.append("    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n");
-        taskDefinition.append("    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n");
-        taskDefinition.append("    <AllowHardTerminate>false</AllowHardTerminate>\n");
-        taskDefinition.append("    <StartWhenAvailable>false</StartWhenAvailable>\n");
-        taskDefinition.append("    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\n");
-        taskDefinition.append("    <IdleSettings>\n");
-        taskDefinition.append("      <StopOnIdleEnd>false</StopOnIdleEnd>\n");
-        taskDefinition.append("      <RestartOnIdle>false</RestartOnIdle>\n");
-        taskDefinition.append("    </IdleSettings>\n");
-        taskDefinition.append("    <AllowStartOnDemand>true</AllowStartOnDemand>\n");
-        taskDefinition.append("    <Enabled>true</Enabled>\n");
-        taskDefinition.append("    <Hidden>false</Hidden>\n");
-        taskDefinition.append("    <RunOnlyIfIdle>false</RunOnlyIfIdle>\n");
-        taskDefinition.append("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n");
+        taskDefinition.append("""
+                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                    <AllowHardTerminate>false</AllowHardTerminate>
+                    <StartWhenAvailable>false</StartWhenAvailable>
+                    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                    <IdleSettings>
+                      <StopOnIdleEnd>false</StopOnIdleEnd>
+                      <RestartOnIdle>false</RestartOnIdle>
+                    </IdleSettings>
+                    <AllowStartOnDemand>true</AllowStartOnDemand>
+                    <Enabled>true</Enabled>
+                    <Hidden>false</Hidden>
+                    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+                    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                """);
         taskDefinition.append(buildPriority(priority));
-        taskDefinition.append("  </Settings>\n");
-        taskDefinition.append("  <Triggers>\n");
+        taskDefinition.append("""
+                  </Settings>
+                  <Triggers>
+                """);
         taskDefinition.append(buildLogonTrigger(runOnStartup));
-        taskDefinition.append("  </Triggers>\n");
-        taskDefinition.append("  <Actions Context=\"Author\">\n");
-        taskDefinition.append("    <Exec>\n");
+        taskDefinition.append("""
+                  </Triggers>
+                  <Actions Context="Author">
+                    <Exec>
+                """);
         taskDefinition.append(buildCommand());
-        taskDefinition.append("    </Exec>\n");
-        taskDefinition.append("  </Actions>\n");
-        taskDefinition.append("</Task>\n");
+        taskDefinition.append("""
+                    </Exec>
+                  </Actions>
+                </Task>
+                """);
 
         return taskDefinition.toString();
     }

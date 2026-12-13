@@ -14,8 +14,6 @@
  */
 package com.dhk.model;
 
-import java.util.Objects;
-
 import com.dhk.localization.Localizer;
 
 /**
@@ -23,43 +21,14 @@ import com.dhk.localization.Localizer;
  * (120000 / 1001) is represented without loss. It is the refresh-rate half of a {@link DisplayMode}, letting the view
  * present resolution and refresh rate as separate selections that recombine into a display mode.
  *
+ * @param numerator
+ *            - The numerator of the exact refresh rate (Hz = numerator / denominator)
+ * @param denominator
+ *            - The denominator of the exact refresh rate (Hz = numerator / denominator)
+ *
  * @author Jonathan R. Miller
  */
-public class RefreshRate {
-
-    private final int numerator;
-    private final int denominator;
-
-    /**
-     * Constructor for the {@link RefreshRate} class.
-     *
-     * @param numerator
-     *            - The numerator of the exact refresh rate (Hz = numerator / denominator)
-     * @param denominator
-     *            - The denominator of the exact refresh rate (Hz = numerator / denominator)
-     */
-    public RefreshRate(int numerator, int denominator) {
-        this.numerator = numerator;
-        this.denominator = denominator;
-    }
-
-    /**
-     * Gets the numerator of the exact refresh rate, where Hz = numerator / denominator.
-     *
-     * @return The numerator of the exact refresh rate
-     */
-    public int getNumerator() {
-        return numerator;
-    }
-
-    /**
-     * Gets the denominator of the exact refresh rate, where Hz = numerator / denominator.
-     *
-     * @return The denominator of the exact refresh rate
-     */
-    public int getDenominator() {
-        return denominator;
-    }
+public record RefreshRate(int numerator, int denominator) {
 
     /**
      * Gets the exact refresh rate in hertz.
@@ -95,22 +64,12 @@ public class RefreshRate {
 
     @Override
     public boolean equals(Object object) {
-        if (this == object) {
-            return true;
-        }
-
-        if (!(object instanceof RefreshRate)) {
-            return false;
-        }
-
-        RefreshRate other = (RefreshRate) object;
-
-        return numerator == other.numerator && denominator == other.denominator;
+        return object instanceof RefreshRate other && numerator == other.numerator && denominator == other.denominator;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(numerator, denominator);
+        return 31 * (31 + numerator) + denominator;
     }
 
     @Override

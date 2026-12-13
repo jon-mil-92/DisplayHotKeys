@@ -14,76 +14,23 @@
  */
 package com.dhk.model;
 
-import java.util.Objects;
-
 /**
  * An immutable supported display mode: a resolution and exact refresh rate. The refresh rate is held as a rational
  * (numerator / denominator) so a fractional rate such as 119.88 Hz (120000 / 1001) is represented without loss and
  * applied by selecting the existing mode.
  *
+ * @param width
+ *            - The horizontal resolution in pixels
+ * @param height
+ *            - The vertical resolution in pixels
+ * @param refreshNumerator
+ *            - The numerator of the exact refresh rate (Hz = numerator / denominator)
+ * @param refreshDenominator
+ *            - The denominator of the exact refresh rate (Hz = numerator / denominator)
+ *
  * @author Jonathan R. Miller
  */
-public class DisplayMode {
-
-    private final int width;
-    private final int height;
-    private final int refreshNumerator;
-    private final int refreshDenominator;
-
-    /**
-     * Constructor for the {@link DisplayMode} class.
-     *
-     * @param width
-     *            - The horizontal resolution in pixels
-     * @param height
-     *            - The vertical resolution in pixels
-     * @param refreshNumerator
-     *            - The numerator of the exact refresh rate (Hz = numerator / denominator)
-     * @param refreshDenominator
-     *            - The denominator of the exact refresh rate (Hz = numerator / denominator)
-     */
-    public DisplayMode(int width, int height, int refreshNumerator, int refreshDenominator) {
-        this.width = width;
-        this.height = height;
-        this.refreshNumerator = refreshNumerator;
-        this.refreshDenominator = refreshDenominator;
-    }
-
-    /**
-     * Gets the horizontal resolution in pixels.
-     *
-     * @return The horizontal resolution in pixels
-     */
-    public int getWidth() {
-        return width;
-    }
-
-    /**
-     * Gets the vertical resolution in pixels.
-     *
-     * @return The vertical resolution in pixels
-     */
-    public int getHeight() {
-        return height;
-    }
-
-    /**
-     * Gets the numerator of the exact refresh rate, where Hz = numerator / denominator.
-     *
-     * @return The numerator of the exact refresh rate
-     */
-    public int getRefreshNumerator() {
-        return refreshNumerator;
-    }
-
-    /**
-     * Gets the denominator of the exact refresh rate, where Hz = numerator / denominator.
-     *
-     * @return The denominator of the exact refresh rate
-     */
-    public int getRefreshDenominator() {
-        return refreshDenominator;
-    }
+public record DisplayMode(int width, int height, int refreshNumerator, int refreshDenominator) {
 
     /**
      * Gets the exact refresh rate in hertz.
@@ -114,23 +61,13 @@ public class DisplayMode {
 
     @Override
     public boolean equals(Object object) {
-        if (this == object) {
-            return true;
-        }
-
-        if (!(object instanceof DisplayMode)) {
-            return false;
-        }
-
-        DisplayMode other = (DisplayMode) object;
-
-        return width == other.width && height == other.height && refreshNumerator == other.refreshNumerator
-                && refreshDenominator == other.refreshDenominator;
+        return object instanceof DisplayMode other && width == other.width && height == other.height
+                && refreshNumerator == other.refreshNumerator && refreshDenominator == other.refreshDenominator;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(width, height, refreshNumerator, refreshDenominator);
+        return 31 * (31 * (31 * (31 + width) + height) + refreshNumerator) + refreshDenominator;
     }
 
     @Override

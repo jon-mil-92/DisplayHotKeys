@@ -1,43 +1,43 @@
 #define MyAppName "Display Hot Keys"
+#define MyAppVersion "5.2.1"
+#define MyAppCopyright "Copyright (C) 2024-2026 Jonathan R. Miller"
+#define MyAppPublisher "Jonathan R. Miller"
+#define MyAppURL "https://github.com/jon-mil-92/DisplayHotKeys"
+#define MyAppExeName "DisplayHotKeys.exe"
+#define MyAppLauncherExeName "DisplayHotKeysLauncher.exe"
 #define MySettingsDirName "DisplayHotKeys"
 #define MySettingsFileName "settings.ini"
 #define MyDefaultsFileName "defaults.ini"
 #define MyLockFileName "DisplayHotKeys.lock"
 #define MyStartupFilePath "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\StartDisplayHotKeys.bat"
 #define ProfileListKey "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
-#define MyAppVersion "5.2.0"
-#define MyAppCopyright "Copyright (C) 2024-2026 Jonathan R. Miller"
-#define MyAppPublisher "Jonathan R. Miller"
-#define MyAppURL "https://github.com/jon-mil-92/DisplayHotKeys"
-#define MyAppExeName "DisplayHotKeys.exe"
-#define MyAppLauncherExeName "DisplayHotKeysLauncher.exe"
 #define DistDir SourcePath
 
 [Setup]
 AppId={{8600871E-B870-4E14-807C-E37606DD0855}
 AppName={#MyAppName}
-VersionInfoVersion={#MyAppVersion}
-VersionInfoDescription={#MyAppName} Installer
 AppVersion={#MyAppVersion}
 AppCopyright={#MyAppCopyright}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-UninstallDisplayIcon={app}\{#MyAppExeName}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoDescription={#MyAppName} Installer
 DefaultDirName={autopf}\{#MyAppName}
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+UninstallDisplayIcon={app}\{#MyAppExeName}
 LicenseFile={#DistDir}\jpackage-out\InstallerLicense.txt
+WizardStyle=modern
+CloseApplications=force
+CloseApplicationsFilter=*.exe,*.dll
+RestartApplications=no
 OutputDir={#DistDir}
 OutputBaseFilename=DisplayHotKeysInstaller
 SetupIconFile={#DistDir}\dhk.ico
 Compression=lzma
 SolidCompression=yes
-WizardStyle=modern
-CloseApplications=force
-CloseApplicationsFilter=*.exe,*.dll
-RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl,{#DistDir}\languages\DisplayHotKeys.English.isl"
@@ -68,19 +68,20 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppLauncherExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppLauncherExeName}"; Tasks: desktopicon
 
 [InstallDelete]
+// Clear the app's root files and folders, including names older versions used, so an upgrade keeps no stale file
 Type: filesandordirs; Name: {app}\DisplayHotKeys.exe;
 Type: filesandordirs; Name: {app}\DisplayHotKeysLauncher.exe;
-Type: filesandordirs; Name: {app}\SetDisplay.exe;
-Type: filesandordirs; Name: {app}\APACHE_LICENSE_3RD_PARTY.txt;
+Type: filesandordirs; Name: {app}\README.txt;
 Type: filesandordirs; Name: {app}\LICENSE.txt;
 Type: filesandordirs; Name: {app}\ADDITIONAL_TERMS.txt;
-Type: filesandordirs; Name: {app}\README.txt;
-Type: filesandordirs; Name: {app}\JDK;
-Type: filesandordirs; Name: {app}\app;
-Type: filesandordirs; Name: {app}\runtime;
-Type: filesandordirs; Name: {app}\AGPL_3.0_LICENSE_3RD_PARTY.txt;
 Type: filesandordirs; Name: {app}\MIT_LICENSE_3RD_PARTY.txt;
 Type: filesandordirs; Name: {app}\APACHE_2.0_LICENSE_3RD_PARTY.txt;
+Type: filesandordirs; Name: {app}\app;
+Type: filesandordirs; Name: {app}\runtime;
+Type: filesandordirs; Name: {app}\SetDisplay.exe;
+Type: filesandordirs; Name: {app}\APACHE_LICENSE_3RD_PARTY.txt;
+Type: filesandordirs; Name: {app}\AGPL_3.0_LICENSE_3RD_PARTY.txt;
+Type: filesandordirs; Name: {app}\JDK;
 Type: filesandordirs; Name: {app}\EnumDisplayIds.dll;
 Type: filesandordirs; Name: {app}\EnumDisplayModes.dll;
 Type: filesandordirs; Name: {app}\SetDisplay.dll;
@@ -92,6 +93,30 @@ Type: filesandordirs; Name: {app}\DisplayInfoOverlay.dll;
 Type: filesandordirs; Name: {app}\WindowPlacement.dll;
 
 [Code]
+const
+  EM_GETRECT = $00B2;
+  EM_LINEINDEX = $00BB;
+  EM_LINELENGTH = $00C1;
+  EM_POSFROMCHAR = $00D6;
+
+type
+  TPointL = record
+    X: Longint;
+    Y: Longint;
+  end;
+
+function SendRectMessage(WindowHandle: HWND; MessageId: Cardinal; WordParam: NativeInt; var Rect: TRect): NativeInt;
+  external 'SendMessageW@user32.dll stdcall';
+
+function SendPointMessage(WindowHandle: HWND; MessageId: Cardinal; var Point: TPointL; LongParam: NativeInt): NativeInt;
+  external 'SendMessageW@user32.dll stdcall';
+
+function GetInstallId(Param: String): String;
+begin
+  // Every install writes a new value, so the app can tell a reinstall in the same language from no install at all
+  Result := GetDateTimeString('yyyymmddhhnnss', #0, #0);
+end;
+
 procedure ForceCloseRunningApp;
 var
   TaskKillResultCode: Integer;
@@ -218,16 +243,38 @@ begin
   end;
 end;
 
-function GetInstallId(Param: String): String;
-begin
-  // Every install writes a new value, so the app can tell a reinstall in the same language from no install at all
-  Result := GetDateTimeString('yyyymmddhhnnss', #0, #0);
-end;
-
 procedure RemoveInstallerDefaults;
 begin
   // The [INI] uninstall flags would only empty this file, and the leftover file would keep the app folder in place
   DeleteFile(ExpandConstant('{app}\{#MyDefaultsFileName}'));
+end;
+
+procedure InitializeWizard;
+var
+  LicenseMemo: TRichEditViewer;
+  FormatRect: TRect;
+  LineEnd: TPointL;
+  LineStart: Integer;
+  LineIndex: Integer;
+  WidestLineEnd: Integer;
+begin
+  LicenseMemo := WizardForm.LicenseMemo;
+  WidestLineEnd := 0;
+
+  // The memo's own layout places each line's end, because a GDI measure of the same text drifts a few pixels per run
+  for LineIndex := 0 to LicenseMemo.Lines.Count - 1 do
+  begin
+    LineStart := SendMessage(LicenseMemo.Handle, EM_LINEINDEX, LineIndex, 0);
+    SendPointMessage(LicenseMemo.Handle, EM_POSFROMCHAR, LineEnd,
+      LineStart + SendMessage(LicenseMemo.Handle, EM_LINELENGTH, LineStart, 0));
+
+    if LineEnd.X > WidestLineEnd then
+      WidestLineEnd := LineEnd.X;
+  end;
+
+  // The license is hard-wrapped narrower than the page, so end the text area exactly where its widest line does
+  SendRectMessage(LicenseMemo.Handle, EM_GETRECT, 0, FormatRect);
+  LicenseMemo.Width := LicenseMemo.Width - (FormatRect.Right - WidestLineEnd);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

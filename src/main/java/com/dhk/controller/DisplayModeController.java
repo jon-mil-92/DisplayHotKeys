@@ -65,10 +65,10 @@ public class DisplayModeController implements IController {
                 int slotIndex = j;
 
                 view.getSlot(displayIndex, slotIndex).getResolutions()
-                        .addActionListener(e -> selectSlotResolution(displayIndex, slotIndex));
+                        .addActionListener(_ -> selectSlotResolution(displayIndex, slotIndex));
 
                 view.getSlot(displayIndex, slotIndex).getRefreshRates()
-                        .addActionListener(e -> saveSlotDisplayMode(displayIndex, slotIndex));
+                        .addActionListener(_ -> saveSlotDisplayMode(displayIndex, slotIndex));
             }
         }
     }
@@ -122,8 +122,8 @@ public class DisplayModeController implements IController {
 
         String displayId = model.getDisplayIds()[displayIndex];
         int slotId = slotIndex + 1;
-        DisplayMode selectedDisplayMode = new DisplayMode(selectedResolution.getWidth(), selectedResolution.getHeight(),
-                selectedRefreshRate.getNumerator(), selectedRefreshRate.getDenominator());
+        DisplayMode selectedDisplayMode = new DisplayMode(selectedResolution.width(), selectedResolution.height(),
+                selectedRefreshRate.numerator(), selectedRefreshRate.denominator());
 
         model.getSlot(displayIndex, slotIndex).setDisplayMode(selectedDisplayMode);
         settingsMgr.saveIniSlotDisplayMode(displayId, slotId, selectedDisplayMode);

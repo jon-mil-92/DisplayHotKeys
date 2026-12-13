@@ -161,7 +161,7 @@ public class LightweightTooltip {
     private void scheduleShow() {
         cancelScheduledShow();
 
-        tooltipDelayTimer = new Timer(TOOLTIP_DELAY_MS, e -> show());
+        tooltipDelayTimer = new Timer(TOOLTIP_DELAY_MS, _ -> show());
         tooltipDelayTimer.setRepeats(false);
         tooltipDelayTimer.start();
     }
@@ -265,11 +265,11 @@ public class LightweightTooltip {
     private JLayeredPane resolveTooltipLayeredPane() {
         Window window = SwingUtilities.getWindowAncestor(owner);
 
-        if (!(window instanceof RootPaneContainer)) {
+        if (!(window instanceof RootPaneContainer rootPaneContainer)) {
             return null;
         }
 
-        JLayeredPane layeredPane = ((RootPaneContainer) window).getLayeredPane();
+        JLayeredPane layeredPane = rootPaneContainer.getLayeredPane();
 
         if (!window.isShowing() || !layeredPane.isShowing()) {
             return null;
@@ -330,34 +330,18 @@ public class LightweightTooltip {
         int maxX = Math.max(TOOLTIP_EDGE_MARGIN_PX, layeredPane.getWidth() - tooltipW - TOOLTIP_EDGE_MARGIN_PX);
         int maxY = Math.max(TOOLTIP_EDGE_MARGIN_PX, layeredPane.getHeight() - tooltipH - TOOLTIP_EDGE_MARGIN_PX);
 
-        location.x = clamp(location.x, TOOLTIP_EDGE_MARGIN_PX, maxX);
+        location.x = Math.clamp(location.x, TOOLTIP_EDGE_MARGIN_PX, maxX);
 
         if (location.y > maxY) {
             // Not enough room below, flip the tooltip above the component
             Point above = new Point(owner.getWidth() / 2, -tooltipH - TOOLTIP_GAP_ABOVE_PX);
             Point layeredAbove = SwingUtilities.convertPoint(owner, above, layeredPane);
-            location.y = Math.max(TOOLTIP_EDGE_MARGIN_PX, Math.min(layeredAbove.y, maxY));
+            location.y = Math.clamp(layeredAbove.y, TOOLTIP_EDGE_MARGIN_PX, maxY);
         } else if (location.y < TOOLTIP_EDGE_MARGIN_PX) {
             location.y = TOOLTIP_EDGE_MARGIN_PX;
         }
 
         return location;
-    }
-
-    /**
-     * Clamps a value to the inclusive range [min, max].
-     *
-     * @param value
-     *            - The value to clamp
-     * @param min
-     *            - The lower bound
-     * @param max
-     *            - The upper bound
-     *
-     * @return The clamped value
-     */
-    private static int clamp(int value, int min, int max) {
-        return Math.min(Math.max(value, min), max);
     }
 
 }

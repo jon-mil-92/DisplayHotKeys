@@ -14,6 +14,8 @@
  */
 package com.dhk.display;
 
+import java.util.Objects;
+
 /**
  * The settings to apply to one display through {@link SetDisplay}, as one slot holds them.
  *
@@ -39,4 +41,26 @@ package com.dhk.display;
  */
 public record DisplaySettingsRequest(String displayId, int width, int height, int refreshNumerator,
         int refreshDenominator, int dpiScalePercentage, int scalingMode, int orientationMode) {
+
+    @Override
+    public boolean equals(Object object) {
+        return object instanceof DisplaySettingsRequest other && Objects.equals(displayId, other.displayId)
+                && width == other.width && height == other.height && refreshNumerator == other.refreshNumerator
+                && refreshDenominator == other.refreshDenominator && dpiScalePercentage == other.dpiScalePercentage
+                && scalingMode == other.scalingMode && orientationMode == other.orientationMode;
+    }
+
+    @Override
+    public int hashCode() {
+        int combinedHash = 31 + Objects.hashCode(displayId);
+        combinedHash = 31 * combinedHash + width;
+        combinedHash = 31 * combinedHash + height;
+        combinedHash = 31 * combinedHash + refreshNumerator;
+        combinedHash = 31 * combinedHash + refreshDenominator;
+        combinedHash = 31 * combinedHash + dpiScalePercentage;
+        combinedHash = 31 * combinedHash + scalingMode;
+
+        return 31 * combinedHash + orientationMode;
+    }
+
 }

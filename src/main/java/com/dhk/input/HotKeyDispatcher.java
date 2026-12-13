@@ -40,7 +40,7 @@ public class HotKeyDispatcher implements NativeKeyListener {
      */
     public HotKeyDispatcher() {
         // The held keys are only touched on the EDT, while the dispatched keys are read and written on the input thread
-        heldKeyCodes = new HashSet<Integer>();
+        heldKeyCodes = new HashSet<>();
         dispatchedKeyCodes = ConcurrentHashMap.newKeySet();
     }
 

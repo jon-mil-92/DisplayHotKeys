@@ -47,7 +47,7 @@ public class DisplayModeUtil {
      * @return The distinct resolutions in first-seen order
      */
     public static Resolution[] distinctResolutions(DisplayMode[] displayModes) {
-        Set<Resolution> resolutions = new LinkedHashSet<Resolution>();
+        Set<Resolution> resolutions = new LinkedHashSet<>();
 
         for (DisplayMode displayMode : displayModes) {
             resolutions.add(displayMode.getResolution());
@@ -68,7 +68,7 @@ public class DisplayModeUtil {
      * @return The refresh rates supported by the given resolution
      */
     public static RefreshRate[] refreshRatesForResolution(DisplayMode[] displayModes, Resolution resolution) {
-        List<RefreshRate> refreshRates = new ArrayList<RefreshRate>();
+        List<RefreshRate> refreshRates = new ArrayList<>();
 
         for (DisplayMode displayMode : displayModes) {
             if (displayMode.getResolution().equals(resolution)) {

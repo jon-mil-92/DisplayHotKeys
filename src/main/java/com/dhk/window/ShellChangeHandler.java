@@ -104,12 +104,12 @@ public class ShellChangeHandler implements ShellRestartListener, WorkingAreaChan
      * @return Whether the window is resizable
      */
     private boolean isResizable(Window window) {
-        if (window instanceof Frame) {
-            return ((Frame) window).isResizable();
+        if (window instanceof Frame frame) {
+            return frame.isResizable();
         }
 
-        if (window instanceof Dialog) {
-            return ((Dialog) window).isResizable();
+        if (window instanceof Dialog dialog) {
+            return dialog.isResizable();
         }
 
         return true;

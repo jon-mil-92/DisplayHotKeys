@@ -60,7 +60,7 @@ public class DonateButtonController extends AbstractButtonController implements 
 
     @Override
     public void initListeners() {
-        donateButton.addActionListener(e -> donateButtonAction());
+        donateButton.addActionListener(_ -> donateButtonAction());
     }
 
     @Override

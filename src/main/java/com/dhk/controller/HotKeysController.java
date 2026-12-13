@@ -179,7 +179,7 @@ public class HotKeysController implements IController {
                 int slotIndex = j;
 
                 view.getSlot(displayIndex, slotIndex).getChangeHotKeyButton()
-                        .addActionListener(e -> slotHotKeyChangeEvent(displayIndex, slotIndex));
+                        .addActionListener(_ -> slotHotKeyChangeEvent(displayIndex, slotIndex));
             }
         }
     }
@@ -411,7 +411,7 @@ public class HotKeysController implements IController {
      */
     private void seedHeldKeyState(HotKey hotKey) {
         List<Key> keys = hotKey.getKeys();
-        boolean allKeysPressed = keys.size() > 0;
+        boolean allKeysPressed = !keys.isEmpty();
 
         for (int keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
             boolean keyHeld = hotKeyDispatcher.isKeyHeld(keys.get(keyIndex).getKey());
@@ -544,10 +544,10 @@ public class HotKeysController implements IController {
         currentKeyCount = 0;
         recordingTarget = target;
 
-        hotKeyBackup = new HotKey(new ArrayList<Key>());
+        hotKeyBackup = new HotKey(new ArrayList<>());
         hotKeyBackup.getKeys().addAll(target.getHotKey().getKeys());
 
-        target.getHotKey().setKeys(new ArrayList<Key>());
+        target.getHotKey().setKeys(new ArrayList<>());
         target.getChangeHotKeyButton().setText(Localizer.getText(PRESS_HOT_KEY_KEY));
         target.showRecording(true);
         target.disableControls();
@@ -603,7 +603,7 @@ public class HotKeysController implements IController {
         boolean allKeysPressed = true;
 
         // If the hot key is not set
-        if (hotKey.getKeys().size() == 0) {
+        if (hotKey.getKeys().isEmpty()) {
             allKeysPressed = false;
         }
 
@@ -792,12 +792,12 @@ public class HotKeysController implements IController {
         int selectedDisplayIndex = view.getDisplayIds().getSelectedIndex();
         List<Key> keys = model.getSlot(selectedDisplayIndex, slotIndexToCheck).getHotKey().getKeys();
 
-        if (keys.size() > 0) {
+        if (!keys.isEmpty()) {
             for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
                 if (slotIndex != slotIndexToCheck) {
                     List<Key> currentKeys = model.getSlot(selectedDisplayIndex, slotIndex).getHotKey().getKeys();
 
-                    if (currentKeys.size() > 0) {
+                    if (!currentKeys.isEmpty()) {
                         if (currentKeys.containsAll(keys)) {
                             return true;
                         }
@@ -823,13 +823,13 @@ public class HotKeysController implements IController {
         int selectedDisplayIndex = view.getDisplayIds().getSelectedIndex();
         List<Key> keysToCheck = model.getSlot(selectedDisplayIndex, slotIndexToCheck).getHotKey().getKeys();
 
-        if (keysToCheck.size() > 0) {
+        if (!keysToCheck.isEmpty()) {
             for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
                 if (displayIndex != selectedDisplayIndex) {
                     for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
                         List<Key> currentKeys = model.getSlot(displayIndex, slotIndex).getHotKey().getKeys();
 
-                        if (currentKeys.size() > 0) {
+                        if (!currentKeys.isEmpty()) {
                             /*
                              * Allow hot keys to be the same between displays so the user can change display settings
                              * for multiple displays with one hot key
@@ -946,8 +946,8 @@ public class HotKeysController implements IController {
             }
 
             DisplayMode displayMode = activeSettings.getDisplayMode();
-            Integer[] percentages = displayConfig.getSupportedDpiScalePercentages(displayMode.getWidth(),
-                    displayMode.getHeight());
+            Integer[] percentages = displayConfig.getSupportedDpiScalePercentages(displayMode.width(),
+                    displayMode.height());
             int allDisplaysTargetIndex = findDpiScaleIndex(percentages, activeSettings.getDpiScalePercentage(),
                     allDisplaysStepCount) + allDisplaysStepCount;
 
@@ -1023,7 +1023,7 @@ public class HotKeysController implements IController {
         }
 
         // If the user did not type any keys before the idle timeout or any hot key is a subset of another
-        if (target.getHotKey().getKeys().size() == 0 || anyHotKeySubset) {
+        if (target.getHotKey().getKeys().isEmpty() || anyHotKeySubset) {
             if (anyHotKeySubset) {
                 target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_NOT_SET_KEY));
             }
@@ -1172,7 +1172,7 @@ public class HotKeysController implements IController {
                 changeHotKeyButton.getModel().setRollover(changeHotKeyButton.getMousePosition() != null);
 
                 // Enable the Clear Hot Key button only if a hot key is set for this slot
-                if (model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().size() > 0) {
+                if (!model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().isEmpty()) {
                     view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(true);
                 } else {
                     view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(false);

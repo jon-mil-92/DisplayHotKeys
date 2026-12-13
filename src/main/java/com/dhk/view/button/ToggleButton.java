@@ -91,7 +91,7 @@ public class ToggleButton extends Button {
             super.removeChangeListener(changeListener);
         }
 
-        addChangeListener(e -> super.iconChangeAction());
+        addChangeListener(_ -> super.iconChangeAction());
     }
 
     /**
