@@ -18,7 +18,7 @@ import com.dhk.controller.DhkController;
 import com.dhk.controller.HotKeysController;
 import com.dhk.controller.IController;
 import com.dhk.model.DhkModel;
-import com.dhk.model.DpiScaleStep;
+import com.dhk.model.DisplayAction;
 import com.dhk.view.DhkView;
 import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.dialog.AdditionalHotKeysDialog;
@@ -81,15 +81,15 @@ public class AdditionalHotKeysButtonController extends AbstractButtonController 
     public void showAdditionalHotKeysDialog(Runnable onCloseAction) {
         AdditionalHotKeysDialog dialog = new AdditionalHotKeysDialog(model, view);
 
-        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-            HotKeyRow dpiScaleHotKeyRow = dialog.getDpiScaleHotKeyRow(dpiScaleStep);
+        for (DisplayAction action : DisplayAction.values()) {
+            HotKeyRow actionHotKeyRow = dialog.getActionHotKeyRow(action);
 
-            dpiScaleHotKeyRow.getChangeHotKeyButton()
-                    .addActionListener(_ -> hotKeysController.dpiScaleHotKeyChangeEvent(dialog, dpiScaleStep));
-            dpiScaleHotKeyRow.getClearHotKeyButton()
-                    .addActionListener(_ -> hotKeysController.clearDpiScaleHotKey(dialog, dpiScaleStep));
+            actionHotKeyRow.getChangeHotKeyButton()
+                    .addActionListener(_ -> hotKeysController.actionHotKeyChangeEvent(dialog, action));
+            actionHotKeyRow.getClearHotKeyButton()
+                    .addActionListener(_ -> hotKeysController.clearActionHotKey(dialog, action));
 
-            initStateChangeListeners(dpiScaleHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
+            initStateChangeListeners(actionHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
         }
 
         // A re-initialization rebuilds the dialog in its window through the controller that replaced this one

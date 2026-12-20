@@ -39,8 +39,9 @@ import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.ActiveDisplaySettings;
 import com.dhk.model.DhkModel;
+import com.dhk.model.DisplayAction;
 import com.dhk.model.DisplayMode;
-import com.dhk.model.DpiScaleStep;
+import com.dhk.model.HdrState;
 import com.dhk.model.HotKey;
 import com.dhk.model.Key;
 import com.dhk.settings.SettingsManager;
@@ -127,8 +128,8 @@ public class HotKeysController implements IController {
     private static final int MAX_KEY_COUNT = 3;
 
     /**
-     * Key under which the steps of the global DPI scale hot keys, which step every display, are counted in the map of
-     * DPI scale steps per display.
+     * Key under which the presses of the global action hot keys, which act on every display, are collected next to the
+     * presses of each display's own action hot keys.
      */
     private static final int ALL_DISPLAYS = -1;
 
@@ -206,26 +207,22 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Handles a key press the hot key dispatcher hands on, applying every active slot and DPI scale step whose hot key
-     * it completes and recording it into a hot key being changed. Runs on the EDT, in the order the keys were pressed.
+     * Handles a key press the hot key dispatcher hands on, applying every active slot and action whose hot key it
+     * completes and recording it into a hot key being changed. Runs on the EDT, in the order the keys were pressed.
      *
      * @param keyEvent
      *            - The key press to handle
      */
     public void hotKeyPressed(NativeKeyEvent keyEvent) {
         Map<Integer, Integer> displayToSlotMap = new HashMap<>();
+        Set<Integer> hdrToggleDisplays = new HashSet<>();
         Map<Integer, Integer> displayToDpiStepMap = new HashMap<>();
 
         for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
-                HotKey slotHotKey = model.getSlot(displayIndex, slotIndex).getHotKey();
-
-                setPressedKeys(keyEvent, slotHotKey.getKeys());
-                updateHotKeyState(slotHotKey);
-
-                // If no hot key is being changed, and an active slot's hot key is pressed but not held down
-                if (!showReleaseMessage && !anyHotKeyChanging && slotIndex < model.getNumOfSlotsForDisplay(displayIndex)
-                        && slotHotKey.isHotKeyPressed() && !slotHotKey.isHotKeyHeldDown()) {
+                // Every slot's keys follow the press, but only an active slot applies
+                if (completesPress(keyEvent, model.getSlot(displayIndex, slotIndex).getHotKey())
+                        && slotIndex < model.getNumOfSlotsForDisplay(displayIndex)) {
                     /*
                      * Defer applying settings until after we finish scanning all slots to ensure multiple displays
                      * using the same hot key are all applied
@@ -234,30 +231,16 @@ public class HotKeysController implements IController {
                 }
             }
 
-            for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-                HotKey dpiScaleHotKey = model.getDpiScaleHotKey(displayIndex, dpiScaleStep);
-
-                setPressedKeys(keyEvent, dpiScaleHotKey.getKeys());
-                updateHotKeyState(dpiScaleHotKey);
-
-                // Both steps of a display can complete on one press, so their step counts add up
-                if (!showReleaseMessage && !anyHotKeyChanging && dpiScaleHotKey.isHotKeyPressed()
-                        && !dpiScaleHotKey.isHotKeyHeldDown()) {
-                    displayToDpiStepMap.merge(displayIndex, dpiScaleStep.getStepCount(), Integer::sum);
+            for (DisplayAction action : DisplayAction.values()) {
+                if (completesPress(keyEvent, model.getActionHotKey(displayIndex, action))) {
+                    collectActionPress(action, displayIndex, hdrToggleDisplays, displayToDpiStepMap);
                 }
             }
         }
 
-        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-            HotKey globalDpiScaleHotKey = model.getGlobalDpiScaleHotKey(dpiScaleStep);
-
-            setPressedKeys(keyEvent, globalDpiScaleHotKey.getKeys());
-            updateHotKeyState(globalDpiScaleHotKey);
-
-            // The global steps share the map under their own key, so a press of both still counts at a sum of 0
-            if (!showReleaseMessage && !anyHotKeyChanging && globalDpiScaleHotKey.isHotKeyPressed()
-                    && !globalDpiScaleHotKey.isHotKeyHeldDown()) {
-                displayToDpiStepMap.merge(ALL_DISPLAYS, dpiScaleStep.getStepCount(), Integer::sum);
+        for (DisplayAction action : DisplayAction.values()) {
+            if (completesPress(keyEvent, model.getGlobalActionHotKey(action))) {
+                collectActionPress(action, ALL_DISPLAYS, hdrToggleDisplays, displayToDpiStepMap);
             }
         }
 
@@ -288,7 +271,7 @@ public class HotKeysController implements IController {
             controller.getDisplayInfoOverlayView().show(model);
         }
 
-        if (displayToSlotMap.isEmpty() && displayToDpiStepMap.isEmpty()) {
+        if (displayToSlotMap.isEmpty() && hdrToggleDisplays.isEmpty() && displayToDpiStepMap.isEmpty()) {
             return;
         }
 
@@ -296,9 +279,33 @@ public class HotKeysController implements IController {
         controller.displayConfigurationChanged();
 
         // Re-initialize the app once every targeted display is updated, since each apply returns once it is in effect
-        if (applyDisplaySettings(displayToSlotMap, displayToDpiStepMap)) {
+        if (applyDisplaySettings(displayToSlotMap, hdrToggleDisplays, displayToDpiStepMap)) {
             appRefresher.reInitApp();
         }
+    }
+
+    /**
+     * Collects a press of an action hot key for the given display, or for every display under {@link #ALL_DISPLAYS}, so
+     * every action pressed together is applied once all hot keys have been scanned.
+     *
+     * @param action
+     *            - The action of the pressed hot key
+     * @param displayIndex
+     *            - The index of the display the hot key belongs to, or {@link #ALL_DISPLAYS} for a global hot key
+     * @param hdrToggleDisplays
+     *            - The indexes of the displays to toggle HDR for
+     * @param displayToDpiStepMap
+     *            - The number of percentages to move the DPI scale by for each targeted display index
+     */
+    private void collectActionPress(DisplayAction action, int displayIndex, Set<Integer> hdrToggleDisplays,
+            Map<Integer, Integer> displayToDpiStepMap) {
+        if (action == DisplayAction.TOGGLE_HDR) {
+            hdrToggleDisplays.add(displayIndex);
+            return;
+        }
+
+        // Both steps can complete on one press, so their step counts add up and a press of both still counts at 0
+        displayToDpiStepMap.merge(displayIndex, action.getDpiScaleStepCount(), Integer::sum);
     }
 
     /**
@@ -457,55 +464,55 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Starts recording a new global DPI scale hot key, which steps every display, from the given global settings
-     * dialog, which shows the hot key and holds the controls that are disabled while it is recorded.
+     * Starts recording a new global action hot key, which acts on every display, from the given global settings dialog,
+     * which shows the hot key and holds the controls that are disabled while it is recorded.
      *
      * @param globalSettingsDialog
-     *            - The global settings dialog the global DPI scale hot key is being changed from
-     * @param dpiScaleStep
-     *            - The DPI scale step of the hot key to change
+     *            - The global settings dialog the global action hot key is being changed from
+     * @param action
+     *            - The action of the hot key to change
      */
-    public void globalDpiScaleHotKeyChangeEvent(GlobalSettingsDialog globalSettingsDialog, DpiScaleStep dpiScaleStep) {
-        beginHotKeyChange(new RecordingTarget(globalSettingsDialog, dpiScaleStep));
+    public void globalActionHotKeyChangeEvent(GlobalSettingsDialog globalSettingsDialog, DisplayAction action) {
+        beginHotKeyChange(new RecordingTarget(globalSettingsDialog, action));
     }
 
     /**
-     * Clears the global DPI scale hot key of the given step shown in the given global settings dialog, and saves the
-     * cleared hot key.
+     * Clears the global hot key of the given action shown in the given global settings dialog, and saves the cleared
+     * hot key.
      *
      * @param globalSettingsDialog
-     *            - The global settings dialog showing the global DPI scale hot key
-     * @param dpiScaleStep
-     *            - The DPI scale step of the hot key to clear
+     *            - The global settings dialog showing the global action hot key
+     * @param action
+     *            - The action of the hot key to clear
      */
-    public void clearGlobalDpiScaleHotKey(GlobalSettingsDialog globalSettingsDialog, DpiScaleStep dpiScaleStep) {
-        clearHotKey(new RecordingTarget(globalSettingsDialog, dpiScaleStep), globalSettingsDialog);
+    public void clearGlobalActionHotKey(GlobalSettingsDialog globalSettingsDialog, DisplayAction action) {
+        clearHotKey(new RecordingTarget(globalSettingsDialog, action), globalSettingsDialog);
     }
 
     /**
-     * Starts recording a new DPI scale hot key for the display of the given additional hot keys dialog, which shows the
+     * Starts recording a new action hot key for the display of the given additional hot keys dialog, which shows the
      * hot key and holds the controls that are disabled while it is recorded.
      *
      * @param additionalHotKeysDialog
-     *            - The additional hot keys dialog the display's DPI scale hot key is being changed from
-     * @param dpiScaleStep
-     *            - The DPI scale step of the hot key to change
+     *            - The additional hot keys dialog the display's action hot key is being changed from
+     * @param action
+     *            - The action of the hot key to change
      */
-    public void dpiScaleHotKeyChangeEvent(AdditionalHotKeysDialog additionalHotKeysDialog, DpiScaleStep dpiScaleStep) {
-        beginHotKeyChange(new RecordingTarget(additionalHotKeysDialog, dpiScaleStep));
+    public void actionHotKeyChangeEvent(AdditionalHotKeysDialog additionalHotKeysDialog, DisplayAction action) {
+        beginHotKeyChange(new RecordingTarget(additionalHotKeysDialog, action));
     }
 
     /**
-     * Clears the DPI scale hot key of the given step for the display of the given additional hot keys dialog, and saves
-     * the cleared hot key.
+     * Clears the hot key of the given action for the display of the given additional hot keys dialog, and saves the
+     * cleared hot key.
      *
      * @param additionalHotKeysDialog
-     *            - The additional hot keys dialog showing the display's DPI scale hot key
-     * @param dpiScaleStep
-     *            - The DPI scale step of the hot key to clear
+     *            - The additional hot keys dialog showing the display's action hot key
+     * @param action
+     *            - The action of the hot key to clear
      */
-    public void clearDpiScaleHotKey(AdditionalHotKeysDialog additionalHotKeysDialog, DpiScaleStep dpiScaleStep) {
-        clearHotKey(new RecordingTarget(additionalHotKeysDialog, dpiScaleStep), additionalHotKeysDialog);
+    public void clearActionHotKey(AdditionalHotKeysDialog additionalHotKeysDialog, DisplayAction action) {
+        clearHotKey(new RecordingTarget(additionalHotKeysDialog, action), additionalHotKeysDialog);
     }
 
     /**
@@ -513,7 +520,7 @@ public class HotKeysController implements IController {
      * so the Clear Hot Key button it disables does not keep it.
      *
      * @param target
-     *            - The Display Info or DPI scale hot key to clear
+     *            - The Display Info or action hot key to clear
      * @param dialog
      *            - The dialog showing the hot key
      */
@@ -532,7 +539,7 @@ public class HotKeysController implements IController {
      * without a usable hot key restores it.
      *
      * @param target
-     *            - The slot, DPI scale, or Display Info hot key to record a new hot key for
+     *            - The slot, action, or Display Info hot key to record a new hot key for
      */
     private void beginHotKeyChange(RecordingTarget target) {
         // Do not allow changing multiple hot keys at the same time
@@ -557,6 +564,25 @@ public class HotKeysController implements IController {
         anyHotKeyChanging = true;
 
         startIdleTimer(IDLE_INPUT_TIMEOUT_MS);
+    }
+
+    /**
+     * Updates the keys and state of the given hot key for a key press, and checks whether the press completes the hot
+     * key, so the hot key acts once on the press that completes it rather than again while it is held down.
+     *
+     * @param keyEvent
+     *            - The key press to update the hot key with
+     * @param hotKey
+     *            - The hot key to update
+     *
+     * @return Whether the press completes the hot key while no hot key is being recorded
+     */
+    private boolean completesPress(NativeKeyEvent keyEvent, HotKey hotKey) {
+        setPressedKeys(keyEvent, hotKey.getKeys());
+        updateHotKeyState(hotKey);
+
+        // Every hot key is suppressed while one is being recorded or its release message shows
+        return !showReleaseMessage && !anyHotKeyChanging && hotKey.isHotKeyPressed() && !hotKey.isHotKeyHeldDown();
     }
 
     /**
@@ -693,8 +719,8 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Gets every hot key that must be unique, which is each display's DPI scale hot keys, the Display Info hot key, and
-     * the global DPI scale hot keys. None of them may overlap any other hot key.
+     * Gets every hot key that must be unique, which is each display's action hot keys, the Display Info hot key, and
+     * the global action hot keys. None of them may overlap any other hot key.
      *
      * @return The hot keys that must be unique
      */
@@ -702,15 +728,15 @@ public class HotKeysController implements IController {
         List<HotKey> uniqueHotKeys = new ArrayList<>();
 
         for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-                uniqueHotKeys.add(model.getDpiScaleHotKey(displayIndex, dpiScaleStep));
+            for (DisplayAction action : DisplayAction.values()) {
+                uniqueHotKeys.add(model.getActionHotKey(displayIndex, action));
             }
         }
 
         uniqueHotKeys.add(model.getDisplayInfoHotKey());
 
-        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-            uniqueHotKeys.add(model.getGlobalDpiScaleHotKey(dpiScaleStep));
+        for (DisplayAction action : DisplayAction.values()) {
+            uniqueHotKeys.add(model.getGlobalActionHotKey(action));
         }
 
         return uniqueHotKeys;
@@ -864,17 +890,20 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Applies each targeted display's slot and then steps each targeted display's DPI scale, if the connected displays
-     * are unchanged. Does not refresh the app, so the caller triggers a single refresh once everything is applied.
+     * Applies each targeted display's slot, then toggles each targeted display's HDR state, and then steps each
+     * targeted display's DPI scale, if the connected displays are unchanged. Does not refresh the app, so the caller
+     * triggers a single refresh once everything is applied.
      *
      * @param displayToSlotMap
      *            - The index of the slot to apply for each targeted display index
+     * @param hdrToggleDisplays
+     *            - The indexes of the displays to toggle HDR for
      * @param displayToDpiStepMap
      *            - The number of percentages to move the DPI scale by for each targeted display index
      *
      * @return Whether the display settings were applied (the connected displays are unchanged)
      */
-    private boolean applyDisplaySettings(Map<Integer, Integer> displayToSlotMap,
+    private boolean applyDisplaySettings(Map<Integer, Integer> displayToSlotMap, Set<Integer> hdrToggleDisplays,
             Map<Integer, Integer> displayToDpiStepMap) {
         displayConfig.updateConnectedDisplays();
 
@@ -892,8 +921,19 @@ public class HotKeysController implements IController {
             setDisplay.preserveArrangement(arrangementSnapshot);
         }
 
+        if (hdrToggleDisplays.isEmpty() && displayToDpiStepMap.isEmpty()) {
+            return true;
+        }
+
+        // Read after any slot apply so the DPI scales step from it, and shared since an HDR toggle leaves DPI alone
+        ActiveDisplaySettings[] activeDisplaySettings = displayConfig.getActiveDisplaySettings(model.getDisplayIds());
+
+        if (!hdrToggleDisplays.isEmpty()) {
+            toggleHdrStates(hdrToggleDisplays, activeDisplaySettings);
+        }
+
         if (!displayToDpiStepMap.isEmpty()) {
-            stepDpiScales(displayToDpiStepMap);
+            stepDpiScales(displayToDpiStepMap, activeDisplaySettings);
         }
 
         return true;
@@ -920,6 +960,73 @@ public class HotKeysController implements IController {
     }
 
     /**
+     * Turns HDR on or off for each targeted display that supports HDR. While synced, a global toggle gives every
+     * display the opposite of the HDR state of the display it follows, and a display's own toggle then flips that
+     * display again, the same way a display's own DPI scale step adds to a global one.
+     *
+     * @param hdrToggleDisplays
+     *            - The indexes of the displays to toggle HDR for, and {@link #ALL_DISPLAYS} for every display
+     * @param activeDisplaySettings
+     *            - The settings in effect on each display, with null for a display not shown
+     */
+    private void toggleHdrStates(Set<Integer> hdrToggleDisplays, ActiveDisplaySettings[] activeDisplaySettings) {
+        String[] displayIds = model.getDisplayIds();
+        boolean globalToggle = hdrToggleDisplays.contains(ALL_DISPLAYS);
+        HdrState syncedHdrState = getSyncedHdrState(activeDisplaySettings);
+
+        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+            ActiveDisplaySettings activeSettings = activeDisplaySettings[displayIndex];
+
+            // A display that is not shown or has no HDR has no HDR state to change
+            if (activeSettings == null || activeSettings.getHdrState() == HdrState.UNSUPPORTED) {
+                continue;
+            }
+
+            boolean hdrOn = activeSettings.getHdrState() == HdrState.ON;
+            boolean enableHdr = hdrOn;
+
+            if (globalToggle) {
+                enableHdr = model.isSyncHdr() ? syncedHdrState != HdrState.ON : !hdrOn;
+            }
+
+            if (hdrToggleDisplays.contains(displayIndex)) {
+                enableHdr = !enableHdr;
+            }
+
+            if (enableHdr != hdrOn) {
+                setDisplay.applyHdrState(displayIds[displayIndex], enableHdr);
+            }
+        }
+    }
+
+    /**
+     * Gets the HDR state of the display a synced global toggle follows, which is the lowest-numbered display that
+     * supports HDR, so Display 1 leads whenever it supports HDR.
+     *
+     * @param activeDisplaySettings
+     *            - The settings in effect on each display, with null for a display not shown
+     *
+     * @return The HDR state of the followed display, or {@link HdrState#UNSUPPORTED} when no display supports HDR
+     */
+    private HdrState getSyncedHdrState(ActiveDisplaySettings[] activeDisplaySettings) {
+        int followedIndex = -1;
+
+        for (int displayIndex = 0; displayIndex < activeDisplaySettings.length; displayIndex++) {
+            ActiveDisplaySettings activeSettings = activeDisplaySettings[displayIndex];
+
+            if (activeSettings == null || activeSettings.getHdrState() == HdrState.UNSUPPORTED) {
+                continue;
+            }
+
+            if (followedIndex < 0 || model.getDisplayNumber(displayIndex) < model.getDisplayNumber(followedIndex)) {
+                followedIndex = displayIndex;
+            }
+        }
+
+        return followedIndex >= 0 ? activeDisplaySettings[followedIndex].getHdrState() : HdrState.UNSUPPORTED;
+    }
+
+    /**
      * Moves the DPI scale of each targeted display through the percentages a slot offers for the display's applied
      * resolution, staying at the smallest or largest one. While linked, a global step moves every display or none, so
      * the displays always stay the same number of percentages apart.
@@ -927,12 +1034,12 @@ public class HotKeysController implements IController {
      * @param displayToDpiStepMap
      *            - The number of percentages to move the DPI scale by for each targeted display index, and for every
      *            display under {@link #ALL_DISPLAYS}
+     * @param activeDisplaySettings
+     *            - The settings in effect on each display, with null for a display not shown
      */
-    private void stepDpiScales(Map<Integer, Integer> displayToDpiStepMap) {
+    private void stepDpiScales(Map<Integer, Integer> displayToDpiStepMap,
+            ActiveDisplaySettings[] activeDisplaySettings) {
         String[] displayIds = model.getDisplayIds();
-
-        // Read after any slot apply, so a slot applied by the same press is the scale stepped from
-        ActiveDisplaySettings[] activeDisplaySettings = displayConfig.getActiveDisplaySettings(displayIds);
         Integer[][] dpiScalePercentages = new Integer[displayIds.length][];
         int allDisplaysStepCount = displayToDpiStepMap.getOrDefault(ALL_DISPLAYS, 0);
         boolean allDisplaysStepBlocked = false;
@@ -1189,9 +1296,9 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * The hot key being recorded, which is a slot's hot key shown in the main window, or a Display Info, global DPI
-     * scale, or display's DPI scale hot key shown in a dialog row. It hides where the hot key lives so one recording
-     * flow serves all of them.
+     * The hot key being recorded, which is a slot's hot key shown in the main window, or a Display Info, global action,
+     * or display's action hot key shown in a dialog row. It hides where the hot key lives so one recording flow serves
+     * all of them.
      *
      * @author Jonathan R. Miller
      */
@@ -1202,7 +1309,7 @@ public class HotKeysController implements IController {
         private int slotIndex;
         private GlobalSettingsDialog globalSettingsDialog;
         private AdditionalHotKeysDialog additionalHotKeysDialog;
-        private DpiScaleStep dpiScaleStep;
+        private DisplayAction action;
 
         /**
          * The kinds of hot key that can be recorded, each kept in its own place in the model and the settings file.
@@ -1222,14 +1329,14 @@ public class HotKeysController implements IController {
             DISPLAY_INFO,
 
             /**
-             * A display's DPI scale hot key, which steps that display's DPI scale.
+             * A display's action hot key, which performs its action on that display.
              */
-            DPI_SCALE,
+            DISPLAY_ACTION,
 
             /**
-             * A global DPI scale hot key, which steps the DPI scale of every display.
+             * A global action hot key, which performs its action on every display.
              */
-            GLOBAL_DPI_SCALE
+            GLOBAL_ACTION
 
         }
 
@@ -1259,32 +1366,32 @@ public class HotKeysController implements IController {
         }
 
         /**
-         * Constructor for the {@link RecordingTarget} class, targeting a global DPI scale hot key.
+         * Constructor for the {@link RecordingTarget} class, targeting a global action hot key.
          *
          * @param globalSettingsDialog
-         *            - The global settings dialog showing the global DPI scale hot key
-         * @param dpiScaleStep
-         *            - The DPI scale step of the hot key
+         *            - The global settings dialog showing the global action hot key
+         * @param action
+         *            - The action of the hot key
          */
-        RecordingTarget(GlobalSettingsDialog globalSettingsDialog, DpiScaleStep dpiScaleStep) {
-            this.kind = Kind.GLOBAL_DPI_SCALE;
+        RecordingTarget(GlobalSettingsDialog globalSettingsDialog, DisplayAction action) {
+            this.kind = Kind.GLOBAL_ACTION;
             this.globalSettingsDialog = globalSettingsDialog;
-            this.dpiScaleStep = dpiScaleStep;
+            this.action = action;
         }
 
         /**
-         * Constructor for the {@link RecordingTarget} class, targeting a display's DPI scale hot key.
+         * Constructor for the {@link RecordingTarget} class, targeting a display's action hot key.
          *
          * @param additionalHotKeysDialog
-         *            - The additional hot keys dialog showing the display's DPI scale hot key
-         * @param dpiScaleStep
-         *            - The DPI scale step of the hot key
+         *            - The additional hot keys dialog showing the display's action hot key
+         * @param action
+         *            - The action of the hot key
          */
-        RecordingTarget(AdditionalHotKeysDialog additionalHotKeysDialog, DpiScaleStep dpiScaleStep) {
-            this.kind = Kind.DPI_SCALE;
+        RecordingTarget(AdditionalHotKeysDialog additionalHotKeysDialog, DisplayAction action) {
+            this.kind = Kind.DISPLAY_ACTION;
             this.displayIndex = additionalHotKeysDialog.getDisplayIndex();
             this.additionalHotKeysDialog = additionalHotKeysDialog;
-            this.dpiScaleStep = dpiScaleStep;
+            this.action = action;
         }
 
         /**
@@ -1305,8 +1412,8 @@ public class HotKeysController implements IController {
             return switch (kind) {
                 case SLOT -> model.getSlot(displayIndex, slotIndex).getHotKey();
                 case DISPLAY_INFO -> model.getDisplayInfoHotKey();
-                case DPI_SCALE -> model.getDpiScaleHotKey(displayIndex, dpiScaleStep);
-                case GLOBAL_DPI_SCALE -> model.getGlobalDpiScaleHotKey(dpiScaleStep);
+                case DISPLAY_ACTION -> model.getActionHotKey(displayIndex, action);
+                case GLOBAL_ACTION -> model.getGlobalActionHotKey(action);
             };
         }
 
@@ -1320,8 +1427,8 @@ public class HotKeysController implements IController {
             switch (kind) {
                 case SLOT -> model.getSlot(displayIndex, slotIndex).setHotKey(hotKey);
                 case DISPLAY_INFO -> model.setDisplayInfoHotKey(hotKey);
-                case DPI_SCALE -> model.setDpiScaleHotKey(displayIndex, dpiScaleStep, hotKey);
-                case GLOBAL_DPI_SCALE -> model.setGlobalDpiScaleHotKey(dpiScaleStep, hotKey);
+                case DISPLAY_ACTION -> model.setActionHotKey(displayIndex, action, hotKey);
+                case GLOBAL_ACTION -> model.setGlobalActionHotKey(action, hotKey);
             }
         }
 
@@ -1334,8 +1441,8 @@ public class HotKeysController implements IController {
             return switch (kind) {
                 case SLOT -> null;
                 case DISPLAY_INFO -> globalSettingsDialog.getDisplayInfoHotKeyRow();
-                case DPI_SCALE -> additionalHotKeysDialog.getDpiScaleHotKeyRow(dpiScaleStep);
-                case GLOBAL_DPI_SCALE -> globalSettingsDialog.getDpiScaleHotKeyRow(dpiScaleStep);
+                case DISPLAY_ACTION -> additionalHotKeysDialog.getActionHotKeyRow(action);
+                case GLOBAL_ACTION -> globalSettingsDialog.getActionHotKeyRow(action);
             };
         }
 
@@ -1388,9 +1495,9 @@ public class HotKeysController implements IController {
                 case SLOT ->
                     settingsMgr.saveIniSlotHotKey(model.getDisplayIds()[displayIndex], slotIndex + 1, getHotKey());
                 case DISPLAY_INFO -> settingsMgr.saveIniDisplayInfoHotKey(getHotKey());
-                case DPI_SCALE ->
-                    settingsMgr.saveIniDpiScaleHotKey(model.getDisplayIds()[displayIndex], dpiScaleStep, getHotKey());
-                case GLOBAL_DPI_SCALE -> settingsMgr.saveIniGlobalDpiScaleHotKey(dpiScaleStep, getHotKey());
+                case DISPLAY_ACTION ->
+                    settingsMgr.saveIniActionHotKey(model.getDisplayIds()[displayIndex], action, getHotKey());
+                case GLOBAL_ACTION -> settingsMgr.saveIniGlobalActionHotKey(action, getHotKey());
             }
         }
 
@@ -1400,8 +1507,8 @@ public class HotKeysController implements IController {
         void disableControls() {
             switch (kind) {
                 case SLOT -> disableComponents();
-                case DISPLAY_INFO, GLOBAL_DPI_SCALE -> globalSettingsDialog.setControlsEnabled(false);
-                case DPI_SCALE -> additionalHotKeysDialog.setControlsEnabled(false);
+                case DISPLAY_INFO, GLOBAL_ACTION -> globalSettingsDialog.setControlsEnabled(false);
+                case DISPLAY_ACTION -> additionalHotKeysDialog.setControlsEnabled(false);
             }
         }
 
@@ -1411,8 +1518,8 @@ public class HotKeysController implements IController {
         void enableControls() {
             switch (kind) {
                 case SLOT -> enableComponents();
-                case DISPLAY_INFO, GLOBAL_DPI_SCALE -> globalSettingsDialog.setControlsEnabled(true);
-                case DPI_SCALE -> additionalHotKeysDialog.setControlsEnabled(true);
+                case DISPLAY_INFO, GLOBAL_ACTION -> globalSettingsDialog.setControlsEnabled(true);
+                case DISPLAY_ACTION -> additionalHotKeysDialog.setControlsEnabled(true);
             }
         }
 

@@ -28,32 +28,33 @@
 
 using namespace std;
 
-static vector<ModeInfo> enumDisplayOutputModes(const wstring &gdiDeviceName);
+static vector<ModeInfo> queryOutputModes(const wstring &gdiDeviceName);
 static void collectOutputModes(IDXGIOutput *output, vector<ModeInfo> &modes);
 static void addCustomResolutionRefreshRates(vector<ModeInfo> &modes, map<long long, pair<int, int>> &canonicalRates);
-static long long rateKey(int refreshNumerator, int refreshDenominator);
-static vector<string> readUtf8Strings(JNIEnv *env, jobjectArray strings);
-static const DISPLAYCONFIG_SOURCE_MODE *visibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
-                                                          const vector<DISPLAYCONFIG_MODE_INFO> &modes);
+static long long buildRateKey(int refreshNumerator, int refreshDenominator);
+static vector<string> copyUtf8Strings(JNIEnv *env, jobjectArray strings);
+static const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
+                                                              const vector<DISPLAYCONFIG_MODE_INFO> &modes);
 static ActiveDisplaySettings readActiveDisplaySettings(const DISPLAYCONFIG_PATH_INFO &path,
                                                        const DISPLAYCONFIG_SOURCE_MODE &sourceMode,
                                                        const vector<DISPLAYCONFIG_MODE_INFO> &modes,
                                                        const DisplayConfig &databaseConfig);
-static jint currentDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo);
-static jint scalingModeIndex(DISPLAYCONFIG_SCALING scaling);
-static int orientationIndex(DISPLAYCONFIG_ROTATION rotation);
+static jint readDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo);
+static jint toScalingModeIndex(DISPLAYCONFIG_SCALING scaling);
+static int toOrientationIndex(DISPLAYCONFIG_ROTATION rotation);
+static int readHdrState(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
 
 /**
- * Number of integer fields packed per mode in the flat enumDisplayModes result: width, height, refresh-rate numerator,
+ * Number of integer fields packed per mode in the flat queryDisplayModes result: width, height, refresh-rate numerator,
  * and refresh-rate denominator.
  */
-static const jsize FIELDS_PER_MODE = 4;
+static const jsize MODE_FIELD_COUNT = 4;
 
 /**
- * Number of integer fields packed per display in the flat queryActiveDisplaySettings result: width, height,
- * refresh-rate numerator and denominator, DPI scale percentage, scaling mode, orientation, and desktop x and y.
+ * Number of integer fields packed per display in the flat queryActiveDisplaySettings result, which is one per field of
+ * ActiveDisplaySettings in declaration order.
  */
-static const jsize FIELDS_PER_ACTIVE_DISPLAY = 9;
+static const jsize ACTIVE_DISPLAY_FIELD_COUNT = 10;
 
 /**
  * Desktop coordinate at or below which a source counts as parked offscreen rather than visible.
@@ -75,8 +76,8 @@ static constexpr LONG OFFSCREEN_POSITION = -30000;
  * @return A flat int array of {width, height, refreshNumerator, refreshDenominator} per mode, an empty array if none,
  *         or null on unrecoverable native failure
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNIEnv *env, jobject obj,
-                                                                             jstring displayId) {
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes(JNIEnv *env, jobject obj,
+                                                                              jstring displayId) {
     (void) obj;
 
     if (displayId == nullptr) {
@@ -98,21 +99,21 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> ccdModes;
 
-    if (queryActiveCcdConfig(paths, ccdModes)) {
+    if (queryActiveDisplayConfig(paths, ccdModes)) {
         int activePathIndex = findActivePathForDisplay(paths, stableDisplayId);
 
         if (activePathIndex >= 0) {
-            gdiDeviceName = sourceGdiDeviceName(paths[activePathIndex].sourceInfo);
+            gdiDeviceName = readGdiDeviceName(paths[activePathIndex].sourceInfo);
         }
     }
 
     // Fall back to the persisted DB config so a display not on an active path is still found
     if (gdiDeviceName.empty()) {
-        DisplayConfig displayConfig = getDisplayConfig();
+        DisplayConfig displayConfig = queryDatabaseDisplayConfig();
 
         for (UINT32 i = 0; i < displayConfig.numPathInfoArrayElements; i++) {
-            if (stableIdForTarget(displayConfig.pathInfoArray[i].targetInfo) == stableDisplayId) {
-                gdiDeviceName = sourceGdiDeviceName(displayConfig.pathInfoArray[i].sourceInfo);
+            if (readStableId(displayConfig.pathInfoArray[i].targetInfo) == stableDisplayId) {
+                gdiDeviceName = readGdiDeviceName(displayConfig.pathInfoArray[i].sourceInfo);
                 break;
             }
         }
@@ -124,7 +125,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
         SecureZeroMemory(&displayDeviceW, sizeof(DISPLAY_DEVICEW));
         displayDeviceW.cb = sizeof(displayDeviceW);
 
-        int enumDisplayIndex = getEnumDisplayDevicesDisplayIdIndex(stableDisplayId);
+        int enumDisplayIndex = findEnumDisplayDevicesIndex(stableDisplayId);
 
         if (EnumDisplayDevicesW(NULL, enumDisplayIndex, &displayDeviceW, 0) &&
             (displayDeviceW.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) {
@@ -135,7 +136,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
     vector<ModeInfo> modeList;
 
     if (!gdiDeviceName.empty()) {
-        modeList = enumDisplayOutputModes(gdiDeviceName);
+        modeList = queryOutputModes(gdiDeviceName);
     }
 
     // Fill GPU-scaled custom resolutions with the panel rates DXGI omits, capturing the canonical rational per rate
@@ -149,7 +150,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
     uniqueModes.reserve(modeList.size());
 
     for (const ModeInfo &mode : modeList) {
-        long long modeRateKey = rateKey(mode.refreshNumerator, mode.refreshDenominator);
+        long long modeRateKey = buildRateKey(mode.refreshNumerator, mode.refreshDenominator);
 
         // Pack width, height, and the rounded rate key so representation-variant rationals of one rate collapse
         uint64_t modeKey = (static_cast<uint64_t>(static_cast<uint32_t>(mode.width)) << 48) |
@@ -181,14 +182,14 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
      * fields, so the exact rational refresh rate survives without a custom cross-boundary type
      */
     jsize modeCount = static_cast<jsize>(modeList.size());
-    jintArray resultArray = env->NewIntArray(modeCount * FIELDS_PER_MODE);
+    jintArray resultArray = env->NewIntArray(modeCount * MODE_FIELD_COUNT);
 
     if (resultArray == nullptr) {
         return nullptr;
     }
 
     vector<jint> flat;
-    flat.reserve(static_cast<size_t>(modeCount) * FIELDS_PER_MODE);
+    flat.reserve(static_cast<size_t>(modeCount) * MODE_FIELD_COUNT);
 
     for (const ModeInfo &modeInfo : modeList) {
         flat.push_back(modeInfo.width);
@@ -197,9 +198,37 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
         flat.push_back(modeInfo.refreshDenominator);
     }
 
-    env->SetIntArrayRegion(resultArray, 0, modeCount * FIELDS_PER_MODE, flat.data());
+    env->SetIntArrayRegion(resultArray, 0, modeCount * MODE_FIELD_COUNT, flat.data());
 
     return resultArray;
+}
+
+/**
+ * Gets the orientation of each visible display, aligned index-for-index with queryVisibleDisplayIds so a display's
+ * rotation matches its ID at the same index.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param obj
+ *            - The calling object instance
+ *
+ * @return An int[] of orientation values (1 = Landscape, 2 = Portrait, etc.), in queryVisibleDisplayIds order
+ */
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayOrientations(JNIEnv *env, jobject obj) {
+    (void) obj;
+    vector<int> rotations = queryVisibleDisplayOrientations();
+    jsize count = (jsize) rotations.size();
+    jintArray orientations = env->NewIntArray(count);
+
+    if (orientations == nullptr) {
+        return nullptr;
+    }
+
+    if (count > 0) {
+        env->SetIntArrayRegion(orientations, 0, count, reinterpret_cast<const jint *>(rotations.data()));
+    }
+
+    return orientations;
 }
 
 /**
@@ -212,9 +241,9 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes(JNI
  *
  * @return A String[] of stable display IDs for visible displays
  */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_enumVisibleDisplayIds(JNIEnv *env, jobject obj) {
+JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayIds(JNIEnv *env, jobject obj) {
     (void) obj;
-    vector<string> visibleIds = getVisibleDisplayIds();
+    vector<string> visibleIds = queryVisibleDisplayIds();
     jclass strClass = env->FindClass("java/lang/String");
     jobjectArray displayIds = env->NewObjectArray(visibleIds.size(), strClass, NULL);
 
@@ -225,6 +254,39 @@ JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_enumVisibleDispla
     }
 
     return displayIds;
+}
+
+/**
+ * Gets the Windows Display Settings number of each given visible display, index-for-index with the provided IDs. Taking
+ * the IDs the caller already holds avoids re-querying them, and the numbers carry the gaps Windows leaves for
+ * disconnected displays.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param obj
+ *            - The calling object instance
+ * @param visibleIds
+ *            - The visible display IDs to number, typically from queryVisibleDisplayIds
+ *
+ * @return An int[] of Windows display numbers, index-for-index with visibleIds
+ */
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayNumbers(JNIEnv *env, jobject obj,
+                                                                                       jobjectArray visibleIds) {
+    (void) obj;
+    vector<string> ids = copyUtf8Strings(env, visibleIds);
+    vector<int> displayNumbers = queryVisibleDisplayNumbers(ids);
+    jsize count = (jsize) displayNumbers.size();
+    jintArray numbers = env->NewIntArray(count);
+
+    if (numbers == nullptr) {
+        return nullptr;
+    }
+
+    if (count > 0) {
+        env->SetIntArrayRegion(numbers, 0, count, reinterpret_cast<const jint *>(displayNumbers.data()));
+    }
+
+    return numbers;
 }
 
 /**
@@ -243,8 +305,8 @@ JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_enumVisibleDispla
  *
  * @return An int[] of supported DPI scale percentages (always at least {100}), or null on native failure
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_getSupportedDpiScalePercentages(JNIEnv *env, jobject obj,
-                                                                                            jint width, jint height) {
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiScalePercentages(JNIEnv *env, jobject obj,
+                                                                                              jint width, jint height) {
     (void) obj;
 
     // Compare against the long and short edges so the supported set does not depend on orientation
@@ -252,9 +314,9 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_getSupportedDpiScale
     int32_t shortEdge = (width >= height) ? height : width;
 
     vector<int32_t> supported;
-    supported.reserve(NUM_OF_DPI_SCALE_PERCENTAGES);
+    supported.reserve(DPI_SCALE_PERCENTAGE_COUNT);
 
-    for (int32_t i = 0; i < NUM_OF_DPI_SCALE_PERCENTAGES; i++) {
+    for (int32_t i = 0; i < DPI_SCALE_PERCENTAGE_COUNT; i++) {
         int32_t percentage = DPI_SCALE_PERCENTAGES.at(i);
         int32_t effectiveLong = longEdge * 100 / percentage;
         int32_t effectiveShort = shortEdge * 100 / percentage;
@@ -280,67 +342,6 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_getSupportedDpiScale
 }
 
 /**
- * Gets the orientation of each visible display, aligned index-for-index with getVisibleDisplayIds so a display's
- * rotation matches its ID at the same index.
- *
- * @param env
- *            - The JNI environment pointer
- * @param obj
- *            - The calling object instance
- *
- * @return An int[] of orientation values (1 = Landscape, 2 = Portrait, etc.), in getVisibleDisplayIds order
- */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayOrientations(JNIEnv *env, jobject obj) {
-    (void) obj;
-    vector<int> rotations = getVisibleDisplayOrientations();
-    jsize count = (jsize) rotations.size();
-    jintArray orientations = env->NewIntArray(count);
-
-    if (orientations == nullptr) {
-        return nullptr;
-    }
-
-    if (count > 0) {
-        env->SetIntArrayRegion(orientations, 0, count, reinterpret_cast<const jint *>(rotations.data()));
-    }
-
-    return orientations;
-}
-
-/**
- * Gets the Windows Display Settings number of each given visible display, index-for-index with the provided IDs. Taking
- * the IDs the caller already holds avoids re-querying them, and the numbers carry the gaps Windows leaves for
- * disconnected displays.
- *
- * @param env
- *            - The JNI environment pointer
- * @param obj
- *            - The calling object instance
- * @param visibleIds
- *            - The visible display IDs to number, typically from getVisibleDisplayIds
- *
- * @return An int[] of Windows display numbers, index-for-index with visibleIds
- */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumVisibleDisplayNumbers(JNIEnv *env, jobject obj,
-                                                                                      jobjectArray visibleIds) {
-    (void) obj;
-    vector<string> ids = readUtf8Strings(env, visibleIds);
-    vector<int> displayNumbers = getVisibleDisplayNumbers(ids);
-    jsize count = (jsize) displayNumbers.size();
-    jintArray numbers = env->NewIntArray(count);
-
-    if (numbers == nullptr) {
-        return nullptr;
-    }
-
-    if (count > 0) {
-        env->SetIntArrayRegion(numbers, 0, count, reinterpret_cast<const jint *>(displayNumbers.data()));
-    }
-
-    return numbers;
-}
-
-/**
  * Captures the current multi-display arrangement, forwarding to ArrangeDisplay so the caller can hand it back to
  * SetDisplay's preserveDisplayArrangement after a batch of display changes.
  *
@@ -359,7 +360,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_captureDisplayArr
 /**
  * Reads the settings currently in effect on each given display from the active configuration in a single pass. Each
  * record holds the display's rotation-adjusted resolution, exact refresh rate, DPI scale percentage, scaling mode,
- * orientation, and desktop position, and a display without a visible active path gets a record of zeros.
+ * orientation, desktop position, and HDR state, and a display without a visible active path gets a record of zeros.
  *
  * @param env
  *            - The JNI environment pointer
@@ -373,26 +374,26 @@ JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_captureDisplayArr
 JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySettings(JNIEnv *env, jobject obj,
                                                                                        jobjectArray displayIds) {
     (void) obj;
-    vector<string> ids = readUtf8Strings(env, displayIds);
+    vector<string> ids = copyUtf8Strings(env, displayIds);
 
     // A display without a visible active path keeps the all-zero settings each entry starts with
     vector<ActiveDisplaySettings> activeSettings(ids.size());
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
-    if (!ids.empty() && queryActiveCcdConfig(paths, modes)) {
+    if (!ids.empty() && queryActiveDisplayConfig(paths, modes)) {
         // The persisted configuration holds the scaling mode that was set, which the active paths do not report
-        DisplayConfig databaseConfig = getDisplayConfig();
+        DisplayConfig databaseConfig = queryDatabaseDisplayConfig();
 
         for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
-            const DISPLAYCONFIG_SOURCE_MODE *sourceMode = visibleSourceMode(path, modes);
+            const DISPLAYCONFIG_SOURCE_MODE *sourceMode = findVisibleSourceMode(path, modes);
 
             if (sourceMode == nullptr) {
                 continue;
             }
 
             // Resolve each visible path's ID once and match it to the requested IDs, avoiding a lookup per ID
-            string stableId = stableIdForTarget(path.targetInfo);
+            string stableId = readStableId(path.targetInfo);
 
             if (stableId.empty()) {
                 continue;
@@ -411,7 +412,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
      * instance rebuilds the settings objects from these fields in this order
      */
     vector<jint> records;
-    records.reserve(activeSettings.size() * FIELDS_PER_ACTIVE_DISPLAY);
+    records.reserve(activeSettings.size() * ACTIVE_DISPLAY_FIELD_COUNT);
 
     for (const ActiveDisplaySettings &settings : activeSettings) {
         records.push_back(settings.width);
@@ -423,6 +424,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
         records.push_back(settings.orientation);
         records.push_back(settings.desktopX);
         records.push_back(settings.desktopY);
+        records.push_back(settings.hdrState);
     }
 
     jsize count = (jsize) records.size();
@@ -449,7 +451,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
  *
  * @return The supported modes, or an empty list if no matching output or its modes could be read
  */
-static vector<ModeInfo> enumDisplayOutputModes(const wstring &gdiDeviceName) {
+static vector<ModeInfo> queryOutputModes(const wstring &gdiDeviceName) {
     vector<ModeInfo> modes;
 
     IDXGIFactory1 *factory = nullptr;
@@ -545,7 +547,7 @@ static void collectOutputModes(IDXGIOutput *output, vector<ModeInfo> &modes) {
  */
 static void addCustomResolutionRefreshRates(vector<ModeInfo> &modes, map<long long, pair<int, int>> &canonicalRates) {
     /*
-     * Group every mode by resolution in one pass, mapping each resolution's rateKey to a single exact rational
+     * Group every mode by resolution in one pass, mapping each resolution's buildRateKey to a single exact rational
      * (first seen wins, so the representation-variant rationals DXGI reports for one rate collapse to one entry). The
      * raw mode count per resolution then selects the canonical rate set below
      */
@@ -555,7 +557,7 @@ static void addCustomResolutionRefreshRates(vector<ModeInfo> &modes, map<long lo
     for (const ModeInfo &mode : modes) {
         pair<int, int> resolution = {mode.width, mode.height};
         modeCountByResolution[resolution]++;
-        ratesByResolution[resolution].emplace(rateKey(mode.refreshNumerator, mode.refreshDenominator),
+        ratesByResolution[resolution].emplace(buildRateKey(mode.refreshNumerator, mode.refreshDenominator),
                                               make_pair(mode.refreshNumerator, mode.refreshDenominator));
     }
 
@@ -604,7 +606,7 @@ static void addCustomResolutionRefreshRates(vector<ModeInfo> &modes, map<long lo
  *
  * @return The refresh rate rounded to hundredths of a hertz
  */
-static long long rateKey(int refreshNumerator, int refreshDenominator) {
+static long long buildRateKey(int refreshNumerator, int refreshDenominator) {
     if (refreshDenominator == 0) {
         return 0;
     }
@@ -623,7 +625,7 @@ static long long rateKey(int refreshNumerator, int refreshDenominator) {
  *
  * @return The copied strings, or an empty list when there is nothing to copy
  */
-static vector<string> readUtf8Strings(JNIEnv *env, jobjectArray strings) {
+static vector<string> copyUtf8Strings(JNIEnv *env, jobjectArray strings) {
     vector<string> copiedStrings;
     jsize stringCount = strings != nullptr ? env->GetArrayLength(strings) : 0;
     copiedStrings.reserve((size_t) stringCount);
@@ -651,7 +653,7 @@ static vector<string> readUtf8Strings(JNIEnv *env, jobjectArray strings) {
 
 /**
  * Gets the source mode of a path when the path drives a visible display, applying the same filter as
- * getVisibleDisplayIds (active, a valid source mode, a non-zero size, and an on-screen position).
+ * queryVisibleDisplayIds (active, a valid source mode, a non-zero size, and an on-screen position).
  *
  * @param path
  *            - The path to check
@@ -660,8 +662,8 @@ static vector<string> readUtf8Strings(JNIEnv *env, jobjectArray strings) {
  *
  * @return The path's source mode, or null when the path does not drive a visible display
  */
-static const DISPLAYCONFIG_SOURCE_MODE *visibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
-                                                          const vector<DISPLAYCONFIG_MODE_INFO> &modes) {
+static const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
+                                                              const vector<DISPLAYCONFIG_MODE_INFO> &modes) {
     UINT32 sourceModeIndex = path.sourceInfo.modeInfoIdx;
 
     if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0 || sourceModeIndex == DISPLAYCONFIG_PATH_MODE_IDX_INVALID ||
@@ -708,21 +710,22 @@ static ActiveDisplaySettings readActiveDisplaySettings(const DISPLAYCONFIG_PATH_
     settings.width = (int) (rotated ? sourceMode.height : sourceMode.width);
     settings.height = (int) (rotated ? sourceMode.width : sourceMode.height);
 
-    DISPLAYCONFIG_RATIONAL refreshRate = pathRefreshRate(path, modes.data(), (UINT32) modes.size());
+    DISPLAYCONFIG_RATIONAL refreshRate = readRefreshRate(path, modes.data(), (UINT32) modes.size());
 
     settings.refreshNumerator = (int) refreshRate.Numerator;
     settings.refreshDenominator = (int) refreshRate.Denominator;
-    settings.dpiScalePercentage = currentDpiScalePercentage(path.sourceInfo);
-    settings.scalingMode = scalingModeIndex(persistedScaling(databaseConfig, path.targetInfo));
-    settings.orientation = orientationIndex(rotation);
+    settings.dpiScalePercentage = readDpiScalePercentage(path.sourceInfo);
+    settings.scalingMode = toScalingModeIndex(readPersistedScaling(databaseConfig, path.targetInfo));
+    settings.orientation = toOrientationIndex(rotation);
     settings.desktopX = (int) sourceMode.position.x;
     settings.desktopY = (int) sourceMode.position.y;
+    settings.hdrState = readHdrState(path.targetInfo);
 
     return settings;
 }
 
 /**
- * Gets the DPI scale percentage currently applied to the given source, converting its relative DPI scale index to an
+ * Reads the DPI scale percentage currently applied to the given source, converting its relative DPI scale index to an
  * absolute index into DPI_SCALE_PERCENTAGES.
  *
  * @param sourceInfo
@@ -730,7 +733,7 @@ static ActiveDisplaySettings readActiveDisplaySettings(const DISPLAYCONFIG_PATH_
  *
  * @return The applied DPI scale percentage, or 0 when it could not be read
  */
-static jint currentDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
+static jint readDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
     DISPLAYCONFIG_GET_DPI_SCALE_INDICES dpiIndices = {};
     dpiIndices.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_GET_DPI_TYPE;
     dpiIndices.header.size = sizeof(dpiIndices);
@@ -752,8 +755,8 @@ static jint currentDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sour
         currentAbsoluteIndex = 0;
     }
 
-    if (currentAbsoluteIndex >= NUM_OF_DPI_SCALE_PERCENTAGES) {
-        currentAbsoluteIndex = NUM_OF_DPI_SCALE_PERCENTAGES - 1;
+    if (currentAbsoluteIndex >= DPI_SCALE_PERCENTAGE_COUNT) {
+        currentAbsoluteIndex = DPI_SCALE_PERCENTAGE_COUNT - 1;
     }
 
     return DPI_SCALE_PERCENTAGES.at(currentAbsoluteIndex);
@@ -767,7 +770,7 @@ static jint currentDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sour
  *
  * @return The scaling mode index (0 = aspect ratio, 1 = stretched, 2 = centered)
  */
-static jint scalingModeIndex(DISPLAYCONFIG_SCALING scaling) {
+static jint toScalingModeIndex(DISPLAYCONFIG_SCALING scaling) {
     switch (scaling) {
     case DISPLAYCONFIG_SCALING_STRETCHED:
         // Stretch to fill panel
@@ -789,7 +792,7 @@ static jint scalingModeIndex(DISPLAYCONFIG_SCALING scaling) {
  *
  * @return The orientation index (0 = landscape, 1 = portrait, 2 = inverted landscape, 3 = inverted portrait)
  */
-static int orientationIndex(DISPLAYCONFIG_ROTATION rotation) {
+static int toOrientationIndex(DISPLAYCONFIG_ROTATION rotation) {
     switch (rotation) {
     case DISPLAYCONFIG_ROTATION_ROTATE90:
         // Portrait mode
@@ -804,4 +807,47 @@ static int orientationIndex(DISPLAYCONFIG_ROTATION rotation) {
         // Landscape mode
         return 0;
     }
+}
+
+/**
+ * Reads the HDR state of the display on the given path target. The Windows 11 24H2 query runs first because it reports
+ * HDR apart from the wide color of an SDR display, and the Windows 10 query answers on earlier versions.
+ *
+ * @param targetInfo
+ *            - The path target of the display to read
+ *
+ * @return HDR_STATE_ON, HDR_STATE_OFF, or HDR_STATE_UNSUPPORTED when the display has no HDR or the read failed
+ */
+static int readHdrState(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 colorInfo = {};
+    colorInfo.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2;
+    colorInfo.header.size = sizeof(colorInfo);
+    colorInfo.header.adapterId = targetInfo.adapterId;
+    colorInfo.header.id = targetInfo.id;
+
+    if (DisplayConfigGetDeviceInfo(&colorInfo.header) == ERROR_SUCCESS) {
+        if (!colorInfo.highDynamicRangeSupported) {
+            return HDR_STATE_UNSUPPORTED;
+        }
+
+        return colorInfo.highDynamicRangeUserEnabled ? HDR_STATE_ON : HDR_STATE_OFF;
+    }
+
+    // Windows versions before 11 24H2 reject the query above, so the Windows 10 query reports the state instead
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO legacyColorInfo = {};
+    legacyColorInfo.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+    legacyColorInfo.header.size = sizeof(legacyColorInfo);
+    legacyColorInfo.header.adapterId = targetInfo.adapterId;
+    legacyColorInfo.header.id = targetInfo.id;
+
+    if (DisplayConfigGetDeviceInfo(&legacyColorInfo.header) != ERROR_SUCCESS) {
+        return HDR_STATE_UNSUPPORTED;
+    }
+
+    // Enforced wide color is the advanced color of an SDR display, which never counts as HDR
+    if (!legacyColorInfo.advancedColorSupported || legacyColorInfo.wideColorEnforced) {
+        return HDR_STATE_UNSUPPORTED;
+    }
+
+    return legacyColorInfo.advancedColorEnabled ? HDR_STATE_ON : HDR_STATE_OFF;
 }

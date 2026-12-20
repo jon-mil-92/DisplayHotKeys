@@ -24,13 +24,13 @@
 using namespace std;
 
 static vector<DisplayRect> captureDisplayRects();
+static void toDesktopFootprint(UINT32 rotation, LONG &width, LONG &height);
 static void preserveArrangement(const vector<DisplayRect> &savedRects);
-static void effectiveFootprint(UINT32 rotation, LONG &width, LONG &height);
 static bool placeNeighbor(ReflowRect &neighbor, const ReflowRect &anchor, bool allowCorner);
 static LONG alignPerpendicular(bool anchorChanged, bool neighborChanged, LONG anchorOldStart, LONG anchorOldSize,
                                LONG anchorNewStart, LONG anchorNewSize, LONG neighborOldStart, LONG neighborOldSize,
                                LONG neighborNewSize, bool preferTrailingWhenFlush);
-static bool nearlyEqual(LONG first, LONG second, LONG tolerance);
+static bool isNearlyEqual(LONG first, LONG second, LONG tolerance);
 static void pinResizedToStackPartners(vector<ReflowRect> &layout);
 static void compactStackedGroups(vector<ReflowRect> &layout);
 
@@ -91,6 +91,76 @@ jobjectArray captureDisplayArrangement(JNIEnv *env) {
 }
 
 /**
+ * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
+ * resolution or orientation change so preserveArrangement can rebuild the arrangement around it.
+ *
+ * @return The stable ID, source-mode position, and source-mode size of each active display
+ */
+static vector<DisplayRect> captureDisplayRects() {
+    vector<DisplayRect> rects;
+    vector<DISPLAYCONFIG_PATH_INFO> paths;
+    vector<DISPLAYCONFIG_MODE_INFO> modes;
+
+    if (!queryActiveDisplayConfig(paths, modes)) {
+        return rects;
+    }
+
+    rects.reserve(paths.size());
+
+    for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
+        if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0) {
+            continue;
+        }
+
+        UINT32 sourceModeIdx = path.sourceInfo.modeInfoIdx;
+
+        if (sourceModeIdx == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || sourceModeIdx >= modes.size() ||
+            modes[sourceModeIdx].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
+            continue;
+        }
+
+        string stableId = readStableId(path.targetInfo);
+
+        if (stableId.empty()) {
+            continue;
+        }
+
+        const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIdx].sourceMode;
+
+        // The source mode is always the unrotated native size, so swap by rotation to get the on-desktop footprint
+        LONG width = (LONG) source.width;
+        LONG height = (LONG) source.height;
+        toDesktopFootprint(path.targetInfo.rotation, width, height);
+
+        rects.push_back({stableId, source.position, (UINT32) width, (UINT32) height});
+    }
+
+    return rects;
+}
+
+/**
+ * Converts a display's unrotated source-mode size to its on-desktop footprint. The CCD source mode always reports the
+ * native (unrotated) size while rotation lives on the target, so a 90°/270° rotation swaps width and height to give the
+ * footprint the desktop layout actually occupies.
+ *
+ * @param rotation
+ *            - The target rotation (a DISPLAYCONFIG_ROTATION value) applied to the display
+ * @param width
+ *            - The source-mode width, swapped with height in place for a 90°/270° rotation
+ * @param height
+ *            - The source-mode height, swapped with width in place for a 90°/270° rotation
+ */
+static void toDesktopFootprint(UINT32 rotation, LONG &width, LONG &height) {
+    if (rotation != DISPLAYCONFIG_ROTATION_ROTATE90 && rotation != DISPLAYCONFIG_ROTATION_ROTATE270) {
+        return;
+    }
+
+    LONG swap = width;
+    width = height;
+    height = swap;
+}
+
+/**
  * Reflows the multi-display arrangement from the given snapshot so every display keeps its relative position and
  * alignment after one or more displays were resized. This is the write half; SetDisplay's JNI simply forwards to it.
  *
@@ -145,54 +215,6 @@ void preserveDisplayArrangement(JNIEnv *env, jobjectArray snapshot) {
 }
 
 /**
- * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
- * resolution or orientation change so preserveArrangement can rebuild the arrangement around it.
- *
- * @return The stable ID, source-mode position, and source-mode size of each active display
- */
-static vector<DisplayRect> captureDisplayRects() {
-    vector<DisplayRect> rects;
-    vector<DISPLAYCONFIG_PATH_INFO> paths;
-    vector<DISPLAYCONFIG_MODE_INFO> modes;
-
-    if (!queryActiveCcdConfig(paths, modes)) {
-        return rects;
-    }
-
-    rects.reserve(paths.size());
-
-    for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
-        if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0) {
-            continue;
-        }
-
-        UINT32 sourceModeIdx = path.sourceInfo.modeInfoIdx;
-
-        if (sourceModeIdx == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || sourceModeIdx >= modes.size() ||
-            modes[sourceModeIdx].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
-            continue;
-        }
-
-        string stableId = stableIdForTarget(path.targetInfo);
-
-        if (stableId.empty()) {
-            continue;
-        }
-
-        const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIdx].sourceMode;
-
-        // The source mode is always the unrotated native size, so swap by rotation to get the on-desktop footprint
-        LONG width = (LONG) source.width;
-        LONG height = (LONG) source.height;
-        effectiveFootprint(path.targetInfo.rotation, width, height);
-
-        rects.push_back({stableId, source.position, (UINT32) width, (UINT32) height});
-    }
-
-    return rects;
-}
-
-/**
  * Preserves the multi-display arrangement after a resolution or orientation change resized one or more displays. It
  * anchors the primary at the desktop origin and rebuilds the rest so every display keeps its relative position and
  * alignment.
@@ -209,7 +231,7 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
-    if (!queryActiveCcdConfig(paths, modes)) {
+    if (!queryActiveDisplayConfig(paths, modes)) {
         return;
     }
 
@@ -246,13 +268,13 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
             continue;
         }
 
-        string stableId = stableIdForTarget(path.targetInfo);
+        string stableId = readStableId(path.targetInfo);
         const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIdx].sourceMode;
 
         // Compare footprints, not raw source sizes, so an orientation flip (which does not resize the source) registers
         LONG newWidth = (LONG) source.width;
         LONG newHeight = (LONG) source.height;
-        effectiveFootprint(path.targetInfo.rotation, newWidth, newHeight);
+        toDesktopFootprint(path.targetInfo.rotation, newWidth, newHeight);
 
         for (ReflowRect &rect : layout) {
             if (rect.stableId != stableId) {
@@ -366,7 +388,7 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
     // Keep every display's persisted scaling, since the active paths report the scaling Windows is effectively doing
     vector<DISPLAYCONFIG_PATH_INFO> persistedScalingPaths = paths;
 
-    if (applyPersistedScaling(persistedScalingPaths, getDisplayConfig()) &&
+    if (restorePersistedScaling(persistedScalingPaths, queryDatabaseDisplayConfig()) &&
         SetDisplayConfig(pathCount, persistedScalingPaths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS) ==
             ERROR_SUCCESS) {
         return;
@@ -378,28 +400,6 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
     }
 
     SetDisplayConfig(pathCount, paths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS | SDC_ALLOW_CHANGES);
-}
-
-/**
- * Converts a display's unrotated source-mode size to its on-desktop footprint. The CCD source mode always reports the
- * native (unrotated) size while rotation lives on the target, so a 90°/270° rotation swaps width and height to give the
- * footprint the desktop layout actually occupies.
- *
- * @param rotation
- *            - The target rotation (a DISPLAYCONFIG_ROTATION value) applied to the display
- * @param width
- *            - The source-mode width, swapped with height in place for a 90°/270° rotation
- * @param height
- *            - The source-mode height, swapped with width in place for a 90°/270° rotation
- */
-static void effectiveFootprint(UINT32 rotation, LONG &width, LONG &height) {
-    if (rotation != DISPLAYCONFIG_ROTATION_ROTATE90 && rotation != DISPLAYCONFIG_ROTATION_ROTATE270) {
-        return;
-    }
-
-    LONG swap = width;
-    width = height;
-    height = swap;
 }
 
 /**
@@ -522,8 +522,8 @@ static LONG alignPerpendicular(bool anchorChanged, bool neighborChanged, LONG an
         LONG neighborOldCenter = 2 * neighborOldStart + neighborOldSize;
         LONG anchorOldCenter = 2 * anchorOldStart + anchorOldSize;
 
-        bool leadingAligned = nearlyEqual(neighborOldStart, anchorOldStart, ALIGNMENT_TOLERANCE_PX);
-        bool trailingAligned = nearlyEqual(neighborOldEnd, anchorOldEnd, ALIGNMENT_TOLERANCE_PX);
+        bool leadingAligned = isNearlyEqual(neighborOldStart, anchorOldStart, ALIGNMENT_TOLERANCE_PX);
+        bool trailingAligned = isNearlyEqual(neighborOldEnd, anchorOldEnd, ALIGNMENT_TOLERANCE_PX);
 
         if (preferTrailingWhenFlush && leadingAligned && trailingAligned) {
             // Both edges were flush (same size): keep trailing edges aligned so a grown display stays bottom aligned
@@ -534,7 +534,7 @@ static LONG alignPerpendicular(bool anchorChanged, bool neighborChanged, LONG an
         } else if (trailingAligned) {
             // Trailing-edge-aligned (bottom or right): keep the trailing edges flush regardless of the sizes
             result = (anchorNewStart + anchorNewSize) - neighborNewSize;
-        } else if (nearlyEqual(neighborOldCenter, anchorOldCenter, 2 * ALIGNMENT_TOLERANCE_PX)) {
+        } else if (isNearlyEqual(neighborOldCenter, anchorOldCenter, 2 * ALIGNMENT_TOLERANCE_PX)) {
             // Centered on the anchor (doubled tolerance matches the doubled centers): keep it centered in the new span
             result = anchorNewStart + (anchorNewSize - neighborNewSize) / 2;
         } else if (neighborOldCenter < anchorOldCenter) {
@@ -581,7 +581,7 @@ static LONG alignPerpendicular(bool anchorChanged, bool neighborChanged, LONG an
  *
  * @return Whether the two coordinates are within tolerance
  */
-static bool nearlyEqual(LONG first, LONG second, LONG tolerance) {
+static bool isNearlyEqual(LONG first, LONG second, LONG tolerance) {
     return (first - second <= tolerance) && (second - first <= tolerance);
 }
 
@@ -616,22 +616,23 @@ static void pinResizedToStackPartners(vector<ReflowRect> &layout) {
             bool verticalOverlap =
                 partner.oldTop < member.oldTop + member.oldHeight && member.oldTop < partner.oldTop + partner.oldHeight;
 
-            if (horizontalOverlap && nearlyEqual(partner.oldTop + partner.oldHeight, member.oldTop, GAP_TOLERANCE_PX) &&
+            if (horizontalOverlap &&
+                isNearlyEqual(partner.oldTop + partner.oldHeight, member.oldTop, GAP_TOLERANCE_PX) &&
                 member.newTop < partner.newTop + partner.newHeight) {
                 // Partner sits directly above and the member rode up into it, so flush the member below the partner
                 member.newTop = partner.newTop + partner.newHeight;
             } else if (horizontalOverlap &&
-                       nearlyEqual(member.oldTop + member.oldHeight, partner.oldTop, GAP_TOLERANCE_PX) &&
+                       isNearlyEqual(member.oldTop + member.oldHeight, partner.oldTop, GAP_TOLERANCE_PX) &&
                        member.newTop + member.newHeight > partner.newTop) {
                 // Partner sits directly below and the member grew down into it, so flush the member above the partner
                 member.newTop = partner.newTop - member.newHeight;
             } else if (verticalOverlap &&
-                       nearlyEqual(partner.oldLeft + partner.oldWidth, member.oldLeft, GAP_TOLERANCE_PX) &&
+                       isNearlyEqual(partner.oldLeft + partner.oldWidth, member.oldLeft, GAP_TOLERANCE_PX) &&
                        member.newLeft < partner.newLeft + partner.newWidth) {
                 // Partner sits directly left and the member rode into it, so flush the member to the partner's right
                 member.newLeft = partner.newLeft + partner.newWidth;
             } else if (verticalOverlap &&
-                       nearlyEqual(member.oldLeft + member.oldWidth, partner.oldLeft, GAP_TOLERANCE_PX) &&
+                       isNearlyEqual(member.oldLeft + member.oldWidth, partner.oldLeft, GAP_TOLERANCE_PX) &&
                        member.newLeft + member.newWidth > partner.newLeft) {
                 // Partner sits directly right and the member grew into it, so flush the member to the partner's left
                 member.newLeft = partner.newLeft - member.newWidth;
@@ -736,7 +737,7 @@ static void compactStackedGroups(vector<ReflowRect> &layout) {
                  */
                 LONG prevEnd = vertical ? prev.oldTop + prev.oldHeight : prev.oldLeft + prev.oldWidth;
                 LONG curStart = vertical ? cur.oldTop : cur.oldLeft;
-                bool flush = nearlyEqual(curStart, prevEnd, GAP_TOLERANCE_PX);
+                bool flush = isNearlyEqual(curStart, prevEnd, GAP_TOLERANCE_PX);
 
                 if (!flush) {
                     singleFlushRun = false;

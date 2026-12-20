@@ -23,13 +23,24 @@
 
 using namespace std;
 
+static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGeometry,
+                                                    vector<int> *rotationsOut = nullptr);
+static UINT32 readGdiNumber(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo);
+static vector<string> queryKnownDisplaysByNumber();
+
+/**
+ * Sentinel returned when a source's GDI device number cannot be resolved, so such displays sort after every resolvable
+ * one and numbering never regresses.
+ */
+static constexpr UINT32 GDI_NUMBER_UNRESOLVED = 0xFFFFFFFFu;
+
 /**
  * Queries the full persisted display configuration (QDC_DATABASE_CURRENT), including inactive displays, into an owning
  * DisplayConfig.
  *
  * @return The display paths and modes for the current configuration, or an empty configuration on failure
  */
-DisplayConfig getDisplayConfig() {
+DisplayConfig queryDatabaseDisplayConfig() {
     DisplayConfig displayConfig = {};
     displayConfig.numPathInfoArrayElements = 0;
     displayConfig.numModeInfoArrayElements = 0;
@@ -73,7 +84,7 @@ DisplayConfig getDisplayConfig() {
  *
  * @return Stable display IDs for devices attached to the desktop
  */
-vector<string> getEnumDisplayDevicesDisplayIds() {
+vector<string> queryEnumDisplayDevicesIds() {
     DISPLAY_DEVICE displayDevice;
     SecureZeroMemory(&displayDevice, sizeof(DISPLAY_DEVICE));
     displayDevice.cb = sizeof(displayDevice);
@@ -98,57 +109,19 @@ vector<string> getEnumDisplayDevicesDisplayIds() {
 }
 
 /**
- * Sentinel returned when a source's GDI device number cannot be resolved, so such displays sort after every
- * resolvable one and numbering never regresses.
- */
-static constexpr UINT32 GDI_NUMBER_UNRESOLVED = 0xFFFFFFFFu;
-
-/**
- * Reads the GDI device number of a path's source: the trailing integer of its \\.\DISPLAYn name. Windows Display
- * Settings orders and numbers displays by this value, and it resolves even for inactive retained displays, making it
- * the correct ordering key where target ids do not follow the on-screen order (for example a virtual-display adapter).
+ * Gets stable IDs for the currently visible displays via QDC_ONLY_ACTIVE_PATHS, falling back to QDC_DATABASE_CURRENT.
+ * Displays are ordered by ascending target id, matching how Windows Display Settings orders displays.
  *
- * @param sourceInfo
- *            - The path source to resolve
- *
- * @return The GDI device number, or GDI_NUMBER_UNRESOLVED if the name is unavailable
+ * @return Stable display IDs for the currently visible displays
  */
-static UINT32 gdiNumberForSource(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME sourceName = {};
-    sourceName.header.adapterId = sourceInfo.adapterId;
-    sourceName.header.id = sourceInfo.id;
-    sourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-    sourceName.header.size = sizeof(sourceName);
+vector<string> queryVisibleDisplayIds() {
+    vector<string> displayIds = queryVisibleDisplaysWithFlags(QDC_ONLY_ACTIVE_PATHS, false);
 
-    if (DisplayConfigGetDeviceInfo(&sourceName.header) != ERROR_SUCCESS) {
-        return GDI_NUMBER_UNRESOLVED;
+    if (!displayIds.empty()) {
+        return displayIds;
     }
 
-    // Walk to the end of the name, then back over its trailing digits to isolate the \\.\DISPLAYn index
-    const wchar_t *name = sourceName.viewGdiDeviceName;
-    size_t end = 0;
-
-    while (name[end] != L'\0') {
-        end++;
-    }
-
-    size_t start = end;
-
-    while (start > 0 && name[start - 1] >= L'0' && name[start - 1] <= L'9') {
-        start--;
-    }
-
-    if (start == end) {
-        return GDI_NUMBER_UNRESOLVED;
-    }
-
-    UINT32 number = 0;
-
-    for (size_t i = start; i < end; i++) {
-        number = number * 10 + (UINT32) (name[i] - L'0');
-    }
-
-    return number;
+    return queryVisibleDisplaysWithFlags(QDC_DATABASE_CURRENT, false);
 }
 
 /**
@@ -165,8 +138,7 @@ static UINT32 gdiNumberForSource(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInf
  *
  * @return The stable IDs of the visible displays, or their signatures when includeGeometry is set
  */
-static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGeometry,
-                                                    vector<int> *rotationsOut = nullptr) {
+static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGeometry, vector<int> *rotationsOut) {
     vector<string> visible;
     vector<VisibleDisplay> entries;
 
@@ -211,7 +183,7 @@ static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGe
      * The active paths report identity scaling while Windows scales through the desktop image, so a signature reads the
      * scaling mode that was set from the persisted configuration, queried once per check rather than once per display
      */
-    DisplayConfig databaseConfig = includeGeometry ? getDisplayConfig() : DisplayConfig{};
+    DisplayConfig databaseConfig = includeGeometry ? queryDatabaseDisplayConfig() : DisplayConfig{};
 
     for (UINT32 i = 0; i < queryPath; i++) {
         const auto &path = pathArray[i];
@@ -242,7 +214,7 @@ static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGe
             continue;
         }
 
-        string entry = stableIdForTarget(path.targetInfo);
+        string entry = readStableId(path.targetInfo);
 
         if (entry.empty()) {
             continue;
@@ -253,7 +225,7 @@ static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGe
             entry += "|" + to_string(src.width) + "x" + to_string(src.height);
 
             // Exact refresh rate rational so a refresh-rate-only change is reflected in the signature
-            DISPLAYCONFIG_RATIONAL refreshRate = pathRefreshRate(path, modeArray, queryMode);
+            DISPLAYCONFIG_RATIONAL refreshRate = readRefreshRate(path, modeArray, queryMode);
             entry += "|f" + to_string(refreshRate.Numerator) + "/" + to_string(refreshRate.Denominator);
 
             // Relative current DPI scale index so a DPI scale change is reflected in the signature
@@ -268,14 +240,14 @@ static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGe
             }
 
             // Persisted scaling mode so a scaling-only change is reflected in the signature
-            entry += "|s" + to_string((int) persistedScaling(databaseConfig, path.targetInfo));
+            entry += "|s" + to_string((int) readPersistedScaling(databaseConfig, path.targetInfo));
 
             // Rotation and desktop position so an orientation or arrangement change is reflected in the signature
             entry += "|r" + to_string((int) path.targetInfo.rotation) + "|" + to_string(src.position.x) + "," +
                      to_string(src.position.y);
         }
 
-        entries.push_back({gdiNumberForSource(path.sourceInfo), entry, (int) path.targetInfo.rotation});
+        entries.push_back({readGdiNumber(path.sourceInfo), entry, (int) path.targetInfo.rotation});
     }
 
     delete[] pathArray;
@@ -304,28 +276,60 @@ static vector<string> queryVisibleDisplaysWithFlags(UINT32 flags, bool includeGe
 }
 
 /**
- * Gets stable IDs for the currently visible displays via QDC_ONLY_ACTIVE_PATHS, falling back to QDC_DATABASE_CURRENT.
- * Displays are ordered by ascending target id, matching how Windows Display Settings orders displays.
+ * Reads the GDI device number of a path's source: the trailing integer of its \\.\DISPLAYn name. Windows Display
+ * Settings orders and numbers displays by this value, and it resolves even for inactive retained displays, making it
+ * the correct ordering key where target ids do not follow the on-screen order (for example a virtual-display adapter).
  *
- * @return Stable display IDs for the currently visible displays
+ * @param sourceInfo
+ *            - The path source to resolve
+ *
+ * @return The GDI device number, or GDI_NUMBER_UNRESOLVED if the name is unavailable
  */
-vector<string> getVisibleDisplayIds() {
-    vector<string> displayIds = queryVisibleDisplaysWithFlags(QDC_ONLY_ACTIVE_PATHS, false);
+static UINT32 readGdiNumber(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME sourceName = {};
+    sourceName.header.adapterId = sourceInfo.adapterId;
+    sourceName.header.id = sourceInfo.id;
+    sourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+    sourceName.header.size = sizeof(sourceName);
 
-    if (!displayIds.empty()) {
-        return displayIds;
+    if (DisplayConfigGetDeviceInfo(&sourceName.header) != ERROR_SUCCESS) {
+        return GDI_NUMBER_UNRESOLVED;
     }
 
-    return queryVisibleDisplaysWithFlags(QDC_DATABASE_CURRENT, false);
+    // Walk to the end of the name, then back over its trailing digits to isolate the \\.\DISPLAYn index
+    const wchar_t *name = sourceName.viewGdiDeviceName;
+    size_t end = 0;
+
+    while (name[end] != L'\0') {
+        end++;
+    }
+
+    size_t start = end;
+
+    while (start > 0 && name[start - 1] >= L'0' && name[start - 1] <= L'9') {
+        start--;
+    }
+
+    if (start == end) {
+        return GDI_NUMBER_UNRESOLVED;
+    }
+
+    UINT32 number = 0;
+
+    for (size_t i = start; i < end; i++) {
+        number = number * 10 + (UINT32) (name[i] - L'0');
+    }
+
+    return number;
 }
 
 /**
  * Gets each visible display's orientation, in the same order and with the same visibility filtering as
- * getVisibleDisplayIds, so the returned rotation at a given index belongs to that same visible display.
+ * queryVisibleDisplayIds, so the returned rotation at a given index belongs to that same visible display.
  *
- * @return The rotation of each visible display, aligned index-for-index with getVisibleDisplayIds
+ * @return The rotation of each visible display, aligned index-for-index with queryVisibleDisplayIds
  */
-vector<int> getVisibleDisplayOrientations() {
+vector<int> queryVisibleDisplayOrientations() {
     vector<int> rotations;
     queryVisibleDisplaysWithFlags(QDC_ONLY_ACTIVE_PATHS, false, &rotations);
 
@@ -340,12 +344,50 @@ vector<int> getVisibleDisplayOrientations() {
 }
 
 /**
+ * Gets the Windows Display Settings number of each given visible display. Each number is the display's rank among the
+ * displays Windows still knows (active or retained after a disconnect). Taking the visible IDs as input avoids
+ * re-querying them and keeps the result aligned with the caller's list. Falls back to a compact 1..N whenever a visible
+ * display is missing from the ranking, so numbering never regresses.
+ *
+ * @param visibleIds
+ *            - The visible display IDs to number, typically from queryVisibleDisplayIds
+ *
+ * @return The Windows display number of each given visible display, index-for-index with visibleIds
+ */
+vector<int> queryVisibleDisplayNumbers(const vector<string> &visibleIds) {
+    vector<string> ranking = queryKnownDisplaysByNumber();
+    vector<int> numbers(visibleIds.size(), 0);
+    bool complete = !ranking.empty();
+
+    for (size_t i = 0; i < visibleIds.size(); i++) {
+        for (size_t rank = 0; rank < ranking.size(); rank++) {
+            if (ranking[rank] == visibleIds[i]) {
+                numbers[i] = (int) rank + 1;
+                break;
+            }
+        }
+
+        if (numbers[i] == 0) {
+            complete = false;
+        }
+    }
+
+    if (!complete) {
+        for (size_t i = 0; i < numbers.size(); i++) {
+            numbers[i] = (int) i + 1;
+        }
+    }
+
+    return numbers;
+}
+
+/**
  * Ranks the displays Windows still knows by ascending GDI device number, returning their stable IDs in that order. A
  * display's 1-based position here is the number Windows Display Settings shows for it.
  *
  * @return The stable IDs of the known displays, ordered by ascending GDI device number
  */
-static vector<string> knownDisplaysByNumber() {
+static vector<string> queryKnownDisplaysByNumber() {
     vector<string> ordered;
 
     // QDC_ALL_PATHS keeps a disconnected display as an inactive path, so its retained slot preserves Windows' gaps
@@ -402,9 +444,9 @@ static vector<string> knownDisplaysByNumber() {
         seenTargets.push_back({adapterKey, target.id});
 
         // A target Windows no longer keeps a name for is a stale spare slot, not a known display, so skip it
-        string displayId = stableIdForTarget(target);
+        string displayId = readStableId(target);
 
-        UINT32 gdiNumber = gdiNumberForSource(pathArray[i].sourceInfo);
+        UINT32 gdiNumber = readGdiNumber(pathArray[i].sourceInfo);
 
         if (displayId.empty()) {
             continue;
@@ -445,59 +487,21 @@ static vector<string> knownDisplaysByNumber() {
 }
 
 /**
- * Gets the Windows Display Settings number of each given visible display. Each number is the display's rank among the
- * displays Windows still knows (active or retained after a disconnect). Taking the visible IDs as input avoids
- * re-querying them and keeps the result aligned with the caller's list. Falls back to a compact 1..N whenever a visible
- * display is missing from the ranking, so numbering never regresses.
- *
- * @param visibleIds
- *            - The visible display IDs to number, typically from getVisibleDisplayIds
- *
- * @return The Windows display number of each given visible display, index-for-index with visibleIds
- */
-vector<int> getVisibleDisplayNumbers(const vector<string> &visibleIds) {
-    vector<string> ranking = knownDisplaysByNumber();
-    vector<int> numbers(visibleIds.size(), 0);
-    bool complete = !ranking.empty();
-
-    for (size_t i = 0; i < visibleIds.size(); i++) {
-        for (size_t rank = 0; rank < ranking.size(); rank++) {
-            if (ranking[rank] == visibleIds[i]) {
-                numbers[i] = (int) rank + 1;
-                break;
-            }
-        }
-
-        if (numbers[i] == 0) {
-            complete = false;
-        }
-    }
-
-    if (!complete) {
-        for (size_t i = 0; i < numbers.size(); i++) {
-            numbers[i] = (int) i + 1;
-        }
-    }
-
-    return numbers;
-}
-
-/**
  * Gets per-display mode signatures for the visible displays, using the same active-then-database fallback as
- * getVisibleDisplayIds, then appends each display's Windows display number. Including the display number lets the
+ * queryVisibleDisplayIds, then appends each display's Windows display number. Including the display number lets the
  * change notifier catch a numbering shift even when the active set is unchanged and a display is in the "Disconnect
  * this display" state.
  *
  * @return Signatures for the currently visible displays, each suffixed with its Windows display number
  */
-vector<string> getVisibleDisplaySignatures() {
+vector<string> queryVisibleDisplaySignatures() {
     vector<string> signatures = queryVisibleDisplaysWithFlags(QDC_ONLY_ACTIVE_PATHS, true);
 
     if (signatures.empty()) {
         signatures = queryVisibleDisplaysWithFlags(QDC_DATABASE_CURRENT, true);
     }
 
-    vector<string> ranking = knownDisplaysByNumber();
+    vector<string> ranking = queryKnownDisplaysByNumber();
 
     for (string &signature : signatures) {
         // The signature starts with the stable ID (no '|' in it), so match it against the known-display ranking
@@ -525,8 +529,8 @@ vector<string> getVisibleDisplaySignatures() {
  *
  * @return The index, or 0 if not found
  */
-int getEnumDisplayDevicesDisplayIdIndex(const string &displayId) {
-    vector<string> displayIds = getEnumDisplayDevicesDisplayIds();
+int findEnumDisplayDevicesIndex(const string &displayId) {
+    vector<string> displayIds = queryEnumDisplayDevicesIds();
 
     for (int i = 0; i < (int) displayIds.size(); i++) {
         const string &coreId = displayIds[i];
@@ -553,7 +557,7 @@ int getEnumDisplayDevicesDisplayIdIndex(const string &displayId) {
  */
 int findPathForDisplay(const DisplayConfig &displayConfig, const string &stableId) {
     for (UINT32 i = 0; i < displayConfig.numPathInfoArrayElements; i++) {
-        if (stableIdForTarget(displayConfig.pathInfoArray[i].targetInfo) == stableId) {
+        if (readStableId(displayConfig.pathInfoArray[i].targetInfo) == stableId) {
             return (int) i;
         }
     }
@@ -574,7 +578,7 @@ int findPathForDisplay(const DisplayConfig &displayConfig, const string &stableI
  * @return A normalized, stable display ID
  */
 string buildStableDisplayId(const wstring &monitorDevicePath, const wstring &friendlyName) {
-    string path = wStrToStr(monitorDevicePath);
+    string path = toUtf8String(monitorDevicePath);
 
     // Drop the constant \\?\DISPLAY# boilerplate so the ID keeps only distinguishing parts and stays readable
     if (path.rfind("\\\\?\\", 0) == 0) {
@@ -646,7 +650,7 @@ string buildStableDisplayId(const wstring &monitorDevicePath, const wstring &fri
  *
  * @return The UTF-8 string, or empty on failure
  */
-string wStrToStr(const wstring &wideString) {
+string toUtf8String(const wstring &wideString) {
     if (wideString.empty()) {
         return string();
     }
@@ -672,7 +676,7 @@ string wStrToStr(const wstring &wideString) {
  *
  * @return The stable display ID, or empty if it could not be resolved
  */
-string stableIdForTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
+string readStableId(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
     DISPLAYCONFIG_TARGET_DEVICE_NAME target = {};
     target.header.adapterId = targetInfo.adapterId;
     target.header.id = targetInfo.id;
@@ -695,7 +699,7 @@ string stableIdForTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
  *
  * @return The GDI device name, or empty if it could not be resolved
  */
-wstring sourceGdiDeviceName(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
+wstring readGdiDeviceName(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
     DISPLAYCONFIG_SOURCE_DEVICE_NAME sourceName = {};
     sourceName.header.adapterId = sourceInfo.adapterId;
     sourceName.header.id = sourceInfo.id;
@@ -721,7 +725,7 @@ wstring sourceGdiDeviceName(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo) {
  *
  * @return The path's refresh rate, or the target mode's vertical sync frequency when the path leaves it unspecified
  */
-DISPLAYCONFIG_RATIONAL pathRefreshRate(const DISPLAYCONFIG_PATH_INFO &path, const DISPLAYCONFIG_MODE_INFO *modes,
+DISPLAYCONFIG_RATIONAL readRefreshRate(const DISPLAYCONFIG_PATH_INFO &path, const DISPLAYCONFIG_MODE_INFO *modes,
                                        UINT32 numModes) {
     DISPLAYCONFIG_RATIONAL refreshRate = path.targetInfo.refreshRate;
     UINT32 targetModeIndex = path.targetInfo.modeInfoIdx;
@@ -746,8 +750,8 @@ DISPLAYCONFIG_RATIONAL pathRefreshRate(const DISPLAYCONFIG_PATH_INFO &path, cons
  *
  * @return The persisted scaling mode, or the active path's scaling when the display has none persisted
  */
-DISPLAYCONFIG_SCALING persistedScaling(const DisplayConfig &databaseConfig,
-                                       const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
+DISPLAYCONFIG_SCALING readPersistedScaling(const DisplayConfig &databaseConfig,
+                                           const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
     for (UINT32 i = 0; i < databaseConfig.numPathInfoArrayElements; i++) {
         const DISPLAYCONFIG_PATH_TARGET_INFO &databaseTarget = databaseConfig.pathInfoArray[i].targetInfo;
 
@@ -772,11 +776,11 @@ DISPLAYCONFIG_SCALING persistedScaling(const DisplayConfig &databaseConfig,
  *
  * @return Whether any path's scaling changed
  */
-bool applyPersistedScaling(vector<DISPLAYCONFIG_PATH_INFO> &paths, const DisplayConfig &databaseConfig) {
+bool restorePersistedScaling(vector<DISPLAYCONFIG_PATH_INFO> &paths, const DisplayConfig &databaseConfig) {
     bool changed = false;
 
     for (DISPLAYCONFIG_PATH_INFO &path : paths) {
-        DISPLAYCONFIG_SCALING scaling = persistedScaling(databaseConfig, path.targetInfo);
+        DISPLAYCONFIG_SCALING scaling = readPersistedScaling(databaseConfig, path.targetInfo);
 
         if (path.targetInfo.scaling != scaling) {
             path.targetInfo.scaling = scaling;
@@ -797,7 +801,7 @@ bool applyPersistedScaling(vector<DISPLAYCONFIG_PATH_INFO> &paths, const Display
  *
  * @return Whether the query succeeded
  */
-bool queryActiveCcdConfig(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONFIG_MODE_INFO> &modes) {
+bool queryActiveDisplayConfig(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONFIG_MODE_INFO> &modes) {
     UINT32 numPath = 0;
     UINT32 numMode = 0;
 
@@ -837,7 +841,7 @@ int findActivePathForDisplay(const vector<DISPLAYCONFIG_PATH_INFO> &paths, const
             continue;
         }
 
-        if (stableIdForTarget(path.targetInfo) == stableId) {
+        if (readStableId(path.targetInfo) == stableId) {
             return (int) i;
         }
     }
@@ -865,8 +869,8 @@ int findActivePathForDisplay(const vector<DISPLAYCONFIG_PATH_INFO> &paths, const
  *
  * @return Whether the path has a valid source mode to set
  */
-bool setCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONFIG_MODE_INFO> &modes, int pathIndex,
-                      UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate) {
+bool updateCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONFIG_MODE_INFO> &modes, int pathIndex,
+                         UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate) {
     DISPLAYCONFIG_PATH_INFO &path = paths[pathIndex];
     UINT32 sourceModeIdx = path.sourceInfo.modeInfoIdx;
 
@@ -912,7 +916,7 @@ bool setCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONF
  */
 LONG submitCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> paths, vector<DISPLAYCONFIG_MODE_INFO> modes, int pathIndex,
                          UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate, UINT32 flags) {
-    if (!setCcdSourceMode(paths, modes, pathIndex, width, height, refreshRate)) {
+    if (!updateCcdSourceMode(paths, modes, pathIndex, width, height, refreshRate)) {
         return ERROR_INVALID_PARAMETER;
     }
 

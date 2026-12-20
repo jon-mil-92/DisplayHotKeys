@@ -25,7 +25,7 @@ import com.dhk.display.DisplayConfig;
 import com.dhk.input.NativeKeyEvent;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayMode;
-import com.dhk.model.DpiScaleStep;
+import com.dhk.model.DisplayAction;
 import com.dhk.overlay.DisplayInfoOverlay;
 
 /**
@@ -95,6 +95,7 @@ public class SettingsValidator {
         validateCloseToTray();
         validateRunOnStartup();
         validateAutoShowInfoOverlay();
+        validateSyncHdr();
         validateLinkDpiScales();
         validateInfoOverlayPosition();
         validateInfoOverlayScale();
@@ -268,6 +269,18 @@ public class SettingsValidator {
         if (autoShowInfoOverlay == null
                 || !(autoShowInfoOverlay.equals("false") || autoShowInfoOverlay.equals("true"))) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.AUTO_SHOW_INFO_OVERLAY_PROPERTY, false);
+        }
+    }
+
+    /**
+     * Validates the value for the syncHdr property from the settings file. If the value is not a string representation
+     * of a boolean, then it writes the default value, true, for the syncHdr property.
+     */
+    private void validateSyncHdr() {
+        String syncHdr = ini.get(SettingsManager.APPLICATION_SECTION, SettingsManager.SYNC_HDR_PROPERTY);
+
+        if (syncHdr == null || !(syncHdr.equals("false") || syncHdr.equals("true"))) {
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.SYNC_HDR_PROPERTY, true);
         }
     }
 
@@ -533,8 +546,8 @@ public class SettingsValidator {
     }
 
     /**
-     * Validates the hot key of every slot and DPI scale step of every display, and then the global hot keys. Each hot
-     * key is held in its own section with the same property names, so all of them are validated the same way.
+     * Validates the hot key of every slot and action of every display, and then the global hot keys. Each hot key is
+     * held in its own section with the same property names, so all of them are validated the same way.
      */
     private void validateHotKeys() {
         for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
@@ -544,15 +557,15 @@ public class SettingsValidator {
                 validateHotKey(SettingsManager.slotSection(displayId, slotId));
             }
 
-            for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-                validateHotKey(SettingsManager.dpiScaleHotKeySection(displayId, dpiScaleStep));
+            for (DisplayAction action : DisplayAction.values()) {
+                validateHotKey(SettingsManager.actionHotKeySection(displayId, action));
             }
         }
 
         validateHotKey(SettingsManager.DISPLAY_INFO_HOT_KEY_SECTION);
 
-        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-            validateHotKey(SettingsManager.globalDpiScaleHotKeySection(dpiScaleStep));
+        for (DisplayAction action : DisplayAction.values()) {
+            validateHotKey(SettingsManager.globalActionHotKeySection(action));
         }
     }
 

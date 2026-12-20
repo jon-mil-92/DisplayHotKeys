@@ -16,7 +16,7 @@ package com.dhk.model;
 
 /**
  * The immutable settings currently in effect on a connected display: the same display mode, DPI scale percentage,
- * scaling mode, and orientation mode a slot holds, plus where the display sits on the desktop.
+ * scaling mode, and orientation mode a slot holds, plus where the display sits on the desktop and its HDR state.
  *
  * @author Jonathan R. Miller
  */
@@ -28,6 +28,7 @@ public class ActiveDisplaySettings {
     private final int orientationMode;
     private final int desktopX;
     private final int desktopY;
+    private final HdrState hdrState;
 
     /**
      * Constructor for the {@link ActiveDisplaySettings} class.
@@ -45,15 +46,18 @@ public class ActiveDisplaySettings {
      *            - The desktop x-coordinate of the display's top-left corner, in physical pixels
      * @param desktopY
      *            - The desktop y-coordinate of the display's top-left corner, in physical pixels
+     * @param hdrState
+     *            - The state of the display's Windows "Use HDR" setting
      */
     public ActiveDisplaySettings(DisplayMode displayMode, int dpiScalePercentage, int scalingMode, int orientationMode,
-            int desktopX, int desktopY) {
+            int desktopX, int desktopY, HdrState hdrState) {
         this.displayMode = displayMode;
         this.dpiScalePercentage = dpiScalePercentage;
         this.scalingMode = scalingMode;
         this.orientationMode = orientationMode;
         this.desktopX = desktopX;
         this.desktopY = desktopY;
+        this.hdrState = hdrState;
     }
 
     /**
@@ -108,6 +112,15 @@ public class ActiveDisplaySettings {
      */
     public int getDesktopY() {
         return desktopY;
+    }
+
+    /**
+     * Gets the state of the display's Windows "Use HDR" setting.
+     *
+     * @return The HDR state of the display
+     */
+    public HdrState getHdrState() {
+        return hdrState;
     }
 
 }

@@ -166,7 +166,7 @@ public class SystemTrayIcon {
      *
      * @return The icon width and height in pixels, or null when the size is unavailable
      */
-    private native int[] nativeGetIconSize();
+    private native int[] nativeQueryIconSize();
 
     /**
      * Defines a JNI function to set the items and style of the menu the native layer shows for the icon.
@@ -291,7 +291,7 @@ public class SystemTrayIcon {
      * @return The icon size, with the width and height in the bounds' width and height
      */
     private Rectangle resolveIconSize() {
-        int[] nativeSize = nativeGetIconSize();
+        int[] nativeSize = nativeQueryIconSize();
 
         if (nativeSize == null || nativeSize.length < 2 || nativeSize[0] <= 0 || nativeSize[1] <= 0) {
             return new Rectangle(0, 0, DEFAULT_ICON_SIZE, DEFAULT_ICON_SIZE);

@@ -100,14 +100,14 @@ public class WindowPlacement {
      *
      * @return The GDI device name of the display, or null if the window has no native window
      */
-    private static native String getWindowDisplayName(Window window);
+    private static native String queryWindowDisplayName(Window window);
 
     /**
      * Defines a JNI function to get the name of the primary display.
      *
      * @return The GDI device name of the primary display, or null if it could not be read
      */
-    private static native String getPrimaryDisplayName();
+    private static native String queryPrimaryDisplayName();
 
     /**
      * Defines a JNI function to get the area of the display with the given name.
@@ -117,7 +117,7 @@ public class WindowPlacement {
      *
      * @return The display's DPI, bounds, and working area, or null if no display with that name is attached
      */
-    private static native int[] getDisplayArea(String displayName);
+    private static native int[] queryDisplayArea(String displayName);
 
     /**
      * Defines a JNI function to get the bounds of a frame or dialog.
@@ -127,7 +127,7 @@ public class WindowPlacement {
      *
      * @return The window's bounds, whether it is minimized or maximized, and its DPI, or null without a native window
      */
-    private static native int[] getWindowBounds(Window window);
+    private static native int[] queryWindowBounds(Window window);
 
     /**
      * Defines a JNI function to send a frame or dialog the move and size notifications Windows sends after it moves or
@@ -147,7 +147,7 @@ public class WindowPlacement {
      * @return The GDI device name of the display, or null if it could not be read
      */
     public static String displayNameOf(Window window) {
-        return libraryLoaded ? getWindowDisplayName(window) : null;
+        return libraryLoaded ? queryWindowDisplayName(window) : null;
     }
 
     /**
@@ -168,7 +168,7 @@ public class WindowPlacement {
      * @return The primary display's area, or null if it could not be read
      */
     public static DisplayArea primaryDisplay() {
-        return displayArea(libraryLoaded ? getPrimaryDisplayName() : null);
+        return displayArea(libraryLoaded ? queryPrimaryDisplayName() : null);
     }
 
     /**
@@ -180,7 +180,7 @@ public class WindowPlacement {
      * @return The display's area, or null if no display with that name is attached
      */
     public static DisplayArea displayArea(String displayName) {
-        int[] packedDisplayArea = (libraryLoaded && displayName != null) ? getDisplayArea(displayName) : null;
+        int[] packedDisplayArea = (libraryLoaded && displayName != null) ? queryDisplayArea(displayName) : null;
 
         if (packedDisplayArea == null || packedDisplayArea.length < DISPLAY_AREA_LENGTH) {
             return null;
@@ -200,7 +200,7 @@ public class WindowPlacement {
      * @return The window's bounds, or null if they could not be read
      */
     public static WindowBounds windowBounds(Window window) {
-        int[] packedWindowBounds = libraryLoaded ? getWindowBounds(window) : null;
+        int[] packedWindowBounds = libraryLoaded ? queryWindowBounds(window) : null;
 
         if (packedWindowBounds == null || packedWindowBounds.length < WINDOW_BOUNDS_LENGTH) {
             return null;

@@ -41,6 +41,14 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_preserveDisplayArrangemen
 
 /*
  * Class:     com_dhk_display_SetDisplay
+ * Method:    setHdr
+ * Signature: (Ljava/lang/String;Z)V
+ */
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setHdr
+  (JNIEnv *, jobject, jstring, jboolean);
+
+/*
+ * Class:     com_dhk_display_SetDisplay
  * Method:    setDpiScale
  * Signature: (Ljava/lang/String;I)V
  */

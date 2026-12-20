@@ -44,7 +44,7 @@ public class GetDisplay {
      *
      * @return A flat int array of {width, height, refreshNumerator, refreshDenominator} per supported mode
      */
-    private native int[] enumDisplayModes(String displayId);
+    private native int[] queryDisplayModes(String displayId);
 
     /**
      * Defines a JNI function to get the current orientation of each visible display, aligned index-for-index with
@@ -59,7 +59,7 @@ public class GetDisplay {
      *
      * @return The array of display IDs for the currently visible displays
      */
-    private native String[] enumVisibleDisplayIds();
+    private native String[] queryVisibleDisplayIds();
 
     /**
      * Defines a JNI function to get the Windows Display Settings number of each given visible display, index-for-index
@@ -70,7 +70,7 @@ public class GetDisplay {
      *
      * @return The Windows display number of each given visible display, index-for-index with visibleIds
      */
-    private native int[] enumVisibleDisplayNumbers(String[] visibleIds);
+    private native int[] queryVisibleDisplayNumbers(String[] visibleIds);
 
     /**
      * Defines a JNI function to compute the supported DPI scale percentages for the given resolution.
@@ -82,7 +82,7 @@ public class GetDisplay {
      *
      * @return The array of supported DPI scale percentages for the given resolution
      */
-    private native int[] getSupportedDpiScalePercentages(int width, int height);
+    private native int[] querySupportedDpiScalePercentages(int width, int height);
 
     /**
      * Defines a JNI function to capture the current multi-display arrangement as encoded strings.
@@ -94,7 +94,7 @@ public class GetDisplay {
     /**
      * Defines a JNI function to read the settings currently in effect on each given display, as a flat int array of
      * {width, height, refreshNumerator, refreshDenominator, dpiScalePercentage, scalingMode, orientation, desktopX,
-     * desktopY} records.
+     * desktopY, hdrState} records.
      *
      * @param displayIds
      *            - The IDs of the displays to read the active settings of
@@ -114,7 +114,7 @@ public class GetDisplay {
      * @return A flat int array of {width, height, refreshNumerator, refreshDenominator} per supported mode
      */
     public int[] getDisplayModeRecords(String displayId) {
-        return enumDisplayModes(displayId);
+        return queryDisplayModes(displayId);
     }
 
     /**
@@ -132,7 +132,7 @@ public class GetDisplay {
      * @return The array of display IDs for the currently visible displays
      */
     public String[] getVisibleDisplayIds() {
-        return enumVisibleDisplayIds();
+        return queryVisibleDisplayIds();
     }
 
     /**
@@ -144,7 +144,7 @@ public class GetDisplay {
      * @return The Windows display number of each given visible display, index-for-index with visibleIds
      */
     public int[] getVisibleDisplayNumbers(String[] visibleIds) {
-        return enumVisibleDisplayNumbers(visibleIds);
+        return queryVisibleDisplayNumbers(visibleIds);
     }
 
     /**
@@ -159,7 +159,7 @@ public class GetDisplay {
      * @return The array of supported DPI scale percentages for the given resolution
      */
     public Integer[] getDpiScalePercentages(int width, int height) {
-        int[] supportedDpiScalePercentages = getSupportedDpiScalePercentages(width, height);
+        int[] supportedDpiScalePercentages = querySupportedDpiScalePercentages(width, height);
         Integer[] dpiScalePercentages = new Integer[supportedDpiScalePercentages.length];
 
         for (int i = 0; i < supportedDpiScalePercentages.length; i++) {
@@ -181,8 +181,9 @@ public class GetDisplay {
 
     /**
      * Gets the settings currently in effect on each given display as a flat int array of {width, height,
-     * refreshNumerator, refreshDenominator, dpiScalePercentage, scalingMode, orientation, desktopX, desktopY} records.
-     * A display without a visible active path gets a record of zeros, and the caller rebuilds the settings objects.
+     * refreshNumerator, refreshDenominator, dpiScalePercentage, scalingMode, orientation, desktopX, desktopY, hdrState}
+     * records. A display without a visible active path gets a record of zeros, and the caller rebuilds the settings
+     * objects.
      *
      * @param displayIds
      *            - The IDs of the displays to read the active settings of

@@ -18,6 +18,8 @@ import java.awt.Component;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.util.EnumMap;
+import java.util.Map;
 
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -27,7 +29,7 @@ import javax.swing.SwingConstants;
 
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
-import com.dhk.model.DpiScaleStep;
+import com.dhk.model.DisplayAction;
 import com.dhk.view.DhkView;
 import com.dhk.view.component.HotKeyRow;
 
@@ -44,8 +46,7 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
     private JPanel displayPanel;
     private JLabel displaySectionLabel;
     private JSeparator displaySeparator;
-    private HotKeyRow increaseDpiScaleHotKeyRow;
-    private HotKeyRow decreaseDpiScaleHotKeyRow;
+    private Map<DisplayAction, HotKeyRow> actionHotKeyRows;
     private boolean controlsEnabled;
 
     /**
@@ -130,15 +131,15 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
     }
 
     /**
-     * Gets the row of the display's hot key that moves its DPI scale by the given step.
+     * Gets the row of the display's hot key for the given action.
      *
-     * @param dpiScaleStep
-     *            - The DPI scale step of the hot key
+     * @param action
+     *            - The action of the hot key
      *
-     * @return The DPI scale hot key row of the given step
+     * @return The hot key row of the given action
      */
-    public HotKeyRow getDpiScaleHotKeyRow(DpiScaleStep dpiScaleStep) {
-        return (dpiScaleStep == DpiScaleStep.INCREASE) ? increaseDpiScaleHotKeyRow : decreaseDpiScaleHotKeyRow;
+    public HotKeyRow getActionHotKeyRow(DisplayAction action) {
+        return actionHotKeyRows.get(action);
     }
 
     /**
@@ -151,14 +152,14 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
     public void setControlsEnabled(boolean enabled) {
         controlsEnabled = enabled;
 
-        increaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                !model.getDpiScaleHotKey(displayIndex, DpiScaleStep.INCREASE).getKeys().isEmpty());
-        decreaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                !model.getDpiScaleHotKey(displayIndex, DpiScaleStep.DECREASE).getKeys().isEmpty());
+        for (DisplayAction action : DisplayAction.values()) {
+            actionHotKeyRows.get(action).setControlsEnabled(enabled,
+                    !model.getActionHotKey(displayIndex, action).getKeys().isEmpty());
+        }
     }
 
     /**
-     * Initializes components for an additional hot keys dialog, with one row of hot key controls per DPI scale step.
+     * Initializes components for an additional hot keys dialog, with one row of hot key controls per action.
      *
      * @param view
      *            - The view for the application, whose selected display names the section
@@ -177,14 +178,34 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
         // Without a display there is no hot key, so the rows are built empty and never shown
         boolean displayConnected = displayIndex >= 0;
 
-        increaseDpiScaleHotKeyRow = new HotKeyRow("additionalHotKeys.increaseDpiScale",
-                displayConnected ? model.getDpiScaleHotKey(displayIndex, DpiScaleStep.INCREASE) : null);
-        decreaseDpiScaleHotKeyRow = new HotKeyRow("additionalHotKeys.decreaseDpiScale",
-                displayConnected ? model.getDpiScaleHotKey(displayIndex, DpiScaleStep.DECREASE) : null);
+        actionHotKeyRows = new EnumMap<>(DisplayAction.class);
+
+        for (DisplayAction action : DisplayAction.values()) {
+            HotKeyRow hotKeyRow = new HotKeyRow(rowLabelKey(action),
+                    displayConnected ? model.getActionHotKey(displayIndex, action) : null);
+
+            actionHotKeyRows.put(action, hotKeyRow);
+        }
     }
 
     /**
-     * Adds the display's heading, its separator, and a row of hot key controls per DPI scale step to the display panel.
+     * Gets the message key of the label of an action's hot key row, which names the action for the selected display.
+     *
+     * @param action
+     *            - The action of the hot key row
+     *
+     * @return The message key of the row's label
+     */
+    private String rowLabelKey(DisplayAction action) {
+        return switch (action) {
+            case TOGGLE_HDR -> "additionalHotKeys.toggleHdr";
+            case INCREASE_DPI_SCALE -> "additionalHotKeys.increaseDpiScale";
+            case DECREASE_DPI_SCALE -> "additionalHotKeys.decreaseDpiScale";
+        };
+    }
+
+    /**
+     * Adds the display's heading, its separator, and a row of hot key controls per action to the display panel.
      */
     private void addComponents() {
         // Each component takes part of the gap on each side, so neighboring components always sit the full gap apart
@@ -211,9 +232,13 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
 
         // The hot key outline is drawn at its own edge, so the whole gap below the last row comes from its inset
         Insets lastHotKeyRowInsets = new Insets(leadingInset, leadingInset, SECTION_GAP, trailingInset);
+        DisplayAction[] actions = DisplayAction.values();
 
-        increaseDpiScaleHotKeyRow.addTo(hotKeysPanel, 0, hotKeyRowInsets);
-        decreaseDpiScaleHotKeyRow.addTo(hotKeysPanel, 1, lastHotKeyRowInsets);
+        for (int actionIndex = 0; actionIndex < actions.length; actionIndex++) {
+            Insets rowInsets = (actionIndex < actions.length - 1) ? hotKeyRowInsets : lastHotKeyRowInsets;
+
+            actionHotKeyRows.get(actions[actionIndex]).addTo(hotKeysPanel, actionIndex, rowInsets);
+        }
 
         constraints.gridy = 2;
         constraints.anchor = GridBagConstraints.WEST;

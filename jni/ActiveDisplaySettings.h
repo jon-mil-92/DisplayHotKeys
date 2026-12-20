@@ -15,6 +15,21 @@
 #pragma once
 
 /**
+ * HDR state of a display that has no HDR, or whose HDR state could not be read.
+ */
+static constexpr int HDR_STATE_UNSUPPORTED = -1;
+
+/**
+ * HDR state of a display that supports HDR while its Windows "Use HDR" setting is off.
+ */
+static constexpr int HDR_STATE_OFF = 0;
+
+/**
+ * HDR state of a display that supports HDR while its Windows "Use HDR" setting is on.
+ */
+static constexpr int HDR_STATE_ON = 1;
+
+/**
  * The settings currently in effect on a visible display, read from its active path. A display without a visible active
  * path keeps every field at zero.
  */
@@ -63,4 +78,9 @@ struct ActiveDisplaySettings {
      * Desktop y-coordinate of the display's top-left corner, in physical pixels.
      */
     int desktopY;
+
+    /**
+     * HDR state (HDR_STATE_ON, HDR_STATE_OFF, or HDR_STATE_UNSUPPORTED) of the display's Windows "Use HDR" setting.
+     */
+    int hdrState;
 };

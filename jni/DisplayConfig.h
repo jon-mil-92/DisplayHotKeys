@@ -27,7 +27,7 @@ static const std::vector<int32_t> DPI_SCALE_PERCENTAGES = {100, 125, 150, 175, 2
 /**
  * Number of entries in DPI_SCALE_PERCENTAGES.
  */
-static const int32_t NUM_OF_DPI_SCALE_PERCENTAGES = 12;
+static const int32_t DPI_SCALE_PERCENTAGE_COUNT = 12;
 
 /**
  * DisplayConfigGetDeviceInfo type value for reading the relative DPI scale indices. Undocumented but identical and
@@ -282,14 +282,14 @@ struct DisplaySettingsRequest {
  *
  * @return The display paths and modes for the current configuration
  */
-DisplayConfig getDisplayConfig();
+DisplayConfig queryDatabaseDisplayConfig();
 
 /**
  * Gets stable display IDs for all desktop-attached devices via EnumDisplayDevices.
  *
  * @return Stable display IDs for devices attached to the desktop
  */
-std::vector<std::string> getEnumDisplayDevicesDisplayIds();
+std::vector<std::string> queryEnumDisplayDevicesIds();
 
 /**
  * Gets stable IDs for currently visible displays (active path, non-zero source resolution, on-screen position),
@@ -297,15 +297,15 @@ std::vector<std::string> getEnumDisplayDevicesDisplayIds();
  *
  * @return Stable display IDs for the currently visible displays
  */
-std::vector<std::string> getVisibleDisplayIds();
+std::vector<std::string> queryVisibleDisplayIds();
 
 /**
- * Gets each visible display's orientation, aligned index-for-index with getVisibleDisplayIds so callers can map a
+ * Gets each visible display's orientation, aligned index-for-index with queryVisibleDisplayIds so callers can map a
  * visible display to its rotation without an index-space mismatch.
  *
- * @return The rotation of each visible display, in getVisibleDisplayIds order
+ * @return The rotation of each visible display, in queryVisibleDisplayIds order
  */
-std::vector<int> getVisibleDisplayOrientations();
+std::vector<int> queryVisibleDisplayOrientations();
 
 /**
  * Gets the Windows Display Settings number of each given visible display. The number is the display's rank by ascending
@@ -313,11 +313,11 @@ std::vector<int> getVisibleDisplayOrientations();
  * input avoids re-querying them and keeps the result aligned with the caller's list.
  *
  * @param visibleIds
- *            - The visible display IDs to number, typically from getVisibleDisplayIds
+ *            - The visible display IDs to number, typically from queryVisibleDisplayIds
  *
  * @return The Windows display number of each given visible display, index-for-index with visibleIds
  */
-std::vector<int> getVisibleDisplayNumbers(const std::vector<std::string> &visibleIds);
+std::vector<int> queryVisibleDisplayNumbers(const std::vector<std::string> &visibleIds);
 
 /**
  * Gets a per-display signature (stable ID plus source resolution, refresh rate, DPI scale index, persisted scaling
@@ -326,7 +326,7 @@ std::vector<int> getVisibleDisplayNumbers(const std::vector<std::string> &visibl
  *
  * @return Signatures for the currently visible displays
  */
-std::vector<std::string> getVisibleDisplaySignatures();
+std::vector<std::string> queryVisibleDisplaySignatures();
 
 /**
  * Gets the index of the given stable ID in the EnumDisplayDevices ID list.
@@ -336,7 +336,7 @@ std::vector<std::string> getVisibleDisplaySignatures();
  *
  * @return The index, or 0 if not found
  */
-int getEnumDisplayDevicesDisplayIdIndex(const std::string &displayId);
+int findEnumDisplayDevicesIndex(const std::string &displayId);
 
 /**
  * Finds the path that drives the display with the given stable ID in a queried display configuration, so the index is
@@ -373,7 +373,7 @@ std::string buildStableDisplayId(const std::wstring &monitorDevicePath, const st
  *
  * @return The UTF-8 string, or empty on failure
  */
-std::string wStrToStr(const std::wstring &wideString);
+std::string toUtf8String(const std::wstring &wideString);
 
 /**
  * Resolves a path target's device path to a stable display ID, centralizing the
@@ -384,7 +384,7 @@ std::string wStrToStr(const std::wstring &wideString);
  *
  * @return The stable display ID, or empty if it could not be resolved
  */
-std::string stableIdForTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
+std::string readStableId(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
 
 /**
  * Resolves a path source to its GDI device name (e.g. \\.\DISPLAY1) for the legacy EnumDisplaySettings/
@@ -395,7 +395,7 @@ std::string stableIdForTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
  *
  * @return The GDI device name, or empty if it could not be resolved
  */
-std::wstring sourceGdiDeviceName(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo);
+std::wstring readGdiDeviceName(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo);
 
 /**
  * Reads the exact refresh rate a path drives its display at, so it is never derived from a truncated integer.
@@ -409,7 +409,7 @@ std::wstring sourceGdiDeviceName(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInf
  *
  * @return The path's refresh rate, or the target mode's vertical sync frequency when the path leaves it unspecified
  */
-DISPLAYCONFIG_RATIONAL pathRefreshRate(const DISPLAYCONFIG_PATH_INFO &path, const DISPLAYCONFIG_MODE_INFO *modes,
+DISPLAYCONFIG_RATIONAL readRefreshRate(const DISPLAYCONFIG_PATH_INFO &path, const DISPLAYCONFIG_MODE_INFO *modes,
                                        UINT32 numModes);
 
 /**
@@ -423,8 +423,8 @@ DISPLAYCONFIG_RATIONAL pathRefreshRate(const DISPLAYCONFIG_PATH_INFO &path, cons
  *
  * @return The persisted scaling mode, or the active path's scaling when the display has none persisted
  */
-DISPLAYCONFIG_SCALING persistedScaling(const DisplayConfig &databaseConfig,
-                                       const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
+DISPLAYCONFIG_SCALING readPersistedScaling(const DisplayConfig &databaseConfig,
+                                           const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
 
 /**
  * Sets every active path's scaling to the scaling persisted for its display. Applying active paths as queried would
@@ -437,7 +437,7 @@ DISPLAYCONFIG_SCALING persistedScaling(const DisplayConfig &databaseConfig,
  *
  * @return Whether any path's scaling changed
  */
-bool applyPersistedScaling(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const DisplayConfig &databaseConfig);
+bool restorePersistedScaling(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const DisplayConfig &databaseConfig);
 
 /**
  * Shared CCD (Connecting and Configuring Displays) helpers that query the active configuration and submit a supplied
@@ -455,7 +455,7 @@ bool applyPersistedScaling(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const Di
  *
  * @return Whether the query succeeded
  */
-bool queryActiveCcdConfig(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::vector<DISPLAYCONFIG_MODE_INFO> &modes);
+bool queryActiveDisplayConfig(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::vector<DISPLAYCONFIG_MODE_INFO> &modes);
 
 /**
  * Finds the active path index that drives the display with the given stable ID.
@@ -489,8 +489,8 @@ int findActivePathForDisplay(const std::vector<DISPLAYCONFIG_PATH_INFO> &paths, 
  *
  * @return Whether the path has a valid source mode to set
  */
-bool setCcdSourceMode(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::vector<DISPLAYCONFIG_MODE_INFO> &modes,
-                      int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate);
+bool updateCcdSourceMode(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::vector<DISPLAYCONFIG_MODE_INFO> &modes,
+                         int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate);
 
 /**
  * Sets the source resolution and target refresh rate on the chosen path of copies of the base arrays, then submits them

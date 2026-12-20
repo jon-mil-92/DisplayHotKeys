@@ -98,6 +98,16 @@ public class SetDisplay {
     private native void preserveDisplayArrangement(String[] arrangementSnapshot);
 
     /**
+     * Defines a JNI function to immediately turn the Windows "Use HDR" setting of a display on or off.
+     *
+     * @param displayId
+     *            - The ID of the display to turn HDR on or off for
+     * @param enableHdr
+     *            - Whether to turn HDR on
+     */
+    private native void setHdr(String displayId, boolean enableHdr);
+
+    /**
      * Defines a JNI function to immediately apply only the given DPI scale percentage to a display.
      *
      * @param displayId
@@ -133,6 +143,19 @@ public class SetDisplay {
         }
 
         setDisplays(displayIds, displaySettings);
+    }
+
+    /**
+     * Immediately turns the Windows "Use HDR" setting of a display on or off, leaving every other setting untouched. A
+     * display without HDR is left alone.
+     *
+     * @param displayId
+     *            - The ID of the display to turn HDR on or off for
+     * @param enableHdr
+     *            - Whether to turn HDR on
+     */
+    public void applyHdrState(String displayId, boolean enableHdr) {
+        setHdr(displayId, enableHdr);
     }
 
     /**
