@@ -24,106 +24,32 @@
 
 using namespace std;
 
-static bool startInput(JNIEnv *env, jobject obj);
-static void stopInput();
+static bool startInputThread(JNIEnv *env, jobject obj);
+static bool joinThreadWithTimeout(thread &targetThread, DWORD timeoutMs);
 static void runInputThread(jobject ownedRef, shared_ptr<promise<bool>> startupResult);
-static bool setRawInput(DWORD flags, HWND targetWindow);
-static void releaseInputThreadResources();
-LRESULT CALLBACK handleRawInput(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+LRESULT CALLBACK handleRawInputEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void reportRawInput(HRAWINPUT rawInputHandle);
 static void reportKeyboardInput(const RAWKEYBOARD &keyboardInput);
-static void reportMouseInput(const RAWMOUSE &mouseInput);
-static void clearPendingException();
 static int resolveRawSideKeyCode(const RAWKEYBOARD &keyboardInput);
-static int modifierSideIndex(int sideKeyCode);
 static bool isOtherModifierSideHeld(int sideKeyCode, bool isPressed);
+static int toModifierSideIndex(int sideKeyCode);
 static int normalizeModifierKey(int virtualKeyCode);
+static void clearPendingException();
+static void reportMouseInput(const RAWMOUSE &mouseInput);
+static bool setRawInput(DWORD flags, HWND targetWindow);
+static void releaseInputThreadResources();
+static void stopInputThread();
 static bool postQuitToInputThread();
-static bool joinThreadWithTimeout(thread &targetThread, DWORD timeoutMs);
 
 /**
- * Global JavaVM pointer used to attach the input thread so it can invoke the callbacks.
+ * Longest the teardown waits on the input thread before abandoning it, so it can never hang process exit.
  */
-static JavaVM *jvm = nullptr;
-
-/**
- * Cached method ID for the onKeyEvent(int, boolean) callback.
- */
-static jmethodID onKeyEventMethodId = nullptr;
-
-/**
- * Cached method ID for the onMouseEvent(boolean) callback.
- */
-static jmethodID onMouseEventMethodId = nullptr;
-
-/**
- * Environment for the reporting thread. Thread local, so a thread abandoned by a timed-out stop keeps its own and can
- * never disturb a later run.
- */
-static thread_local JNIEnv *inputThreadEnv = nullptr;
-
-/**
- * Reference the reporting thread reports to, owned by that thread for its whole life. Thread local for the same reason
- * as the environment above.
- */
-static thread_local jobject inputThreadRef = nullptr;
-
-/**
- * Hidden message window the reporting thread receives raw input through, owned by that thread and thread local so an
- * abandoned thread tears down its own window rather than a later run's.
- */
-static thread_local HWND inputThreadWindow = nullptr;
-
-/**
- * Number of side-distinguished modifier keys, being both sides of shift, control, alt, and the windows key.
- */
-static constexpr int MODIFIER_SIDE_COUNT = 8;
-
-/**
- * Whether each side-distinguished modifier key is currently down, indexed by modifierSideIndex. Thread local, since
- * only the reporting thread reads and writes it.
- */
-static thread_local bool heldModifierSides[MODIFIER_SIDE_COUNT] = {};
-
-/**
- * Thread that owns the raw input registration and pumps the messages carrying it.
- */
-static thread inputThread;
-
-/**
- * Atomic flag indicating whether input is being reported.
- */
-static atomic_bool isRunning(false);
-
-/**
- * Serializes starting and stopping so the two can never interleave and corrupt the shared state below.
- */
-static mutex startStopMutex;
-
-/**
- * Identifier of the input thread, used to ask it to quit by posting to the thread rather than to its window.
- */
-static atomic<DWORD> inputThreadId{0};
+static constexpr DWORD THREAD_JOIN_TIMEOUT_MS = 500;
 
 /**
  * Registered window class name for the hidden raw input window.
  */
 static const wchar_t RAW_INPUT_CLASS_NAME[] = L"DHK_NativeInputHook_RawInputWindow";
-
-/**
- * Usage page identifying generic desktop controls, which is where the keyboard and mouse usages live.
- */
-static constexpr USHORT RAW_INPUT_USAGE_PAGE_GENERIC = 0x01;
-
-/**
- * Usage identifying the mouse within the generic desktop page.
- */
-static constexpr USHORT RAW_INPUT_USAGE_MOUSE = 0x02;
-
-/**
- * Usage identifying the keyboard within the generic desktop page.
- */
-static constexpr USHORT RAW_INPUT_USAGE_KEYBOARD = 0x06;
 
 /**
  * Value reported for a key code or scan code that stands for no key, either a filler alongside a real key or the
@@ -137,19 +63,93 @@ static constexpr USHORT RAW_INPUT_NO_KEY = 0xFF;
 static constexpr USHORT LEFT_SHIFT_SCAN_CODE = 0x2A;
 
 /**
- * Longest the teardown waits on the input thread before abandoning it, so it can never hang process exit.
+ * Usage page identifying generic desktop controls, which is where the keyboard and mouse usages live.
  */
-static constexpr DWORD THREAD_JOIN_TIMEOUT_MS = 500;
+static constexpr USHORT RAW_INPUT_USAGE_PAGE_GENERIC = 0x01;
+
+/**
+ * Usage identifying the keyboard within the generic desktop page.
+ */
+static constexpr USHORT RAW_INPUT_USAGE_KEYBOARD = 0x06;
+
+/**
+ * Usage identifying the mouse within the generic desktop page.
+ */
+static constexpr USHORT RAW_INPUT_USAGE_MOUSE = 0x02;
 
 /**
  * Number of times the quit request is posted before the input thread is left to be abandoned.
  */
-static constexpr int QUIT_POST_ATTEMPTS = 5;
+static constexpr int QUIT_POST_ATTEMPT_COUNT = 5;
 
 /**
  * Delay between quit request attempts, giving a full message queue time to drain.
  */
 static constexpr DWORD QUIT_POST_RETRY_DELAY_MS = 10;
+
+/**
+ * Number of side-distinguished modifier keys, being both sides of shift, control, alt, and the windows key.
+ */
+static constexpr int MODIFIER_SIDE_COUNT = 8;
+
+/**
+ * Global JavaVM pointer used to attach the input thread so it can invoke the callbacks.
+ */
+static JavaVM *jvm = nullptr;
+
+/**
+ * Serializes starting and stopping so the two can never interleave and corrupt the shared state below.
+ */
+static mutex startStopMutex;
+
+/**
+ * Cached method ID for the onKeyEvent(int, boolean) callback.
+ */
+static jmethodID onKeyEventMethodId = nullptr;
+
+/**
+ * Cached method ID for the onMouseEvent(boolean) callback.
+ */
+static jmethodID onMouseEventMethodId = nullptr;
+
+/**
+ * Atomic flag indicating whether input is being reported.
+ */
+static atomic_bool inputRunning(false);
+
+/**
+ * Thread that owns the raw input registration and pumps the messages carrying it.
+ */
+static thread inputThread;
+
+/**
+ * Reference the reporting thread reports to, owned by that thread for its whole life. Thread local for the same reason
+ * as inputThreadEnv.
+ */
+static thread_local jobject inputHookRef = nullptr;
+
+/**
+ * Identifier of the input thread, used to ask it to quit by posting to the thread rather than to its window.
+ */
+static atomic<DWORD> inputThreadId{0};
+
+/**
+ * Hidden message window the reporting thread receives raw input through, owned by that thread and thread local so an
+ * abandoned thread tears down its own window rather than a later run's.
+ */
+static thread_local HWND rawInputWindow = nullptr;
+
+/**
+ * Environment for the reporting thread. Thread local, so a thread abandoned by a timed-out stop keeps its own and can
+ * never disturb a later run.
+ */
+static thread_local JNIEnv *inputThreadEnv = nullptr;
+
+/**
+ * Whether each side-distinguished modifier key is currently down, indexed by toModifierSideIndex. Thread local, since
+ * only the reporting thread reads and writes it.
+ */
+static thread_local bool heldModifierSides[MODIFIER_SIDE_COUNT] = {};
 
 /**
  * Called when the native library is loaded. Caches the JavaVM pointer for attaching the input thread.
@@ -181,7 +181,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_input_NativeInputHook_nativeStart(JNIEnv *env, jobject obj) {
     lock_guard<mutex> startStopLock(startStopMutex);
 
-    return startInput(env, obj) ? JNI_TRUE : JNI_FALSE;
+    return startInputThread(env, obj) ? JNI_TRUE : JNI_FALSE;
 }
 
 /**
@@ -198,7 +198,29 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_input_NativeInputHook_nativeStop(
 
     lock_guard<mutex> startStopLock(startStopMutex);
 
-    stopInput();
+    stopInputThread();
+}
+
+/**
+ * Called when the native library is unloaded. Stops reporting so nothing outlives the library. The input thread owns
+ * the reference it reports to and releases it itself, so there is nothing left to clean up here.
+ *
+ * @param vm
+ *            - The JavaVM pointer
+ * @param reserved
+ *            - Reserved for future use
+ */
+extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
+    (void) vm;
+    (void) reserved;
+
+    lock_guard<mutex> startStopLock(startStopMutex);
+
+    stopInputThread();
+
+    // Cleared so an input thread abandoned by the stop above stops reporting rather than calling into a dying machine
+    onKeyEventMethodId = nullptr;
+    onMouseEventMethodId = nullptr;
 }
 
 /**
@@ -212,8 +234,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_input_NativeInputHook_nativeStop(
  *
  * @return Whether input reporting started
  */
-static bool startInput(JNIEnv *env, jobject obj) {
-    if (isRunning.load()) {
+static bool startInputThread(JNIEnv *env, jobject obj) {
+    if (inputRunning.load()) {
         return true;
     }
 
@@ -262,27 +284,43 @@ static bool startInput(JNIEnv *env, jobject obj) {
     bool started = startupOutcome.get();
 
     // Only marked running once reporting is known to have started, so a failed start never looks like a live one
-    isRunning.store(started);
+    inputRunning.store(started);
 
     if (!started) {
-        stopInput();
+        stopInputThread();
     }
 
     return started;
 }
 
 /**
- * Stops reporting input, abandoning the thread when it does not finish promptly so teardown can never hang. Every
- * resource an abandoned thread still holds is its own, so it releases them itself as it finishes.
+ * Joins a thread, giving up after the timeout so a wedged thread can never hang teardown or process exit. An abandoned
+ * thread is detached, since joining it later would block just as long.
+ *
+ * @param targetThread
+ *            - The thread to join
+ * @param timeoutMs
+ *            - The longest to wait before abandoning the thread
+ *
+ * @return Whether the thread finished within the timeout
  */
-static void stopInput() {
-    isRunning.store(false);
+static bool joinThreadWithTimeout(thread &targetThread, DWORD timeoutMs) {
+    if (!targetThread.joinable()) {
+        return true;
+    }
 
-    postQuitToInputThread();
-    joinThreadWithTimeout(inputThread, THREAD_JOIN_TIMEOUT_MS);
+    HANDLE threadHandle = (HANDLE) targetThread.native_handle();
 
-    // Cleared here rather than by the thread, so an abandoned one never clears the id a later run has published
-    inputThreadId.store(0);
+    // A missing handle is treated as a timeout, since joining it could block for as long as the thread is wedged
+    if (!threadHandle || WaitForSingleObject(threadHandle, timeoutMs) != WAIT_OBJECT_0) {
+        targetThread.detach();
+
+        return false;
+    }
+
+    targetThread.join();
+
+    return true;
 }
 
 /**
@@ -293,20 +331,20 @@ static void stopInput() {
  *            - The reference to report to, released by this thread when it exits
  */
 static void runInputThread(jobject ownedRef, shared_ptr<promise<bool>> startupResult) {
-    inputThreadRef = ownedRef;
+    inputHookRef = ownedRef;
 
     inputThreadId.store(GetCurrentThreadId());
 
     HINSTANCE moduleHandle = GetModuleHandleW(NULL);
     WNDCLASSW windowClass = {};
 
-    windowClass.lpfnWndProc = handleRawInput;
+    windowClass.lpfnWndProc = handleRawInputEvents;
     windowClass.hInstance = moduleHandle;
     windowClass.lpszClassName = RAW_INPUT_CLASS_NAME;
 
     RegisterClassW(&windowClass);
 
-    inputThreadWindow =
+    rawInputWindow =
         CreateWindowExW(0, RAW_INPUT_CLASS_NAME, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, moduleHandle, NULL);
 
     /*
@@ -314,7 +352,7 @@ static void runInputThread(jobject ownedRef, shared_ptr<promise<bool>> startupRe
      * higher integrity has focus, and it is delivered as an ordinary queued message, so reporting it can never delay
      * the input every other application is waiting on
      */
-    bool registered = inputThreadWindow != NULL && setRawInput(RIDEV_INPUTSINK, inputThreadWindow);
+    bool registered = rawInputWindow != NULL && setRawInput(RIDEV_INPUTSINK, rawInputWindow);
 
     // Attached as a daemon so this thread can never hold up virtual machine shutdown
     bool attached = jvm != nullptr && jvm->AttachCurrentThreadAsDaemon((void **) &inputThreadEnv, nullptr) == 0;
@@ -340,68 +378,6 @@ static void runInputThread(jobject ownedRef, shared_ptr<promise<bool>> startupRe
 }
 
 /**
- * Registers or removes the raw input subscription covering the keyboard and the mouse.
- *
- * @param flags
- *            - The registration flags, either the subscription flags or the flag that removes it
- * @param targetWindow
- *            - The window to deliver input to, or null when removing the subscription
- *
- * @return Whether the request succeeded
- */
-static bool setRawInput(DWORD flags, HWND targetWindow) {
-    RAWINPUTDEVICE devices[2] = {};
-
-    devices[0].usUsagePage = RAW_INPUT_USAGE_PAGE_GENERIC;
-    devices[0].usUsage = RAW_INPUT_USAGE_KEYBOARD;
-    devices[0].dwFlags = flags;
-    devices[0].hwndTarget = targetWindow;
-
-    devices[1].usUsagePage = RAW_INPUT_USAGE_PAGE_GENERIC;
-    devices[1].usUsage = RAW_INPUT_USAGE_MOUSE;
-    devices[1].dwFlags = flags;
-    devices[1].hwndTarget = targetWindow;
-
-    return RegisterRawInputDevices(devices, 2, sizeof(devices[0])) != FALSE;
-}
-
-/**
- * Releases everything the reporting thread owns. Each resource is held in thread local state, so a thread abandoned
- * by a timed-out stop cleans itself up without disturbing the run that replaced it.
- */
-static void releaseInputThreadResources() {
-    if (inputThreadWindow) {
-        setRawInput(RIDEV_REMOVE, NULL);
-
-        DestroyWindow(inputThreadWindow);
-        inputThreadWindow = NULL;
-    }
-
-    // Unregistering a class that was never registered simply fails, so the attempt needs no guard
-    UnregisterClassW(RAW_INPUT_CLASS_NAME, GetModuleHandleW(NULL));
-
-    /*
-     * The reference is released even when the attach failed and there is no environment to release it through, since
-     * it pins everything it names for as long as it lives
-     */
-    if (!inputThreadEnv && inputThreadRef && jvm) {
-        jvm->AttachCurrentThreadAsDaemon((void **) &inputThreadEnv, nullptr);
-    }
-
-    if (inputThreadEnv) {
-        if (inputThreadRef) {
-            inputThreadEnv->DeleteGlobalRef(inputThreadRef);
-        }
-
-        jvm->DetachCurrentThread();
-
-        inputThreadEnv = nullptr;
-    }
-
-    inputThreadRef = nullptr;
-}
-
-/**
  * Window procedure for the hidden raw input window. Forwards raw input to the reporter and defers everything else to
  * the default handling.
  *
@@ -416,7 +392,7 @@ static void releaseInputThreadResources() {
  *
  * @return The result of handling the message
  */
-LRESULT CALLBACK handleRawInput(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+LRESULT CALLBACK handleRawInputEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     if (message == WM_INPUT) {
         reportRawInput((HRAWINPUT) eventData);
     }
@@ -475,42 +451,10 @@ static void reportKeyboardInput(const RAWKEYBOARD &keyboardInput) {
         return;
     }
 
-    inputThreadEnv->CallVoidMethod(inputThreadRef, onKeyEventMethodId, (jint) normalizeModifierKey(sideKeyCode),
+    inputThreadEnv->CallVoidMethod(inputHookRef, onKeyEventMethodId, (jint) normalizeModifierKey(sideKeyCode),
                                    isPressed ? JNI_TRUE : JNI_FALSE);
 
     clearPendingException();
-}
-
-/**
- * Reports one raw mouse event, ignoring everything but the left button since no other button is observed.
- *
- * @param mouseInput
- *            - The raw mouse event to report
- */
-static void reportMouseInput(const RAWMOUSE &mouseInput) {
-    USHORT buttonFlags = mouseInput.usButtonFlags;
-    bool isLeftButtonEvent = (buttonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP)) != 0;
-
-    if (!isLeftButtonEvent || !inputThreadEnv || !onMouseEventMethodId) {
-        return;
-    }
-
-    jboolean isPressed = (buttonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) != 0 ? JNI_TRUE : JNI_FALSE;
-
-    inputThreadEnv->CallVoidMethod(inputThreadRef, onMouseEventMethodId, isPressed);
-
-    clearPendingException();
-}
-
-/**
- * Reports and clears an exception left pending by a callback, so the next call into the virtual machine is not made
- * while one is still outstanding.
- */
-static void clearPendingException() {
-    if (inputThreadEnv->ExceptionCheck()) {
-        inputThreadEnv->ExceptionDescribe();
-        inputThreadEnv->ExceptionClear();
-    }
 }
 
 /**
@@ -539,6 +483,30 @@ static int resolveRawSideKeyCode(const RAWKEYBOARD &keyboardInput) {
 }
 
 /**
+ * Records the state of a side-distinguished modifier key and reports whether its other side is still down, so a release
+ * that leaves the modifier held can be held back.
+ *
+ * @param sideKeyCode
+ *            - The side-distinguished key code that changed state
+ * @param isPressed
+ *            - Whether that key was pressed rather than released
+ *
+ * @return Whether the other side of the modifier is still down
+ */
+static bool isOtherModifierSideHeld(int sideKeyCode, bool isPressed) {
+    int sideIndex = toModifierSideIndex(sideKeyCode);
+
+    if (sideIndex < 0) {
+        return false;
+    }
+
+    heldModifierSides[sideIndex] = isPressed;
+
+    // Each modifier owns an adjacent pair of indices, with its left side first, so its other side flips the low bit
+    return !isPressed && heldModifierSides[sideIndex ^ 1];
+}
+
+/**
  * Maps a side-distinguished modifier key code onto its index in the held-side flags, giving each modifier an adjacent
  * pair of indices with its left side first.
  *
@@ -547,7 +515,7 @@ static int resolveRawSideKeyCode(const RAWKEYBOARD &keyboardInput) {
  *
  * @return The index of that key, or -1 when it is not a side-distinguished modifier
  */
-static int modifierSideIndex(int sideKeyCode) {
+static int toModifierSideIndex(int sideKeyCode) {
     switch (sideKeyCode) {
     case VK_LSHIFT:
         return 0;
@@ -568,30 +536,6 @@ static int modifierSideIndex(int sideKeyCode) {
     default:
         return -1;
     }
-}
-
-/**
- * Records the state of a side-distinguished modifier key and reports whether its other side is still down, so a
- * release that leaves the modifier held can be held back.
- *
- * @param sideKeyCode
- *            - The side-distinguished key code that changed state
- * @param isPressed
- *            - Whether that key was pressed rather than released
- *
- * @return Whether the other side of the modifier is still down
- */
-static bool isOtherModifierSideHeld(int sideKeyCode, bool isPressed) {
-    int sideIndex = modifierSideIndex(sideKeyCode);
-
-    if (sideIndex < 0) {
-        return false;
-    }
-
-    heldModifierSides[sideIndex] = isPressed;
-
-    // Each modifier owns an adjacent pair of indices, with its left side first, so its other side flips the low bit
-    return !isPressed && heldModifierSides[sideIndex ^ 1];
 }
 
 /**
@@ -623,6 +567,114 @@ static int normalizeModifierKey(int virtualKeyCode) {
 }
 
 /**
+ * Reports and clears an exception left pending by a callback, so the next call into the virtual machine is not made
+ * while one is still outstanding.
+ */
+static void clearPendingException() {
+    if (inputThreadEnv->ExceptionCheck()) {
+        inputThreadEnv->ExceptionDescribe();
+        inputThreadEnv->ExceptionClear();
+    }
+}
+
+/**
+ * Reports one raw mouse event, ignoring everything but the left button since no other button is observed.
+ *
+ * @param mouseInput
+ *            - The raw mouse event to report
+ */
+static void reportMouseInput(const RAWMOUSE &mouseInput) {
+    USHORT buttonFlags = mouseInput.usButtonFlags;
+    bool isLeftButtonEvent = (buttonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP)) != 0;
+
+    if (!isLeftButtonEvent || !inputThreadEnv || !onMouseEventMethodId) {
+        return;
+    }
+
+    jboolean isPressed = (buttonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) != 0 ? JNI_TRUE : JNI_FALSE;
+
+    inputThreadEnv->CallVoidMethod(inputHookRef, onMouseEventMethodId, isPressed);
+
+    clearPendingException();
+}
+
+/**
+ * Registers or removes the raw input subscription covering the keyboard and the mouse.
+ *
+ * @param flags
+ *            - The registration flags, either the subscription flags or the flag that removes it
+ * @param targetWindow
+ *            - The window to deliver input to, or null when removing the subscription
+ *
+ * @return Whether the request succeeded
+ */
+static bool setRawInput(DWORD flags, HWND targetWindow) {
+    RAWINPUTDEVICE devices[2] = {};
+
+    devices[0].usUsagePage = RAW_INPUT_USAGE_PAGE_GENERIC;
+    devices[0].usUsage = RAW_INPUT_USAGE_KEYBOARD;
+    devices[0].dwFlags = flags;
+    devices[0].hwndTarget = targetWindow;
+
+    devices[1].usUsagePage = RAW_INPUT_USAGE_PAGE_GENERIC;
+    devices[1].usUsage = RAW_INPUT_USAGE_MOUSE;
+    devices[1].dwFlags = flags;
+    devices[1].hwndTarget = targetWindow;
+
+    return RegisterRawInputDevices(devices, 2, sizeof(devices[0])) != FALSE;
+}
+
+/**
+ * Releases everything the reporting thread owns. Each resource is held in thread local state, so a thread abandoned by
+ * a timed-out stop cleans itself up without disturbing the run that replaced it.
+ */
+static void releaseInputThreadResources() {
+    if (rawInputWindow) {
+        setRawInput(RIDEV_REMOVE, NULL);
+
+        DestroyWindow(rawInputWindow);
+        rawInputWindow = NULL;
+    }
+
+    // Unregistering a class that was never registered simply fails, so the attempt needs no guard
+    UnregisterClassW(RAW_INPUT_CLASS_NAME, GetModuleHandleW(NULL));
+
+    /*
+     * The reference is released even when the attach failed and there is no environment to release it through, since it
+     * pins everything it names for as long as it lives
+     */
+    if (!inputThreadEnv && inputHookRef && jvm) {
+        jvm->AttachCurrentThreadAsDaemon((void **) &inputThreadEnv, nullptr);
+    }
+
+    if (inputThreadEnv) {
+        if (inputHookRef) {
+            inputThreadEnv->DeleteGlobalRef(inputHookRef);
+        }
+
+        jvm->DetachCurrentThread();
+
+        inputThreadEnv = nullptr;
+    }
+
+    inputHookRef = nullptr;
+}
+
+/**
+ * Stops reporting input, abandoning the thread when it does not finish promptly so teardown can never hang. Every
+ * resource an abandoned thread still holds is its own, so it releases them itself as it finishes.
+ */
+static void stopInputThread() {
+    inputRunning.store(false);
+
+    postQuitToInputThread();
+    joinThreadWithTimeout(inputThread, THREAD_JOIN_TIMEOUT_MS);
+
+    // Cleared here rather than by the thread, so an abandoned one never clears the id a later run has published
+    inputThreadId.store(0);
+}
+
+/**
  * Asks the input thread to leave its message loop. The post can fail transiently when the target queue is full, so it
  * is retried briefly before the thread is left to be abandoned.
  *
@@ -635,7 +687,7 @@ static bool postQuitToInputThread() {
         return false;
     }
 
-    for (int attempt = 0; attempt < QUIT_POST_ATTEMPTS; attempt++) {
+    for (int attempt = 0; attempt < QUIT_POST_ATTEMPT_COUNT; attempt++) {
         if (PostThreadMessage(targetThreadId, WM_QUIT, 0, 0)) {
             return true;
         }
@@ -649,56 +701,4 @@ static bool postQuitToInputThread() {
     }
 
     return false;
-}
-
-/**
- * Joins a thread, giving up after the timeout so a wedged thread can never hang teardown or process exit. An abandoned
- * thread is detached, since joining it later would block just as long.
- *
- * @param targetThread
- *            - The thread to join
- * @param timeoutMs
- *            - The longest to wait before abandoning the thread
- *
- * @return Whether the thread finished within the timeout
- */
-static bool joinThreadWithTimeout(thread &targetThread, DWORD timeoutMs) {
-    if (!targetThread.joinable()) {
-        return true;
-    }
-
-    HANDLE threadHandle = (HANDLE) targetThread.native_handle();
-
-    // A missing handle is treated as a timeout, since joining it could block for as long as the thread is wedged
-    if (!threadHandle || WaitForSingleObject(threadHandle, timeoutMs) != WAIT_OBJECT_0) {
-        targetThread.detach();
-
-        return false;
-    }
-
-    targetThread.join();
-
-    return true;
-}
-
-/**
- * Called when the native library is unloaded. Stops reporting so nothing outlives the library. The input thread owns
- * the reference it reports to and releases it itself, so there is nothing left to clean up here.
- *
- * @param vm
- *            - The JavaVM pointer
- * @param reserved
- *            - Reserved for future use
- */
-extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
-    (void) vm;
-    (void) reserved;
-
-    lock_guard<mutex> startStopLock(startStopMutex);
-
-    stopInput();
-
-    // Cleared so an input thread abandoned by the stop above stops reporting rather than calling into a dying machine
-    onKeyEventMethodId = nullptr;
-    onMouseEventMethodId = nullptr;
 }

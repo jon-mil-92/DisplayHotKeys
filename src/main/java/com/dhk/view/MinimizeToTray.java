@@ -115,8 +115,8 @@ public class MinimizeToTray {
      * @return The rendered icon pixels in packed ARGB order
      */
     private int[] renderTrayIconPixels(int iconWidth, int iconHeight) {
-        // Pre-multiplied, which is the form the notification area composites an icon in
-        BufferedImage iconImage = new BufferedImage(iconWidth, iconHeight, BufferedImage.TYPE_INT_ARGB_PRE);
+        // Straight alpha, as icons are composited that way and premultiplied edge pixels would be darkened twice
+        BufferedImage iconImage = new BufferedImage(iconWidth, iconHeight, BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = iconImage.createGraphics();
         FlatSVGIcon sizedIcon = trayIcon.derive(iconWidth, iconHeight);
 
@@ -141,18 +141,6 @@ public class MinimizeToTray {
         }
 
         systemTrayIcon.dismissMenu();
-    }
-
-    /**
-     * Rescales the tray icon after a re-initialization absorbs a display configuration change, since its size follows
-     * the scale of the display hosting the task bar.
-     */
-    public void displayConfigurationSettled() {
-        if (systemTrayIcon == null) {
-            return;
-        }
-
-        systemTrayIcon.refreshIconSize();
     }
 
     /**

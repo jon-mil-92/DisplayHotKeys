@@ -25,34 +25,34 @@ extern "C" {
 #define com_dhk_window_WindowPlacement_WINDOW_BOUNDS_LENGTH 6L
 /*
  * Class:     com_dhk_window_WindowPlacement
- * Method:    getWindowDisplayName
+ * Method:    queryWindowDisplayName
  * Signature: (Ljava/awt/Window;)Ljava/lang/String;
  */
-JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_getWindowDisplayName
+JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_queryWindowDisplayName
   (JNIEnv *, jclass, jobject);
 
 /*
  * Class:     com_dhk_window_WindowPlacement
- * Method:    getPrimaryDisplayName
+ * Method:    queryPrimaryDisplayName
  * Signature: ()Ljava/lang/String;
  */
-JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_getPrimaryDisplayName
+JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_queryPrimaryDisplayName
   (JNIEnv *, jclass);
 
 /*
  * Class:     com_dhk_window_WindowPlacement
- * Method:    getDisplayArea
+ * Method:    queryDisplayArea
  * Signature: (Ljava/lang/String;)[I
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getDisplayArea
+JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_queryDisplayArea
   (JNIEnv *, jclass, jstring);
 
 /*
  * Class:     com_dhk_window_WindowPlacement
- * Method:    getWindowBounds
+ * Method:    queryWindowBounds
  * Signature: (Ljava/awt/Window;)[I
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getWindowBounds
+JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_queryWindowBounds
   (JNIEnv *, jclass, jobject);
 
 /*

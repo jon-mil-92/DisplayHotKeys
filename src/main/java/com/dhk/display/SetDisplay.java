@@ -90,12 +90,14 @@ public class SetDisplay {
     private native void setDisplays(String[] displayIds, int[] displaySettings);
 
     /**
-     * Defines a JNI function to reflow the multi-display arrangement after a batch of display changes.
+     * Defines a JNI function to immediately turn the Windows "Use HDR" setting of a display on or off.
      *
-     * @param arrangementSnapshot
-     *            - The arrangement captured before the batch, one encoded rectangle per display
+     * @param displayId
+     *            - The ID of the display to turn HDR on or off for
+     * @param enableHdr
+     *            - Whether to turn HDR on
      */
-    private native void preserveDisplayArrangement(String[] arrangementSnapshot);
+    private native void setHdr(String displayId, boolean enableHdr);
 
     /**
      * Defines a JNI function to immediately apply only the given DPI scale percentage to a display.
@@ -109,7 +111,7 @@ public class SetDisplay {
 
     /**
      * Immediately applies the given settings to each display, rotating each display before applying its display mode,
-     * scaling mode, and DPI scale percentage.
+     * scaling mode, and DPI scale percentage, and keeps every display where the multi-display arrangement places it.
      *
      * @param displaySettingsRequests
      *            - The settings to apply, one request per display
@@ -136,6 +138,19 @@ public class SetDisplay {
     }
 
     /**
+     * Immediately turns the Windows "Use HDR" setting of a display on or off, leaving every other setting untouched. A
+     * display without HDR is left alone.
+     *
+     * @param displayId
+     *            - The ID of the display to turn HDR on or off for
+     * @param enableHdr
+     *            - Whether to turn HDR on
+     */
+    public void applyHdrState(String displayId, boolean enableHdr) {
+        setHdr(displayId, enableHdr);
+    }
+
+    /**
      * Immediately applies the given DPI scale percentage to a display, leaving its display mode, scaling mode, and
      * orientation mode untouched.
      *
@@ -146,17 +161,6 @@ public class SetDisplay {
      */
     public void applyDpiScalePercentage(String displayId, int dpiScalePercentage) {
         setDpiScale(displayId, dpiScalePercentage);
-    }
-
-    /**
-     * Reflows the multi-display arrangement against the given snapshot (from GetDisplay's captureArrangement), so every
-     * display keeps its relative position and alignment after one or more displays were resized.
-     *
-     * @param arrangementSnapshot
-     *            - The arrangement captured before applying the batch, one encoded rectangle per display
-     */
-    public void preserveArrangement(String[] arrangementSnapshot) {
-        preserveDisplayArrangement(arrangementSnapshot);
     }
 
 }

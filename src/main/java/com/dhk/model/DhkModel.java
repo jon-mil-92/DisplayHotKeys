@@ -40,7 +40,8 @@ public class DhkModel {
     private boolean closeToTray;
     private boolean runOnStartup;
     private HotKey displayInfoHotKey;
-    private Map<DpiScaleStep, HotKey> globalDpiScaleHotKeys;
+    private Map<DisplayAction, HotKey> globalActionHotKeys;
+    private boolean syncHdr;
     private boolean linkDpiScales;
     private boolean autoShowInfoOverlay;
     private int infoOverlayPosition;
@@ -66,12 +67,13 @@ public class DhkModel {
         closeToTray = settingsMgr.getIniCloseToTray();
         runOnStartup = settingsMgr.getIniRunOnStartup();
         displayInfoHotKey = settingsMgr.getIniDisplayInfoHotKey();
-        globalDpiScaleHotKeys = new EnumMap<>(DpiScaleStep.class);
+        globalActionHotKeys = new EnumMap<>(DisplayAction.class);
 
-        for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-            globalDpiScaleHotKeys.put(dpiScaleStep, settingsMgr.getIniGlobalDpiScaleHotKey(dpiScaleStep));
+        for (DisplayAction action : DisplayAction.values()) {
+            globalActionHotKeys.put(action, settingsMgr.getIniGlobalActionHotKey(action));
         }
 
+        syncHdr = settingsMgr.getIniSyncHdr();
         linkDpiScales = settingsMgr.getIniLinkDpiScales();
         autoShowInfoOverlay = settingsMgr.getIniAutoShowInfoOverlay();
         infoOverlayPosition = settingsMgr.getIniInfoOverlayPosition();
@@ -99,15 +101,15 @@ public class DhkModel {
                 slots.add(new Slot(displayMode, dpiScalePercentage, scalingMode, orientationMode, false, hotKey));
             }
 
-            Map<DpiScaleStep, HotKey> dpiScaleHotKeys = new EnumMap<>(DpiScaleStep.class);
+            Map<DisplayAction, HotKey> actionHotKeys = new EnumMap<>(DisplayAction.class);
 
-            for (DpiScaleStep dpiScaleStep : DpiScaleStep.values()) {
-                dpiScaleHotKeys.put(dpiScaleStep, settingsMgr.getIniDpiScaleHotKey(displayId, dpiScaleStep));
+            for (DisplayAction action : DisplayAction.values()) {
+                actionHotKeys.put(action, settingsMgr.getIniActionHotKey(displayId, action));
             }
 
             int numOfSlots = settingsMgr.getIniNumOfSlotsForDisplay(displayId);
 
-            displays.add(new Display(displayId, numOfSlots, slots, dpiScaleHotKeys));
+            displays.add(new Display(displayId, numOfSlots, slots, actionHotKeys));
         }
     }
 
@@ -130,13 +132,18 @@ public class DhkModel {
     }
 
     /**
-     * Gets the Windows Display Settings number of each connected display, aligned index-for-index with getDisplayIds.
-     * The numbers can skip values, matching the gaps Windows leaves for disconnected displays.
+     * Gets the Windows Display Settings number of a connected display, which can skip values to match the gaps Windows
+     * leaves for disconnected displays. A sequential number stands in when the numbers are missing or too few.
      *
-     * @return The Windows display number of each connected display, in getDisplayIds order
+     * @param displayIndex
+     *            - The index of the display to number
+     *
+     * @return The number of the display
      */
-    public int[] getDisplayNumbers() {
-        return displayNumbers;
+    public int getDisplayNumber(int displayIndex) {
+        return displayNumbers != null && displayIndex < displayNumbers.length
+                ? displayNumbers[displayIndex]
+                : displayIndex + 1;
     }
 
     /**
@@ -187,31 +194,31 @@ public class DhkModel {
     }
 
     /**
-     * Gets the hot key that moves the given display's DPI scale by the given step.
+     * Gets the hot key that performs the given action on the given display.
      *
      * @param displayIndex
      *            - The index of the display to get the hot key for
-     * @param dpiScaleStep
-     *            - The DPI scale step to get the hot key for
+     * @param action
+     *            - The action to get the hot key for
      *
-     * @return The hot key of the given DPI scale step for the given display
+     * @return The hot key of the given action for the given display
      */
-    public HotKey getDpiScaleHotKey(int displayIndex, DpiScaleStep dpiScaleStep) {
-        return displays.get(displayIndex).getDpiScaleHotKey(dpiScaleStep);
+    public HotKey getActionHotKey(int displayIndex, DisplayAction action) {
+        return displays.get(displayIndex).getActionHotKey(action);
     }
 
     /**
-     * Sets the hot key that moves the given display's DPI scale by the given step.
+     * Sets the hot key that performs the given action on the given display.
      *
      * @param displayIndex
      *            - The index of the display to set the hot key for
-     * @param dpiScaleStep
-     *            - The DPI scale step to set the hot key for
+     * @param action
+     *            - The action to set the hot key for
      * @param hotKey
-     *            - The new hot key of the given DPI scale step for the given display
+     *            - The new hot key of the given action for the given display
      */
-    public void setDpiScaleHotKey(int displayIndex, DpiScaleStep dpiScaleStep, HotKey hotKey) {
-        displays.get(displayIndex).setDpiScaleHotKey(dpiScaleStep, hotKey);
+    public void setActionHotKey(int displayIndex, DisplayAction action, HotKey hotKey) {
+        displays.get(displayIndex).setActionHotKey(action, hotKey);
     }
 
     /**
@@ -317,27 +324,47 @@ public class DhkModel {
     }
 
     /**
-     * Gets the global hot key that moves every connected display's DPI scale by the given step.
+     * Gets the global hot key that performs the given action on every connected display.
      *
-     * @param dpiScaleStep
-     *            - The DPI scale step to get the hot key for
+     * @param action
+     *            - The action to get the hot key for
      *
-     * @return The global hot key of the given DPI scale step
+     * @return The global hot key of the given action
      */
-    public HotKey getGlobalDpiScaleHotKey(DpiScaleStep dpiScaleStep) {
-        return globalDpiScaleHotKeys.get(dpiScaleStep);
+    public HotKey getGlobalActionHotKey(DisplayAction action) {
+        return globalActionHotKeys.get(action);
     }
 
     /**
-     * Sets the global hot key that moves every connected display's DPI scale by the given step.
+     * Sets the global hot key that performs the given action on every connected display.
      *
-     * @param dpiScaleStep
-     *            - The DPI scale step to set the hot key for
+     * @param action
+     *            - The action to set the hot key for
      * @param hotKey
-     *            - The new global hot key of the given DPI scale step
+     *            - The new global hot key of the given action
      */
-    public void setGlobalDpiScaleHotKey(DpiScaleStep dpiScaleStep, HotKey hotKey) {
-        globalDpiScaleHotKeys.put(dpiScaleStep, hotKey);
+    public void setGlobalActionHotKey(DisplayAction action, HotKey hotKey) {
+        globalActionHotKeys.put(action, hotKey);
+    }
+
+    /**
+     * Gets the "sync HDR" state, which makes the global Toggle HDR hot key set every display to the opposite of the HDR
+     * state of the lowest-numbered display that supports HDR, so every display ends up with the same HDR state.
+     *
+     * @return The "sync HDR" state
+     */
+    public boolean isSyncHdr() {
+        return syncHdr;
+    }
+
+    /**
+     * Sets the "sync HDR" state.
+     *
+     * @param syncHdr
+     *            - The "sync HDR" state to set
+     */
+    public void setSyncHdr(boolean syncHdr) {
+        this.syncHdr = syncHdr;
     }
 
     /**

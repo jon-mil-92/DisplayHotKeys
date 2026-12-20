@@ -24,13 +24,18 @@
 
 using namespace std;
 
-static HWND nativeWindowOf(JNIEnv *env, jobject window);
-static jstring deviceNameOf(JNIEnv *env, HMONITOR monitor);
+static HWND readWindowHandle(JNIEnv *env, jobject window);
+static jstring readDisplayDeviceName(JNIEnv *env, HMONITOR monitor);
 static bool readDisplayInfo(HMONITOR monitor, MONITORINFOEXW &displayInfo);
-static wstring readWideString(JNIEnv *env, jstring javaString);
+static wstring copyWideString(JNIEnv *env, jstring javaString);
 static BOOL CALLBACK matchDisplayName(HMONITOR monitor, HDC monitorDC, LPRECT monitorRect, LPARAM lookupData);
 static void packRect(jint *packedValues, int xIndex, const RECT &rect);
-static jintArray toJavaIntArray(JNIEnv *env, const jint *packedValues, jsize valueCount);
+static jintArray newJavaIntArray(JNIEnv *env, const jint *packedValues, jsize valueCount);
+
+/**
+ * Number of ints in the display areas returned to the caller.
+ */
+static constexpr int DISPLAY_AREA_LENGTH = com_dhk_window_WindowPlacement_DISPLAY_AREA_LENGTH;
 
 /**
  * Index of the display's DPI in the display areas returned to the caller, taken from the generated header so the two
@@ -49,9 +54,9 @@ static constexpr int DISPLAY_BOUNDS_INDEX = com_dhk_window_WindowPlacement_DISPL
 static constexpr int DISPLAY_WORKING_AREA_INDEX = com_dhk_window_WindowPlacement_DISPLAY_WORKING_AREA_INDEX;
 
 /**
- * Number of ints in the display areas returned to the caller.
+ * Number of ints in the window bounds returned to the caller.
  */
-static constexpr int DISPLAY_AREA_LENGTH = com_dhk_window_WindowPlacement_DISPLAY_AREA_LENGTH;
+static constexpr int WINDOW_BOUNDS_LENGTH = com_dhk_window_WindowPlacement_WINDOW_BOUNDS_LENGTH;
 
 /**
  * Index of the window bounds' x, y, width, and height in the window bounds returned to the caller.
@@ -70,11 +75,6 @@ static constexpr int WINDOW_MINIMIZED_OR_MAXIMIZED_INDEX =
 static constexpr int WINDOW_DPI_INDEX = com_dhk_window_WindowPlacement_WINDOW_DPI_INDEX;
 
 /**
- * Number of ints in the window bounds returned to the caller.
- */
-static constexpr int WINDOW_BOUNDS_LENGTH = com_dhk_window_WindowPlacement_WINDOW_BOUNDS_LENGTH;
-
-/**
  * Gets the GDI device name of the display a window is mostly on.
  *
  * @param env
@@ -86,17 +86,17 @@ static constexpr int WINDOW_BOUNDS_LENGTH = com_dhk_window_WindowPlacement_WINDO
  *
  * @return The display's device name, or null if the window has no native window
  */
-extern "C" JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_getWindowDisplayName(JNIEnv *env, jclass cls,
-                                                                                              jobject window) {
+extern "C" JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_queryWindowDisplayName(JNIEnv *env, jclass cls,
+                                                                                                jobject window) {
     (void) cls;
 
-    HWND windowHandle = nativeWindowOf(env, window);
+    HWND windowHandle = readWindowHandle(env, window);
 
     if (!windowHandle) {
         return nullptr;
     }
 
-    return deviceNameOf(env, MonitorFromWindow(windowHandle, MONITOR_DEFAULTTONEAREST));
+    return readDisplayDeviceName(env, MonitorFromWindow(windowHandle, MONITOR_DEFAULTTONEAREST));
 }
 
 /**
@@ -109,12 +109,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_getWind
  *
  * @return The primary display's device name, or null if it could not be read
  */
-extern "C" JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_getPrimaryDisplayName(JNIEnv *env,
-                                                                                               jclass cls) {
+extern "C" JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_queryPrimaryDisplayName(JNIEnv *env,
+                                                                                                 jclass cls) {
     (void) cls;
 
     // The primary display always holds the desktop origin
-    return deviceNameOf(env, MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY));
+    return readDisplayDeviceName(env, MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY));
 }
 
 /**
@@ -130,11 +130,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_dhk_window_WindowPlacement_getPrim
  *
  * @return The display's DPI, bounds, and working area, or null if no display with that name is attached
  */
-extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getDisplayArea(JNIEnv *env, jclass cls,
-                                                                                          jstring displayName) {
+extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_queryDisplayArea(JNIEnv *env, jclass cls,
+                                                                                            jstring displayName) {
     (void) cls;
 
-    DisplayLookup lookup{readWideString(env, displayName), NULL, {}};
+    DisplayLookup lookup{copyWideString(env, displayName), NULL, {}};
 
     // A display's handle is replaced whenever the displays change, so the display is found by its device name instead
     EnumDisplayMonitors(NULL, nullptr, matchDisplayName, (LPARAM) &lookup);
@@ -151,7 +151,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getDi
     packRect(packedDisplayArea, DISPLAY_BOUNDS_INDEX, lookup.displayInfo.rcMonitor);
     packRect(packedDisplayArea, DISPLAY_WORKING_AREA_INDEX, lookup.displayInfo.rcWork);
 
-    return toJavaIntArray(env, packedDisplayArea, DISPLAY_AREA_LENGTH);
+    return newJavaIntArray(env, packedDisplayArea, DISPLAY_AREA_LENGTH);
 }
 
 /**
@@ -167,11 +167,11 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getDi
  *
  * @return The window's bounds, whether it is minimized or maximized, and its DPI, or null without a native window
  */
-extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getWindowBounds(JNIEnv *env, jclass cls,
-                                                                                           jobject window) {
+extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_queryWindowBounds(JNIEnv *env, jclass cls,
+                                                                                             jobject window) {
     (void) cls;
 
-    HWND windowHandle = nativeWindowOf(env, window);
+    HWND windowHandle = readWindowHandle(env, window);
     RECT windowRect;
 
     if (!windowHandle || !GetWindowRect(windowHandle, &windowRect)) {
@@ -188,7 +188,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_window_WindowPlacement_getWi
     // Windows rescales a window for a display change on its own schedule, so its DPI tells whether it has yet
     packedWindowBounds[WINDOW_DPI_INDEX] = (jint) GetDpiForWindow(windowHandle);
 
-    return toJavaIntArray(env, packedWindowBounds, WINDOW_BOUNDS_LENGTH);
+    return newJavaIntArray(env, packedWindowBounds, WINDOW_BOUNDS_LENGTH);
 }
 
 /**
@@ -206,7 +206,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_window_WindowPlacement_resyncWind
                                                                                          jobject window) {
     (void) cls;
 
-    HWND windowHandle = nativeWindowOf(env, window);
+    HWND windowHandle = readWindowHandle(env, window);
     POINT clientOrigin = {0, 0};
     RECT clientRect;
 
@@ -232,7 +232,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_window_WindowPlacement_resyncWind
  *
  * @return The native window's handle, or NULL if the window object has none
  */
-static HWND nativeWindowOf(JNIEnv *env, jobject window) {
+static HWND readWindowHandle(JNIEnv *env, jobject window) {
     JAWT awt;
     awt.version = JAWT_VERSION_9;
 
@@ -275,7 +275,7 @@ static HWND nativeWindowOf(JNIEnv *env, jobject window) {
  *
  * @return The display's device name, or null if it could not be read
  */
-static jstring deviceNameOf(JNIEnv *env, HMONITOR monitor) {
+static jstring readDisplayDeviceName(JNIEnv *env, HMONITOR monitor) {
     MONITORINFOEXW displayInfo;
 
     if (!readDisplayInfo(monitor, displayInfo)) {
@@ -313,7 +313,7 @@ static bool readDisplayInfo(HMONITOR monitor, MONITORINFOEXW &displayInfo) {
  *
  * @return The copied string, or an empty string when there is nothing to copy
  */
-static wstring readWideString(JNIEnv *env, jstring javaString) {
+static wstring copyWideString(JNIEnv *env, jstring javaString) {
     const jchar *stringChars = javaString ? env->GetStringChars(javaString, nullptr) : nullptr;
 
     if (!stringChars) {
@@ -385,7 +385,7 @@ static void packRect(jint *packedValues, int xIndex, const RECT &rect) {
  *
  * @return The new int array, or null if it could not be allocated
  */
-static jintArray toJavaIntArray(JNIEnv *env, const jint *packedValues, jsize valueCount) {
+static jintArray newJavaIntArray(JNIEnv *env, const jint *packedValues, jsize valueCount) {
     jintArray javaIntArray = env->NewIntArray(valueCount);
 
     if (javaIntArray) {

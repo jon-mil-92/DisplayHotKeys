@@ -21,6 +21,7 @@ import java.util.Map;
 
 import com.dhk.model.ActiveDisplaySettings;
 import com.dhk.model.DisplayMode;
+import com.dhk.model.HdrState;
 
 /**
  * Gets the current information for the connected displays, including display IDs, supported display modes, and
@@ -46,9 +47,9 @@ public class DisplayConfig {
 
     /**
      * Number of fields in an active display record, which holds the width, height, refresh numerator, refresh
-     * denominator, DPI scale percentage, scaling mode, orientation, desktop x, and desktop y.
+     * denominator, DPI scale percentage, scaling mode, orientation, desktop x, desktop y, and HDR state.
      */
-    private static final int FIELDS_PER_ACTIVE_DISPLAY = 9;
+    private static final int FIELDS_PER_ACTIVE_DISPLAY = 10;
 
     /**
      * Orders display modes from the largest resolution and refresh rate to the smallest.
@@ -235,16 +236,6 @@ public class DisplayConfig {
     }
 
     /**
-     * Captures the current multi-display arrangement so a following batch of applied display settings can be reflowed
-     * against it. The result is opaque and is passed back to SetDisplay to preserve the arrangement.
-     *
-     * @return The captured arrangement, one encoded rectangle per active display
-     */
-    public String[] captureArrangement() {
-        return getDisplay.captureArrangement();
-    }
-
-    /**
      * Gets the settings currently in effect on each given display, rebuilt from the flat records the native query
      * returns. A display without a visible active path, or one the query could not read, gets a null entry.
      *
@@ -261,8 +252,8 @@ public class DisplayConfig {
 
     /**
      * Builds the active display settings from the flat record array returned by the native query, where each display is
-     * nine consecutive ints: width, height, refresh numerator, refresh denominator, DPI scale percentage, scaling mode,
-     * orientation, and the desktop x and y of its top-left corner.
+     * ten consecutive ints: width, height, refresh numerator, refresh denominator, DPI scale percentage, scaling mode,
+     * orientation, the desktop x and y of its top-left corner, and HDR state.
      *
      * @param records
      *            - The flat int array of active display settings records
@@ -284,8 +275,9 @@ public class DisplayConfig {
 
             DisplayMode displayMode = new DisplayMode(records[offset], records[offset + 1], records[offset + 2],
                     records[offset + 3]);
+            HdrState hdrState = HdrState.fromNativeState(records[offset + 9]);
             activeDisplaySettings[i] = new ActiveDisplaySettings(displayMode, records[offset + 4], records[offset + 5],
-                    records[offset + 6], records[offset + 7], records[offset + 8]);
+                    records[offset + 6], records[offset + 7], records[offset + 8], hdrState);
         }
 
         return activeDisplaySettings;

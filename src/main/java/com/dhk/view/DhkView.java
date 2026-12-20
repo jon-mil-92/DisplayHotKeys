@@ -440,14 +440,10 @@ public class DhkView implements IView {
      * @return The Windows display number of each connected display, in connected-display order
      */
     private Integer[] generateDisplayIds() {
-        int[] displayNumbers = model.getDisplayNumbers();
         Integer[] displayIds = new Integer[model.getNumOfConnectedDisplays()];
 
         for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            // Fall back to a sequential label when the numbers are missing or shorter than the connected count
-            displayIds[displayIndex] = (displayNumbers != null && displayIndex < displayNumbers.length)
-                    ? displayNumbers[displayIndex]
-                    : displayIndex + 1;
+            displayIds[displayIndex] = model.getDisplayNumber(displayIndex);
         }
 
         return displayIds;

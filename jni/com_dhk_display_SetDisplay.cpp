@@ -19,27 +19,30 @@
 
 using namespace std;
 
-static vector<DisplaySettingsRequest> readDisplaySettingsRequests(JNIEnv *env, jobjectArray displayIds,
+static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, jobjectArray displayIds,
                                                                   jintArray displaySettings);
+static string copyStableId(JNIEnv *env, jstring displayId);
 static int resolveDisplayIndex(const string &stableId);
-static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests);
-void setDisplayOrientation(UINT32 displayIndex, UINT32 orientation);
+static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests,
+                                       const vector<DisplayRect> &savedRects);
 static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation);
-bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 width, UINT32 height, UINT32 refreshNumerator,
-                    UINT32 refreshDenominator);
-static bool applyLargestSelectableMode(const WCHAR *gdiDeviceName, UINT32 excludeWidth, UINT32 excludeHeight);
-static bool ccdApplySourceMode(const string &stableId, UINT32 width, UINT32 height, UINT32 refreshNumerator,
-                               UINT32 refreshDenominator);
-static void waitForCcdSourceModeResolution(UINT32 displayIndex, UINT32 width, UINT32 height);
-void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode);
 static DISPLAYCONFIG_SCALING toScalingValue(UINT32 scalingMode);
-static LONG applyDisplayConfig(const DisplayConfig &config);
-void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage);
+static void setDisplayOrientation(UINT32 displayIndex, UINT32 orientation);
+static LONG submitDisplayConfig(const DisplayConfig &config);
+static bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 width, UINT32 height,
+                           UINT32 refreshNumerator, UINT32 refreshDenominator);
+static bool applyCcdSourceMode(const string &stableId, UINT32 width, UINT32 height, UINT32 refreshNumerator,
+                               UINT32 refreshDenominator);
+static bool applyLargestSelectableMode(const WCHAR *gdiDeviceName, UINT32 excludeWidth, UINT32 excludeHeight);
+static void waitForCcdSourceModeResolution(UINT32 displayIndex, UINT32 width, UINT32 height);
+static void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode);
+static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage);
+static void setHdrState(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo, bool enableHdr);
 
 /**
- * Flags for applying a supplied CCD configuration and persisting it to the Windows display database.
+ * Number of values in each display's settings record.
  */
-static const UINT32 SDC_SUPPLIED_APPLY_FLAGS = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE;
+static constexpr int DISPLAY_SETTING_COUNT = com_dhk_display_SetDisplay_DISPLAY_SETTING_COUNT;
 
 /**
  * Index of the horizontal resolution in each display's settings record.
@@ -79,14 +82,14 @@ static constexpr int DISPLAY_SETTING_SCALING_MODE = com_dhk_display_SetDisplay_D
 static constexpr int DISPLAY_SETTING_ORIENTATION = com_dhk_display_SetDisplay_DISPLAY_SETTING_ORIENTATION;
 
 /**
- * Number of values in each display's settings record.
+ * Flags for applying a supplied CCD configuration and persisting it to the Windows display database.
  */
-static constexpr int DISPLAY_SETTING_COUNT = com_dhk_display_SetDisplay_DISPLAY_SETTING_COUNT;
+static const UINT32 SDC_SUPPLIED_APPLY_FLAGS = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE;
 
 /**
  * Applies display settings (orientation, resolution, refresh rate, scaling mode, and DPI scale percentage) to one or
- * more displays. Their modes are applied in one reconfiguration when Windows accepts it, and one display at a time
- * otherwise.
+ * more displays, preserving their arrangement. Their modes and positions are applied in one reconfiguration when
+ * Windows accepts it, and one display at a time otherwise.
  *
  * @param env
  *            - The JNI environment pointer
@@ -100,9 +103,13 @@ static constexpr int DISPLAY_SETTING_COUNT = com_dhk_display_SetDisplay_DISPLAY_
 JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, jobject obj, jobjectArray displayIds,
                                                                    jintArray displaySettings) {
     (void) obj;
-    vector<DisplaySettingsRequest> requests = readDisplaySettingsRequests(env, displayIds, displaySettings);
 
-    bool settingsMerged = applyMergedDisplaySettings(requests);
+    // Capture the arrangement before any change, so it can be reflowed around every display's new size
+    vector<DisplayRect> savedRects = captureDisplayRects();
+
+    vector<DisplaySettingsRequest> requests = copyDisplaySettingsRequests(env, displayIds, displaySettings);
+
+    bool settingsMerged = applyMergedDisplaySettings(requests, savedRects);
 
     // Without a merged apply, every display is rotated first, so each mode is applied to its new orientation
     if (!settingsMerged) {
@@ -130,23 +137,44 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, 
 
         setDpiScalePercentage(request.displayIndex, request.dpiScalePercentage);
     }
+
+    // Reflow once more last, which submits nothing unless Windows or a later step moved a display out of place
+    preserveArrangement(savedRects);
 }
 
 /**
- * Reflows the multi-display arrangement against the snapshot from GetDisplay's captureDisplayArrangement, forwarding to
- * ArrangeDisplay so every display keeps its relative position and alignment after a batch of display changes.
+ * Turns the Windows "Use HDR" setting of the given display on or off, leaving every other setting untouched. A display
+ * without HDR is left alone.
  *
  * @param env
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
- * @param snapshot
- *            - The arrangement snapshot as "id|x|y|width|height" strings, one per display
+ * @param displayId
+ *            - The stable display ID of the display to modify
+ * @param enableHdr
+ *            - Whether to turn HDR on
  */
-JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_preserveDisplayArrangement(JNIEnv *env, jobject obj,
-                                                                                  jobjectArray snapshot) {
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setHdr(JNIEnv *env, jobject obj, jstring displayId,
+                                                              jboolean enableHdr) {
     (void) obj;
-    preserveDisplayArrangement(env, snapshot);
+    string stableId = copyStableId(env, displayId);
+    vector<DISPLAYCONFIG_PATH_INFO> paths;
+    vector<DISPLAYCONFIG_MODE_INFO> modes;
+
+    // HDR belongs to the target an active path drives, so the display is found among the active paths
+    if (stableId.empty() || !queryActiveDisplayConfig(paths, modes)) {
+        return;
+    }
+
+    int pathIndex = findActivePathForDisplay(paths, stableId);
+
+    // A display that disappeared since the caller checked is skipped, never resolved to another display
+    if (pathIndex < 0) {
+        return;
+    }
+
+    setHdrState(paths[pathIndex].targetInfo, enableHdr == JNI_TRUE);
 }
 
 /**
@@ -164,19 +192,11 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_preserveDisplayArrangemen
 JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDpiScale(JNIEnv *env, jobject obj, jstring displayId,
                                                                    jint dpiScalePercentage) {
     (void) obj;
+    string stableId = copyStableId(env, displayId);
 
-    if (displayId == nullptr) {
+    if (stableId.empty()) {
         return;
     }
-
-    const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
-
-    if (displayIdChars == nullptr) {
-        return;
-    }
-
-    string stableId = displayIdChars;
-    env->ReleaseStringUTFChars(displayId, displayIdChars);
 
     int displayIndex = resolveDisplayIndex(stableId);
 
@@ -201,7 +221,7 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDpiScale(JNIEnv *env, 
  *
  * @return The requested settings of each display that can be modified, in displayIds order
  */
-static vector<DisplaySettingsRequest> readDisplaySettingsRequests(JNIEnv *env, jobjectArray displayIds,
+static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, jobjectArray displayIds,
                                                                   jintArray displaySettings) {
     vector<DisplaySettingsRequest> requests;
 
@@ -220,21 +240,15 @@ static vector<DisplaySettingsRequest> readDisplaySettingsRequests(JNIEnv *env, j
 
     for (jsize requestIndex = 0; requestIndex < displayCount; requestIndex++) {
         jstring displayId = (jstring) env->GetObjectArrayElement(displayIds, requestIndex);
+        string stableId = copyStableId(env, displayId);
 
-        if (displayId == nullptr) {
-            continue;
-        }
-
-        const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
-
-        if (displayIdChars == nullptr) {
+        if (displayId != nullptr) {
             env->DeleteLocalRef(displayId);
-            continue;
         }
 
-        string stableId = displayIdChars;
-        env->ReleaseStringUTFChars(displayId, displayIdChars);
-        env->DeleteLocalRef(displayId);
+        if (stableId.empty()) {
+            continue;
+        }
 
         int displayIndex = resolveDisplayIndex(stableId);
 
@@ -263,6 +277,33 @@ static vector<DisplaySettingsRequest> readDisplaySettingsRequests(JNIEnv *env, j
 }
 
 /**
+ * Copies a stable display ID out of the virtual machine, releasing the string's characters before returning.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param displayId
+ *            - The stable display ID to copy
+ *
+ * @return The stable display ID, or an empty string when the ID is null or its characters cannot be read
+ */
+static string copyStableId(JNIEnv *env, jstring displayId) {
+    if (displayId == nullptr) {
+        return "";
+    }
+
+    const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
+
+    if (displayIdChars == nullptr) {
+        return "";
+    }
+
+    string stableId = displayIdChars;
+    env->ReleaseStringUTFChars(displayId, displayIdChars);
+
+    return stableId;
+}
+
+/**
  * Resolves a stable display ID to the index of its path in the persisted configuration (QDC_DATABASE_CURRENT), which
  * the orientation, settle wait, scaling, and DPI steps index into.
  *
@@ -272,29 +313,32 @@ static vector<DisplaySettingsRequest> readDisplaySettingsRequests(JNIEnv *env, j
  * @return The path index, or -1 if the display is not in the persisted configuration
  */
 static int resolveDisplayIndex(const string &stableId) {
-    return findPathForDisplay(getDisplayConfig(), stableId);
+    return findPathForDisplay(queryDatabaseDisplayConfig(), stableId);
 }
 
 /**
- * Applies every display's orientation, mode, and scaling in one strict reconfiguration, sparing the separate rotation,
- * a reconfiguration per display, and the scaling re-apply. Every other display keeps its persisted scaling, and
- * displays that cannot be merged are left to the per-display apply.
+ * Applies every display's orientation, mode, scaling, and arranged position in one strict reconfiguration, sparing the
+ * separate rotation, a reconfiguration per display, the scaling re-apply, and the separate arrangement. Every other
+ * display keeps its persisted scaling, and displays that cannot be merged are left to the per-display apply.
  *
  * @param requests
  *            - The requested settings of each display
+ * @param savedRects
+ *            - The desktop rectangle of every active display before the change, whose arrangement is preserved
  *
  * @return Whether every display's orientation and mode were applied
  */
-static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests) {
+static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests,
+                                       const vector<DisplayRect> &savedRects) {
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
-    if (requests.empty() || !queryActiveCcdConfig(paths, modes)) {
+    if (requests.empty() || !queryActiveDisplayConfig(paths, modes)) {
         return false;
     }
 
     // Every display keeps its persisted scaling, since the active paths report the scaling Windows is effectively doing
-    applyPersistedScaling(paths, getDisplayConfig());
+    restorePersistedScaling(paths, queryDatabaseDisplayConfig());
 
     vector<UINT32> requestedSourceModeIndices;
 
@@ -319,42 +363,25 @@ static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &req
         // Rotate the path before its resolution is set, since the source mode takes the resolution in its rotation
         paths[pathIndex].targetInfo.rotation = toRotationValue(request.orientation);
 
-        if (!setCcdSourceMode(paths, modes, pathIndex, request.width, request.height, request.refreshRate)) {
+        if (!updateCcdSourceMode(paths, modes, pathIndex, request.width, request.height, request.refreshRate)) {
             return false;
         }
 
         paths[pathIndex].targetInfo.scaling = toScalingValue(request.scalingMode);
     }
 
+    // Arrange a copy of the modes, so a rejected arrangement still leaves the plain merge to apply
+    vector<DISPLAYCONFIG_MODE_INFO> arrangedModes = modes;
+
+    if (updateDisplayArrangement(savedRects, paths, arrangedModes) &&
+        SetDisplayConfig((UINT32) paths.size(), paths.data(), (UINT32) arrangedModes.size(), arrangedModes.data(),
+                         SDC_SUPPLIED_APPLY_FLAGS) == ERROR_SUCCESS) {
+        return true;
+    }
+
     // Only a strict apply merges, so Windows never adjusts more of the configuration than the per-display apply allows
     return SetDisplayConfig((UINT32) paths.size(), paths.data(), (UINT32) modes.size(), modes.data(),
                             SDC_SUPPLIED_APPLY_FLAGS) == ERROR_SUCCESS;
-}
-
-/**
- * Sets the orientation for the given display.
- *
- * @param displayIndex
- *            - The QueryDisplayConfig index of the display to modify
- * @param orientation
- *            - The orientation (0 = landscape, 1 = portrait, 2 = inverted landscape, 3 = inverted portrait)
- */
-void setDisplayOrientation(UINT32 displayIndex, UINT32 orientation) {
-    DISPLAYCONFIG_ROTATION rotation = toRotationValue(orientation);
-    DisplayConfig displayConfig = getDisplayConfig();
-
-    if (displayIndex >= displayConfig.numPathInfoArrayElements) {
-        return;
-    }
-
-    // Skip the reconfiguration when the display is already in the requested orientation
-    if (displayConfig.pathInfoArray[displayIndex].targetInfo.rotation == rotation) {
-        return;
-    }
-
-    displayConfig.pathInfoArray[displayIndex].targetInfo.rotation = rotation;
-
-    applyDisplayConfig(displayConfig);
 }
 
 /**
@@ -386,6 +413,67 @@ static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation) {
 }
 
 /**
+ * Maps an app scaling mode to its DISPLAYCONFIG_SCALING value.
+ *
+ * @param scalingMode
+ *            - The scaling mode to map (0 = aspect ratio, 1 = stretched, 2 = centered)
+ *
+ * @return The DISPLAYCONFIG_SCALING value, defaulting to aspect ratio for unknown modes
+ */
+static DISPLAYCONFIG_SCALING toScalingValue(UINT32 scalingMode) {
+    switch (scalingMode) {
+    case 1:
+        // Stretch to fill panel
+        return DISPLAYCONFIG_SCALING_STRETCHED;
+    case 2:
+        // Centered in panel
+        return DISPLAYCONFIG_SCALING_CENTERED;
+    default:
+        // Preserve aspect ratio
+        return DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX;
+    }
+}
+
+/**
+ * Sets the orientation for the given display.
+ *
+ * @param displayIndex
+ *            - The QueryDisplayConfig index of the display to modify
+ * @param orientation
+ *            - The orientation (0 = landscape, 1 = portrait, 2 = inverted landscape, 3 = inverted portrait)
+ */
+static void setDisplayOrientation(UINT32 displayIndex, UINT32 orientation) {
+    DISPLAYCONFIG_ROTATION rotation = toRotationValue(orientation);
+    DisplayConfig displayConfig = queryDatabaseDisplayConfig();
+
+    if (displayIndex >= displayConfig.numPathInfoArrayElements) {
+        return;
+    }
+
+    // Skip the reconfiguration when the display is already in the requested orientation
+    if (displayConfig.pathInfoArray[displayIndex].targetInfo.rotation == rotation) {
+        return;
+    }
+
+    displayConfig.pathInfoArray[displayIndex].targetInfo.rotation = rotation;
+
+    submitDisplayConfig(displayConfig);
+}
+
+/**
+ * Applies a supplied display configuration through SetDisplayConfig using the standard apply-and-persist flags.
+ *
+ * @param config
+ *            - The display configuration to apply
+ *
+ * @return The SetDisplayConfig result code
+ */
+static LONG submitDisplayConfig(const DisplayConfig &config) {
+    return SetDisplayConfig(config.numPathInfoArrayElements, config.pathInfoArray, config.numModeInfoArrayElements,
+                            config.modeInfoArray, SDC_SUPPLIED_APPLY_FLAGS);
+}
+
+/**
  * Sets the display mode (resolution and exact refresh rate) for the given display through the CCD API the way Advanced
  * Display Settings does, so an existing mode is selected and Windows never creates a new one. If the first apply fails,
  * it steps through the largest selectable mode (letting driver-virtualized DSR/VSR resolutions be selected from a small
@@ -406,24 +494,24 @@ static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation) {
  *
  * @return Whether the resolution was applied
  */
-bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 resWidth, UINT32 resHeight,
-                    UINT32 refreshNumerator, UINT32 refreshDenominator) {
+static bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 resWidth, UINT32 resHeight,
+                           UINT32 refreshNumerator, UINT32 refreshDenominator) {
     if (stableId.empty()) {
         return false;
     }
 
     // Apply through the CCD API with the exact rational so an existing mode is selected and Windows never creates one
-    if (ccdApplySourceMode(stableId, resWidth, resHeight, refreshNumerator, refreshDenominator)) {
+    if (applyCcdSourceMode(stableId, resWidth, resHeight, refreshNumerator, refreshDenominator)) {
         return true;
     }
 
-    DisplayConfig displayConfig = getDisplayConfig();
+    DisplayConfig displayConfig = queryDatabaseDisplayConfig();
 
     if (displayIndex >= displayConfig.numPathInfoArrayElements) {
         return false;
     }
 
-    wstring gdiDeviceName = sourceGdiDeviceName(displayConfig.pathInfoArray[displayIndex].sourceInfo);
+    wstring gdiDeviceName = readGdiDeviceName(displayConfig.pathInfoArray[displayIndex].sourceInfo);
 
     if (gdiDeviceName.empty()) {
         return false;
@@ -441,7 +529,7 @@ bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 resWidth
         // Let the driver re-enumerate the resolutions available from the intermediate mode before retrying
         Sleep(100);
 
-        if (ccdApplySourceMode(stableId, resWidth, resHeight, refreshNumerator, refreshDenominator)) {
+        if (applyCcdSourceMode(stableId, resWidth, resHeight, refreshNumerator, refreshDenominator)) {
             return true;
         }
 
@@ -453,6 +541,57 @@ bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 resWidth
     }
 
     return false;
+}
+
+/**
+ * Applies the given desktop (source) resolution and exact target refresh rate through the CCD API (SetDisplayConfig),
+ * the way Windows Advanced Display Settings does. This can apply resolution/refresh-rate combinations the legacy API
+ * rejects with DISP_CHANGE_BADMODE (e.g. a GPU-scaled custom resolution at an alternate rate). The active config is
+ * queried once, then the exact rational is applied strictly and finally with SDC_ALLOW_CHANGES so Windows may adjust
+ * the rest of the configuration around the requested mode. Only the exact rational is submitted, so an existing mode is
+ * selected and no new mode is created.
+ *
+ * @param stableId
+ *            - The stable display ID of the display to modify
+ * @param width
+ *            - The horizontal (source) resolution to apply
+ * @param height
+ *            - The vertical (source) resolution to apply
+ * @param refreshNumerator
+ *            - The numerator of the exact refresh rate to apply (Hz = numerator / denominator)
+ * @param refreshDenominator
+ *            - The denominator of the exact refresh rate to apply (Hz = numerator / denominator)
+ *
+ * @return Whether the mode was applied
+ */
+static bool applyCcdSourceMode(const string &stableId, UINT32 width, UINT32 height, UINT32 refreshNumerator,
+                               UINT32 refreshDenominator) {
+    vector<DISPLAYCONFIG_PATH_INFO> paths;
+    vector<DISPLAYCONFIG_MODE_INFO> modes;
+
+    if (!queryActiveDisplayConfig(paths, modes)) {
+        return false;
+    }
+
+    int pathIndex = findActivePathForDisplay(paths, stableId);
+
+    if (pathIndex < 0) {
+        return false;
+    }
+
+    DISPLAYCONFIG_RATIONAL rational = {};
+    rational.Numerator = refreshNumerator;
+    rational.Denominator = refreshDenominator;
+
+    // Strict apply first, so an existing mode is selected without disturbing the rest of the configuration
+    if (submitCcdSourceMode(paths, modes, pathIndex, width, height, rational, SDC_SUPPLIED_APPLY_FLAGS) ==
+        ERROR_SUCCESS) {
+        return true;
+    }
+
+    // Then retry letting Windows adjust the remainder of the configuration around the requested mode
+    return submitCcdSourceMode(paths, modes, pathIndex, width, height, rational,
+                               SDC_SUPPLIED_APPLY_FLAGS | SDC_ALLOW_CHANGES) == ERROR_SUCCESS;
 }
 
 /**
@@ -520,57 +659,6 @@ static bool applyLargestSelectableMode(const WCHAR *gdiDeviceName, UINT32 exclud
 }
 
 /**
- * Applies the given desktop (source) resolution and exact target refresh rate through the CCD API (SetDisplayConfig),
- * the way Windows Advanced Display Settings does. This can apply resolution/refresh-rate combinations the legacy API
- * rejects with DISP_CHANGE_BADMODE (e.g. a GPU-scaled custom resolution at an alternate rate). The active config is
- * queried once, then the exact rational is applied strictly and finally with SDC_ALLOW_CHANGES so Windows may adjust
- * the rest of the configuration around the requested mode. Only the exact rational is submitted, so an existing mode is
- * selected and no new mode is created.
- *
- * @param stableId
- *            - The stable display ID of the display to modify
- * @param width
- *            - The horizontal (source) resolution to apply
- * @param height
- *            - The vertical (source) resolution to apply
- * @param refreshNumerator
- *            - The numerator of the exact refresh rate to apply (Hz = numerator / denominator)
- * @param refreshDenominator
- *            - The denominator of the exact refresh rate to apply (Hz = numerator / denominator)
- *
- * @return Whether the mode was applied
- */
-static bool ccdApplySourceMode(const string &stableId, UINT32 width, UINT32 height, UINT32 refreshNumerator,
-                               UINT32 refreshDenominator) {
-    vector<DISPLAYCONFIG_PATH_INFO> paths;
-    vector<DISPLAYCONFIG_MODE_INFO> modes;
-
-    if (!queryActiveCcdConfig(paths, modes)) {
-        return false;
-    }
-
-    int pathIndex = findActivePathForDisplay(paths, stableId);
-
-    if (pathIndex < 0) {
-        return false;
-    }
-
-    DISPLAYCONFIG_RATIONAL rational = {};
-    rational.Numerator = refreshNumerator;
-    rational.Denominator = refreshDenominator;
-
-    // Strict apply first, so an existing mode is selected without disturbing the rest of the configuration
-    if (submitCcdSourceMode(paths, modes, pathIndex, width, height, rational, SDC_SUPPLIED_APPLY_FLAGS) ==
-        ERROR_SUCCESS) {
-        return true;
-    }
-
-    // Then retry letting Windows adjust the remainder of the configuration around the requested mode
-    return submitCcdSourceMode(paths, modes, pathIndex, width, height, rational,
-                               SDC_SUPPLIED_APPLY_FLAGS | SDC_ALLOW_CHANGES) == ERROR_SUCCESS;
-}
-
-/**
  * Waits until the CCD database reports the given source-mode resolution for the display. setDisplayMode applies the
  * resolution via ChangeDisplaySettingsExW, but the full-path SetDisplayConfig re-apply in setDisplayScalingMode reads
  * the CCD database, which can lag behind a large change; re-applying a stale config would revert the resolution, so
@@ -588,7 +676,7 @@ static void waitForCcdSourceModeResolution(UINT32 displayIndex, UINT32 width, UI
     const DWORD RETRY_DELAY_MS = 50;
 
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        DisplayConfig config = getDisplayConfig();
+        DisplayConfig config = queryDatabaseDisplayConfig();
         bool matched = false;
 
         if (displayIndex < config.numPathInfoArrayElements) {
@@ -630,8 +718,8 @@ static void waitForCcdSourceModeResolution(UINT32 displayIndex, UINT32 width, UI
  * @param scalingMode
  *            - The scaling mode to apply (0 = aspect ratio, 1 = stretched, 2 = centered)
  */
-void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode) {
-    DisplayConfig displayConfig = getDisplayConfig();
+static void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode) {
+    DisplayConfig displayConfig = queryDatabaseDisplayConfig();
 
     if (displayIndex >= displayConfig.numPathInfoArrayElements) {
         return;
@@ -646,42 +734,7 @@ void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode) {
 
     displayConfig.pathInfoArray[displayIndex].targetInfo.scaling = scaling;
 
-    applyDisplayConfig(displayConfig);
-}
-
-/**
- * Maps an app scaling mode to its DISPLAYCONFIG_SCALING value.
- *
- * @param scalingMode
- *            - The scaling mode to map (0 = aspect ratio, 1 = stretched, 2 = centered)
- *
- * @return The DISPLAYCONFIG_SCALING value, defaulting to aspect ratio for unknown modes
- */
-static DISPLAYCONFIG_SCALING toScalingValue(UINT32 scalingMode) {
-    switch (scalingMode) {
-    case 1:
-        // Stretch to fill panel
-        return DISPLAYCONFIG_SCALING_STRETCHED;
-    case 2:
-        // Centered in panel
-        return DISPLAYCONFIG_SCALING_CENTERED;
-    default:
-        // Preserve aspect ratio
-        return DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX;
-    }
-}
-
-/**
- * Applies a supplied display configuration through SetDisplayConfig using the standard apply-and-persist flags.
- *
- * @param config
- *            - The display configuration to apply
- *
- * @return The SetDisplayConfig result code
- */
-static LONG applyDisplayConfig(const DisplayConfig &config) {
-    return SetDisplayConfig(config.numPathInfoArrayElements, config.pathInfoArray, config.numModeInfoArrayElements,
-                            config.modeInfoArray, SDC_SUPPLIED_APPLY_FLAGS);
+    submitDisplayConfig(displayConfig);
 }
 
 /**
@@ -692,11 +745,11 @@ static LONG applyDisplayConfig(const DisplayConfig &config) {
  * @param dpiScalePercentage
  *            - The DPI scale percentage to apply (e.g. 100, 125, 150)
  */
-void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage) {
+static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage) {
     // Map the requested percentage to its absolute index in the supported list
     int32_t targetAbsoluteIndex = -1;
 
-    for (int32_t i = 0; i < NUM_OF_DPI_SCALE_PERCENTAGES; i++) {
+    for (int32_t i = 0; i < DPI_SCALE_PERCENTAGE_COUNT; i++) {
         if (dpiScalePercentage == DPI_SCALE_PERCENTAGES.at(i)) {
             targetAbsoluteIndex = i;
             break;
@@ -718,7 +771,7 @@ void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage) {
     bool primed = false;
 
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        DisplayConfig displayConfig = getDisplayConfig();
+        DisplayConfig displayConfig = queryDatabaseDisplayConfig();
 
         if (displayIndex >= displayConfig.numPathInfoArrayElements) {
             return;
@@ -817,4 +870,63 @@ void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage) {
         // Not yet applied; let the reconfiguration settle and try again
         Sleep(RETRY_DELAY_MS);
     }
+}
+
+/**
+ * Turns the Windows "Use HDR" setting of the display on the given path target on or off, through the API family that
+ * reports its HDR support, so a display without HDR is never switched into another color mode.
+ *
+ * @param targetInfo
+ *            - The path target of the display to change
+ * @param enableHdr
+ *            - Whether to turn HDR on
+ */
+static void setHdrState(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo, bool enableHdr) {
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 colorInfo = {};
+    colorInfo.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2;
+    colorInfo.header.size = sizeof(colorInfo);
+    colorInfo.header.adapterId = targetInfo.adapterId;
+    colorInfo.header.id = targetInfo.id;
+
+    // Windows 11 24H2 answers this query and sets HDR through its own call, skipping a display without HDR
+    if (DisplayConfigGetDeviceInfo(&colorInfo.header) == ERROR_SUCCESS) {
+        if (!colorInfo.highDynamicRangeSupported) {
+            return;
+        }
+
+        DISPLAYCONFIG_SET_HDR_STATE hdrState = {};
+        hdrState.header.type = DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE;
+        hdrState.header.size = sizeof(hdrState);
+        hdrState.header.adapterId = targetInfo.adapterId;
+        hdrState.header.id = targetInfo.id;
+        hdrState.enableHdr = enableHdr;
+
+        DisplayConfigSetDeviceInfo(&hdrState.header);
+        return;
+    }
+
+    // Windows versions before 11 24H2 reject the query above, so the Windows 10 query and call are used instead
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO legacyColorInfo = {};
+    legacyColorInfo.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+    legacyColorInfo.header.size = sizeof(legacyColorInfo);
+    legacyColorInfo.header.adapterId = targetInfo.adapterId;
+    legacyColorInfo.header.id = targetInfo.id;
+
+    if (DisplayConfigGetDeviceInfo(&legacyColorInfo.header) != ERROR_SUCCESS) {
+        return;
+    }
+
+    // The Windows 10 call would switch the wide color of an SDR display, so a display without HDR is left alone
+    if (!legacyColorInfo.advancedColorSupported || legacyColorInfo.wideColorEnforced) {
+        return;
+    }
+
+    DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE colorState = {};
+    colorState.header.type = DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE;
+    colorState.header.size = sizeof(colorState);
+    colorState.header.adapterId = targetInfo.adapterId;
+    colorState.header.id = targetInfo.id;
+    colorState.enableAdvancedColor = enableHdr;
+
+    DisplayConfigSetDeviceInfo(&colorState.header);
 }

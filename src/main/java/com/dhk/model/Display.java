@@ -18,8 +18,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Defines the model for a Display. The id, active number of hot key slots, array list of hot key slots, and DPI scale
- * hot keys are initialized here.
+ * Defines the model for a Display. The id, active number of hot key slots, array list of hot key slots, and action hot
+ * keys are initialized here.
  *
  * @author Jonathan R. Miller
  */
@@ -28,7 +28,7 @@ public class Display {
     private String id;
     private int numOfActiveSlots;
     private List<Slot> slots;
-    private Map<DpiScaleStep, HotKey> dpiScaleHotKeys;
+    private Map<DisplayAction, HotKey> actionHotKeys;
 
     /**
      * Constructor for the {@link Display} class.
@@ -39,14 +39,14 @@ public class Display {
      *            - The number of active hot key slots for the display
      * @param slots
      *            - The list of active hot key slots for the display
-     * @param dpiScaleHotKeys
-     *            - The hot key of each DPI scale step for the display
+     * @param actionHotKeys
+     *            - The hot key of each action for the display
      */
-    public Display(String id, int numOfActiveSlots, List<Slot> slots, Map<DpiScaleStep, HotKey> dpiScaleHotKeys) {
+    public Display(String id, int numOfActiveSlots, List<Slot> slots, Map<DisplayAction, HotKey> actionHotKeys) {
         this.id = id;
         this.numOfActiveSlots = numOfActiveSlots;
         this.slots = slots;
-        this.dpiScaleHotKeys = dpiScaleHotKeys;
+        this.actionHotKeys = actionHotKeys;
     }
 
     /**
@@ -90,27 +90,27 @@ public class Display {
     }
 
     /**
-     * Gets the hot key that moves the display's DPI scale by the given step.
+     * Gets the hot key that performs the given action on the display.
      *
-     * @param dpiScaleStep
-     *            - The DPI scale step to get the hot key for
+     * @param action
+     *            - The action to get the hot key for
      *
-     * @return The hot key of the given DPI scale step
+     * @return The hot key of the given action
      */
-    public HotKey getDpiScaleHotKey(DpiScaleStep dpiScaleStep) {
-        return dpiScaleHotKeys.get(dpiScaleStep);
+    public HotKey getActionHotKey(DisplayAction action) {
+        return actionHotKeys.get(action);
     }
 
     /**
-     * Sets the hot key that moves the display's DPI scale by the given step.
+     * Sets the hot key that performs the given action on the display.
      *
-     * @param dpiScaleStep
-     *            - The DPI scale step to set the hot key for
+     * @param action
+     *            - The action to set the hot key for
      * @param hotKey
-     *            - The new hot key of the given DPI scale step
+     *            - The new hot key of the given action
      */
-    public void setDpiScaleHotKey(DpiScaleStep dpiScaleStep, HotKey hotKey) {
-        dpiScaleHotKeys.put(dpiScaleStep, hotKey);
+    public void setActionHotKey(DisplayAction action, HotKey hotKey) {
+        actionHotKeys.put(action, hotKey);
     }
 
 }

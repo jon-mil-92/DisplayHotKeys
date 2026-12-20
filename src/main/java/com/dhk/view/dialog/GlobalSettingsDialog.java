@@ -21,7 +21,9 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntFunction;
 
 import javax.swing.JDialog;
@@ -34,7 +36,7 @@ import javax.swing.SwingConstants;
 import com.dhk.localization.Language;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
-import com.dhk.model.DpiScaleStep;
+import com.dhk.model.DisplayAction;
 import com.dhk.settings.SettingsManager;
 import com.dhk.theme.IconColors;
 import com.dhk.view.DhkView;
@@ -97,8 +99,8 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private JLabel hotKeysSectionLabel;
     private JSeparator hotKeysSeparator;
     private HotKeyRow displayInfoHotKeyRow;
-    private HotKeyRow increaseDpiScaleHotKeyRow;
-    private HotKeyRow decreaseDpiScaleHotKeyRow;
+    private Map<DisplayAction, HotKeyRow> actionHotKeyRows;
+    private ToggleButton syncHdrButton;
     private ToggleButton linkDpiScalesButton;
     private boolean controlsEnabled;
 
@@ -280,15 +282,24 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
-     * Gets the row of the global hot key that moves every display's DPI scale by the given step.
+     * Gets the row of the global hot key that performs the given action on every display.
      *
-     * @param dpiScaleStep
-     *            - The DPI scale step of the hot key
+     * @param action
+     *            - The action of the hot key
      *
-     * @return The global DPI scale hot key row of the given step
+     * @return The global hot key row of the given action
      */
-    public HotKeyRow getDpiScaleHotKeyRow(DpiScaleStep dpiScaleStep) {
-        return (dpiScaleStep == DpiScaleStep.INCREASE) ? increaseDpiScaleHotKeyRow : decreaseDpiScaleHotKeyRow;
+    public HotKeyRow getActionHotKeyRow(DisplayAction action) {
+        return actionHotKeyRows.get(action);
+    }
+
+    /**
+     * Gets the button that turns syncing the HDR state of every display on or off for the global Toggle HDR hot key.
+     *
+     * @return The Sync HDR button
+     */
+    public ToggleButton getSyncHdrButton() {
+        return syncHdrButton;
     }
 
     /**
@@ -331,10 +342,12 @@ public class GlobalSettingsDialog extends OverlayDialog {
         infoOverlayDurationSlider.setEnabled(enabled);
         displayInfoHotKeyRow.setControlsEnabled(enabled, !model.getDisplayInfoHotKey().getKeys().isEmpty());
 
-        increaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                !model.getGlobalDpiScaleHotKey(DpiScaleStep.INCREASE).getKeys().isEmpty());
-        decreaseDpiScaleHotKeyRow.setControlsEnabled(enabled,
-                !model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE).getKeys().isEmpty());
+        for (DisplayAction action : DisplayAction.values()) {
+            actionHotKeyRows.get(action).setControlsEnabled(enabled,
+                    !model.getGlobalActionHotKey(action).getKeys().isEmpty());
+        }
+
+        syncHdrButton.setEnabled(enabled);
         linkDpiScalesButton.setEnabled(enabled);
     }
 
@@ -480,10 +493,17 @@ public class GlobalSettingsDialog extends OverlayDialog {
         hotKeysSeparator = new JSeparator();
 
         displayInfoHotKeyRow = new HotKeyRow("settings.showInfoOverlay", model.getDisplayInfoHotKey());
-        increaseDpiScaleHotKeyRow = new HotKeyRow("settings.increaseDpiScale",
-                model.getGlobalDpiScaleHotKey(DpiScaleStep.INCREASE));
-        decreaseDpiScaleHotKeyRow = new HotKeyRow("settings.decreaseDpiScale",
-                model.getGlobalDpiScaleHotKey(DpiScaleStep.DECREASE));
+        actionHotKeyRows = new EnumMap<>(DisplayAction.class);
+
+        for (DisplayAction action : DisplayAction.values()) {
+            actionHotKeyRows.put(action, new HotKeyRow(rowLabelKey(action), model.getGlobalActionHotKey(action)));
+        }
+
+        ButtonProperties syncHdrButtonProps = new ButtonProperties(Localizer.getText("settings.syncHdr.tooltip"),
+                new Dimension(21, 12), 0.80f, 0.68f);
+        syncHdrButton = new ToggleButton("/link.svg", IconColors.APPLY, IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.LIGHT_ACCENT, IconColors.APPLY, IconColors.DARK_IDLE, IconColors.DARK_ACCENT,
+                IconColors.DARK_ACCENT, syncHdrButtonProps, true, model.isSyncHdr());
 
         ButtonProperties linkDpiScalesButtonProps = new ButtonProperties(
                 Localizer.getText("settings.linkDpiScales.tooltip"), new Dimension(21, 12), 0.80f, 0.68f);
@@ -491,6 +511,22 @@ public class GlobalSettingsDialog extends OverlayDialog {
                 IconColors.LIGHT_ACCENT, IconColors.LIGHT_ACCENT, IconColors.APPLY, IconColors.DARK_IDLE,
                 IconColors.DARK_ACCENT, IconColors.DARK_ACCENT, linkDpiScalesButtonProps, true,
                 model.isLinkDpiScales());
+    }
+
+    /**
+     * Gets the message key of the label of an action's global hot key row, which names the action for every display.
+     *
+     * @param action
+     *            - The action of the hot key row
+     *
+     * @return The message key of the row's label
+     */
+    private String rowLabelKey(DisplayAction action) {
+        return switch (action) {
+            case TOGGLE_HDR -> "settings.toggleHdr";
+            case INCREASE_DPI_SCALE -> "settings.increaseDpiScale";
+            case DECREASE_DPI_SCALE -> "settings.decreaseDpiScale";
+        };
     }
 
     /**
@@ -578,12 +614,28 @@ public class GlobalSettingsDialog extends OverlayDialog {
         Insets lastHotKeyRowInsets = new Insets(leadingInset, leadingInset, SECTION_GAP, trailingInset);
 
         displayInfoHotKeyRow.addTo(hotKeysPanel, 0, hotKeyRowInsets);
-        increaseDpiScaleHotKeyRow.addTo(hotKeysPanel, 1, hotKeyRowInsets);
-        decreaseDpiScaleHotKeyRow.addTo(hotKeysPanel, 2, lastHotKeyRowInsets);
+
+        // The action rows follow the Show Info Overlay row in the order the actions are listed
+        int firstActionRow = 1;
+        DisplayAction[] actions = DisplayAction.values();
+
+        for (int actionIndex = 0; actionIndex < actions.length; actionIndex++) {
+            Insets rowInsets = (actionIndex < actions.length - 1) ? hotKeyRowInsets : lastHotKeyRowInsets;
+
+            actionHotKeyRows.get(actions[actionIndex]).addTo(hotKeysPanel, firstActionRow + actionIndex, rowInsets);
+        }
+
+        // The sync sits beside the Toggle HDR row with its insets, so it centers on that row's controls
+        int syncRow = firstActionRow + DisplayAction.TOGGLE_HDR.ordinal();
+
+        addSetting(hotKeysPanel, hotKeysPanelConstraints, syncHdrButton, 4, syncRow, 1, GridBagConstraints.CENTER,
+                GridBagConstraints.NONE, hotKeyRowInsets);
 
         // The link spans both DPI scale rows with their outer insets, so it centers between their controls
+        int linkRow = firstActionRow + DisplayAction.INCREASE_DPI_SCALE.ordinal();
+
         hotKeysPanelConstraints.gridheight = 2;
-        addSetting(hotKeysPanel, hotKeysPanelConstraints, linkDpiScalesButton, 4, 1, 1, GridBagConstraints.CENTER,
+        addSetting(hotKeysPanel, hotKeysPanelConstraints, linkDpiScalesButton, 4, linkRow, 1, GridBagConstraints.CENTER,
                 GridBagConstraints.NONE, lastHotKeyRowInsets);
 
         /*

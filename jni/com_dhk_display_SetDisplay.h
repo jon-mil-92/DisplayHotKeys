@@ -33,11 +33,11 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays
 
 /*
  * Class:     com_dhk_display_SetDisplay
- * Method:    preserveDisplayArrangement
- * Signature: ([Ljava/lang/String;)V
+ * Method:    setHdr
+ * Signature: (Ljava/lang/String;Z)V
  */
-JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_preserveDisplayArrangement
-  (JNIEnv *, jobject, jobjectArray);
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setHdr
+  (JNIEnv *, jobject, jstring, jboolean);
 
 /*
  * Class:     com_dhk_display_SetDisplay

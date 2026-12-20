@@ -31,6 +31,7 @@ public class SystemTrayIcon {
     private TrayIconRenderer trayIconRenderer;
     private int appliedIconWidth;
     private int appliedIconHeight;
+    private volatile Rectangle reportedIconSize;
 
     /**
      * Fallback icon size in pixels when the native small icon size is unavailable, matching the Windows default.
@@ -166,7 +167,7 @@ public class SystemTrayIcon {
      *
      * @return The icon width and height in pixels, or null when the size is unavailable
      */
-    private native int[] nativeGetIconSize();
+    private native int[] nativeQueryIconSize();
 
     /**
      * Defines a JNI function to set the items and style of the menu the native layer shows for the icon.
@@ -213,12 +214,14 @@ public class SystemTrayIcon {
     }
 
     /**
-     * Stops the notification area icon and clears the registered listener.
+     * Stops the notification area icon and clears the registered listener and renderer, so a rescale still queued finds
+     * nothing to apply.
      */
     public void stop() {
         nativeStop();
 
         this.trayIconListener = null;
+        this.trayIconRenderer = null;
     }
 
     /**
@@ -258,40 +261,13 @@ public class SystemTrayIcon {
     }
 
     /**
-     * Rescales the icon when the notification area icon size has changed, which happens when the display hosting the
-     * task bar changes scale. Rescaling only on a real size change keeps this off the cost of an ordinary refresh, and
-     * the new size counts as applied only once the native layer accepts it.
-     */
-    public void refreshIconSize() {
-        if (trayIconRenderer == null) {
-            return;
-        }
-
-        Rectangle iconSize = resolveIconSize();
-
-        if (iconSize.width == appliedIconWidth && iconSize.height == appliedIconHeight) {
-            return;
-        }
-
-        int[] iconPixels = trayIconRenderer.renderIconPixels(iconSize.width, iconSize.height);
-
-        // Leaving the applied size untouched on failure lets the next refresh retry instead of skipping the rescale
-        if (!nativeSetIcon(iconPixels, iconSize.width, iconSize.height)) {
-            return;
-        }
-
-        appliedIconWidth = iconSize.width;
-        appliedIconHeight = iconSize.height;
-    }
-
-    /**
      * Resolves the notification area icon size, falling back to the Windows default when the native size is
      * unavailable.
      *
      * @return The icon size, with the width and height in the bounds' width and height
      */
     private Rectangle resolveIconSize() {
-        int[] nativeSize = nativeGetIconSize();
+        int[] nativeSize = nativeQueryIconSize();
 
         if (nativeSize == null || nativeSize.length < 2 || nativeSize[0] <= 0 || nativeSize[1] <= 0) {
             return new Rectangle(0, 0, DEFAULT_ICON_SIZE, DEFAULT_ICON_SIZE);
@@ -313,6 +289,48 @@ public class SystemTrayIcon {
             // Forward to the EDT so every item action runs on the EDT
             SwingUtilities.invokeLater(() -> listener.menuItemSelected(itemIndex));
         }
+    }
+
+    /**
+     * Called from native code when the task bar comes to rest within a display whose scale needs another icon size.
+     * Only the latest size is kept, so moves arriving while the EDT is busy render the icon at most once.
+     *
+     * @param iconWidth
+     *            - The icon width in pixels
+     * @param iconHeight
+     *            - The icon height in pixels
+     */
+    private void onIconSizeChanged(int iconWidth, int iconHeight) {
+        reportedIconSize = new Rectangle(0, 0, iconWidth, iconHeight);
+
+        // Applied on the EDT, which the renderer and the applied size are confined to
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                applyReportedIconSize();
+            }
+        });
+    }
+
+    /**
+     * Rescales the icon to the latest size the native layer reported, unless the icon already has that size or has
+     * stopped. The new size counts as applied only once the native layer accepts it.
+     */
+    private void applyReportedIconSize() {
+        Rectangle iconSize = reportedIconSize;
+
+        if (trayIconRenderer == null || (iconSize.width == appliedIconWidth && iconSize.height == appliedIconHeight)) {
+            return;
+        }
+
+        int[] iconPixels = trayIconRenderer.renderIconPixels(iconSize.width, iconSize.height);
+
+        if (!nativeSetIcon(iconPixels, iconSize.width, iconSize.height)) {
+            return;
+        }
+
+        appliedIconWidth = iconSize.width;
+        appliedIconHeight = iconSize.height;
     }
 
 }

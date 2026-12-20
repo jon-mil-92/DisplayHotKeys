@@ -21,15 +21,15 @@
 
 using namespace std;
 
-wstring getLaunchDirectory();
-bool runRegisteredTask(const wstring &appExePath);
-bool taskRunsExecutable(IRegisteredTask *registeredTask, const wstring &appExePath);
-bool startExecutableDirectly(const wstring &appExePath);
+static wstring readLaunchDirectory();
+static bool runRegisteredTask(const wstring &appExePath);
+static bool taskRunsExecutable(IRegisteredTask *registeredTask, const wstring &appExePath);
+static bool startExecutableDirectly(const wstring &appExePath);
 
 /**
- * Name of the task that starts the application.
+ * Exit code reported when neither start path could launch the application.
  */
-static const wchar_t *TASK_NAME = L"Display Hot Keys";
+static const int EXIT_NOT_STARTED = 1;
 
 /**
  * File name of the application executable that this launcher starts.
@@ -42,9 +42,9 @@ static const wchar_t *APP_EXE_NAME = L"DisplayHotKeys.exe";
 static const int EXIT_STARTED = 0;
 
 /**
- * Exit code reported when neither start path could launch the application.
+ * Name of the task that starts the application.
  */
-static const int EXIT_NOT_STARTED = 1;
+static const wchar_t *TASK_NAME = L"Display Hot Keys";
 
 /**
  * Entry point that starts the application through its registered task so it gains elevated rights without a consent
@@ -53,7 +53,7 @@ static const int EXIT_NOT_STARTED = 1;
  * @return Zero when the application was started, or one when neither start path succeeded
  */
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-    wstring launchDirectory = getLaunchDirectory();
+    wstring launchDirectory = readLaunchDirectory();
 
     if (launchDirectory.empty()) {
         return EXIT_NOT_STARTED;
@@ -84,7 +84,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
  *
  * @return The launcher's directory without a trailing separator, or an empty string when it cannot be resolved
  */
-wstring getLaunchDirectory() {
+static wstring readLaunchDirectory() {
     wchar_t modulePath[MAX_PATH];
     DWORD pathLength = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
 
@@ -112,7 +112,7 @@ wstring getLaunchDirectory() {
  *
  * @return True if the task was started, false otherwise
  */
-bool runRegisteredTask(const wstring &appExePath) {
+static bool runRegisteredTask(const wstring &appExePath) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
         return false;
     }
@@ -176,7 +176,7 @@ bool runRegisteredTask(const wstring &appExePath) {
  *
  * @return True if the task's first action runs the given executable, false otherwise
  */
-bool taskRunsExecutable(IRegisteredTask *registeredTask, const wstring &appExePath) {
+static bool taskRunsExecutable(IRegisteredTask *registeredTask, const wstring &appExePath) {
     ITaskDefinition *taskDefinition = nullptr;
     IActionCollection *actions = nullptr;
     IAction *action = nullptr;
@@ -223,7 +223,7 @@ bool taskRunsExecutable(IRegisteredTask *registeredTask, const wstring &appExePa
  *
  * @return True if the executable was started, false otherwise
  */
-bool startExecutableDirectly(const wstring &appExePath) {
+static bool startExecutableDirectly(const wstring &appExePath) {
     SHELLEXECUTEINFOW executeInfo = {};
     executeInfo.cbSize = sizeof(executeInfo);
     executeInfo.fMask = SEE_MASK_NOCLOSEPROCESS;

@@ -1,6 +1,6 @@
 ## About The Project
 
-This project was created to circumvent the tedious navigation of the Windows settings menus to change display settings. With Display Hot Keys, the display resolution, refresh rate, DPI scale percentage, scaling mode, and orientation can be changed for each connected display with user-defined hot keys.
+This project was created to circumvent the tedious navigation of the Windows settings menus to change display settings. With Display Hot Keys, the display resolution, refresh rate, DPI scale percentage, scaling mode, orientation, and HDR can be changed for each connected display with user-defined hot keys.
 
 ### Common Use Cases
 
@@ -13,6 +13,8 @@ This project was created to circumvent the tedious navigation of the Windows set
 * Immediately apply a resolution without entering the in-game menus for video game benchmarking purposes.
 
 * Enlarge or shrink the elements on screen by instantly changing the DPI scale percentage.
+
+* Turn HDR on or off for one display or for every display at once.
 
 * Instantly set resolution and refresh rate while in a video game if it does not support changing these settings while in-game.
 
@@ -202,11 +204,13 @@ All hot key slots for the selected display can be reset by clicking the "Clear A
 
 Opens a window with additional hot keys for the selected display.
 
+* "Toggle HDR" sets a hot key that turns the Windows "Use HDR" setting on or off for the display. A display that does not support HDR is left unchanged.
+
 * "Increase DPI Scale" sets a hot key that changes the display's DPI scale to the next larger scale in the "DPI Scale" list a slot shows for the display's current resolution. At the largest scale, the DPI scale stays the same.
 
 * "Decrease DPI Scale" sets a hot key that changes the display's DPI scale to the next smaller scale in that list. At the smallest scale, the DPI scale stays the same.
 
-Set each hot key with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. Each hot key belongs to one display only, so it cannot be the same as, or a subset of, any other hot key, including another display's. To change every display at once, use the DPI scale hot keys in "Global Settings".
+Set each hot key with the "Change Hot Key" button, and clear it with the "Clear Hot Key" button. Each hot key belongs to one display only, so it cannot be the same as, or a subset of, any other hot key, including another display's. To change every display at once, use the matching hot keys in "Global Settings".
 
 #### Global Settings
 
@@ -230,7 +234,13 @@ Opens a window with global app settings. The window can also be opened by clicki
 
 * "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 5 seconds.
 
-* "Show Info Overlay" sets a hot key that shows each display's applied settings on demand.
+* "Show Info Overlay" sets a hot key that shows each display's applied settings on demand. The info overlay also shows whether HDR is on or off for each display, or "Unsupported" for a display that does not support HDR.
+
+* "Toggle HDR" sets a hot key that turns HDR on or off for every display that supports HDR. Displays that do not support HDR are left unchanged.
+
+* The "Sync HDR" button beside "Toggle HDR" chooses how this hot key changes the displays. It is on by default.
+  * When set to on (green), every display follows the display that supports HDR with the lowest Windows display number. If HDR is on for that display, the hot key turns HDR off for every display, and otherwise it turns HDR on for every display, so all displays end up the same.
+  * When set to off, each display switches its own HDR, so a display with HDR on turns it off and a display with HDR off turns it on.
 
 * "Increase DPI Scale" and "Decrease DPI Scale" set hot keys that change every display's DPI scale to its next larger or smaller scale in the "DPI Scale" list a slot shows for that display's current resolution.
 
@@ -310,7 +320,7 @@ These detections come from **machine-learning heuristics** rather than signature
 
 * **It creates a scheduled task** — The first launch registers a Windows task so later launches start without a UAC prompt, and "Run on Startup" uses the same task to start the application when you sign in. Scanners weigh any elevated task or startup entry as persistence.
 
-* **It changes system-wide display settings** — Applying a resolution, refresh rate, DPI scale, scaling mode, or orientation uses low-level Windows display APIs that few applications call.
+* **It changes system-wide display settings** — Applying a resolution, refresh rate, DPI scale, scaling mode, orientation, or HDR state uses low-level Windows display APIs that few applications call.
 
 * **It's a packaged Java application bundling native libraries** — Native launchers that load a runtime and native DLLs pattern-match to "packed" software.
 

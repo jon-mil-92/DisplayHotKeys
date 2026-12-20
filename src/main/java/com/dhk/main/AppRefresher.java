@@ -95,7 +95,7 @@ public class AppRefresher {
         // Paint the rebuilt content at once, since a display change event already queued could hold the paint back
         RepaintManager.currentManager(view.getFrame()).paintDirtyRegions();
 
-        // Place the tray icon and any display info panels last, against the settled displays
+        // Show any display info panels last, against the settled displays
         controller.displayConfigurationSettled();
     }
 

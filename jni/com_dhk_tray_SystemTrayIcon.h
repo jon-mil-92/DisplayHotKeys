@@ -65,10 +65,10 @@ JNIEXPORT void JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSetVisible
 
 /*
  * Class:     com_dhk_tray_SystemTrayIcon
- * Method:    nativeGetIconSize
+ * Method:    nativeQueryIconSize
  * Signature: ()[I
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeGetIconSize
+JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeQueryIconSize
   (JNIEnv *, jobject);
 
 /*

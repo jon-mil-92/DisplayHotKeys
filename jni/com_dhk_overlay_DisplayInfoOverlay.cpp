@@ -30,17 +30,18 @@
 
 using namespace std;
 
-static vector<wstring> readWideStrings(JNIEnv *env, jobjectArray javaStrings);
-static wstring readWideString(JNIEnv *env, jstring javaString);
-static COLORREF colorFromArgb(jint argb);
+static vector<wstring> copyWideStrings(JNIEnv *env, jobjectArray javaStrings);
+static wstring copyWideString(JNIEnv *env, jstring javaString);
+static COLORREF toColorRef(jint argb);
 static bool startOverlayThread();
 static void runOverlayThread();
-static LRESULT CALLBACK handleControlEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static LRESULT CALLBACK handleOverlayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void showPanels();
 static void layoutPanel(const DisplayInfoOverlayDefinition &definition, size_t panelIndex, DisplayInfoPanel &panel);
 static DisplayInfoPanelFonts createPanelFonts(const DisplayInfoOverlayDefinition &definition, UINT dpi);
-static SIZE measureTexts(HDC measureDC, const vector<wstring> &texts, size_t firstIndex, size_t count);
 static int scaleMetric(float metric, UINT dpi);
+static SIZE measureTexts(HDC measureDC, const vector<wstring> &texts, size_t firstIndex, size_t count);
+static void placePanels(const DisplayInfoOverlayDefinition &definition);
 static void updatePanelWindow(const DisplayInfoOverlayDefinition &definition, size_t panelIndex,
                               const DisplayInfoPanel &panel, POINT panelOrigin);
 static void paintPanel(HDC paintDC, const DisplayInfoOverlayDefinition &definition, size_t panelIndex,
@@ -49,85 +50,28 @@ static void shapePanel(BYTE *pixels, const DisplayInfoPanel &panel, COLORREF bor
 static float outlineCoverage(float distance);
 static void hidePanels();
 static LRESULT CALLBACK handlePanelEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static void trackPanelWorkAreas();
 static void stopOverlayThread();
 
 /**
- * Thread that runs the Windows message loop owning every panel.
+ * Number of colors the caller supplies.
  */
-static thread overlayThread;
+static constexpr int OVERLAY_COLOR_COUNT = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_COLOR_COUNT;
 
 /**
- * Hidden message-only window that receives the show, hide, and timer messages. Read from the calling thread while the
- * thread owning it may be tearing it down, so it is atomic and cleared before the window is destroyed.
+ * Number of metrics the caller supplies.
  */
-static atomic<HWND> controlWindow{NULL};
+static constexpr int OVERLAY_METRIC_COUNT = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_METRIC_COUNT;
 
 /**
- * Guards the finished state of the thread owning the panels.
+ * Number of positions the caller can place the panels at on each display.
  */
-static mutex startupMutex;
+static constexpr int OVERLAY_POSITION_COUNT = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_POSITION_COUNT;
 
 /**
- * Signals a waiting start or stop that the thread owning the panels published its window or finished.
+ * Number of ints per panel in the display bounds the caller supplies, which are the desktop x, y, width, and height.
  */
-static condition_variable startupSignal;
-
-/**
- * Whether the thread owning the panels has finished, so a start can join it and a stop can tell it ended.
- */
-static bool overlayThreadFinished = false;
-
-/**
- * Panels most recently handed over by the caller, waiting for the thread owning the panels to show them.
- */
-static shared_ptr<const DisplayInfoOverlayDefinition> pendingDefinition;
-
-/**
- * Guards the panels waiting to be shown.
- */
-static mutex definitionMutex;
-
-/**
- * Panels being shown, indexed the same as the headers they show and read only by the thread owning them.
- */
-static vector<DisplayInfoPanel> panels;
-
-/**
- * Registered window class name for the hidden message-only window.
- */
-static const wchar_t CONTROL_CLASS_NAME[] = L"DHK_DisplayInfoOverlay_ControlWindow";
-
-/**
- * Registered window class name for the panel windows.
- */
-static const wchar_t PANEL_CLASS_NAME[] = L"DHK_DisplayInfoOverlay_PanelWindow";
-
-/**
- * Extended styles of a panel window, which make it translucent, let clicks pass through it, keep it from taking the
- * focus, keep it off the task bar and the window switcher, and keep it above ordinary windows.
- */
-static constexpr DWORD PANEL_EXTENDED_STYLE =
-    WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
-
-/**
- * Private message asking the thread owning the panels to show the panels waiting to be shown.
- */
-static constexpr UINT WM_OVERLAY_SHOW = WM_APP + 1;
-
-/**
- * Private message asking the thread owning the panels to hide them.
- */
-static constexpr UINT WM_OVERLAY_HIDE = WM_APP + 2;
-
-/**
- * Identifier of the timer that hides the panels once their time is up.
- */
-static constexpr UINT_PTR HIDE_TIMER_ID = 1;
-
-/**
- * How long (ms) a start or stop waits on the thread owning the panels before answering without it.
- */
-static constexpr int THREAD_TIMEOUT_MS = 2000;
+static constexpr int DISPLAY_BOUNDS_FIELD_COUNT = com_dhk_overlay_DisplayInfoOverlay_DISPLAY_BOUNDS_FIELD_COUNT;
 
 /**
  * Index of the panel background color in the colors the caller supplies, taken from the generated header so the two
@@ -144,11 +88,6 @@ static constexpr int OVERLAY_COLOR_FOREGROUND = com_dhk_overlay_DisplayInfoOverl
  * Index of the panel border color in the colors the caller supplies.
  */
 static constexpr int OVERLAY_COLOR_BORDER = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_COLOR_BORDER;
-
-/**
- * Number of colors the caller supplies.
- */
-static constexpr int OVERLAY_COLOR_COUNT = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_COLOR_COUNT;
 
 /**
  * Index of the setting lines' font size in the metrics the caller supplies.
@@ -177,29 +116,49 @@ static constexpr int OVERLAY_METRIC_HEADER_GAP = com_dhk_overlay_DisplayInfoOver
 static constexpr int OVERLAY_METRIC_LINE_GAP = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_METRIC_LINE_GAP;
 
 /**
- * Index of the work area margin in the metrics the caller supplies.
- */
-static constexpr int OVERLAY_METRIC_MARGIN = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_METRIC_MARGIN;
-
-/**
  * Index of the gap between the label column and the value column in the metrics the caller supplies.
  */
 static constexpr int OVERLAY_METRIC_COLUMN_GAP = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_METRIC_COLUMN_GAP;
 
 /**
- * Number of metrics the caller supplies.
+ * Index of the work area margin in the metrics the caller supplies.
  */
-static constexpr int OVERLAY_METRIC_COUNT = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_METRIC_COUNT;
+static constexpr int OVERLAY_METRIC_MARGIN = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_METRIC_MARGIN;
 
 /**
- * Number of ints per panel in the display bounds the caller supplies, which are the desktop x, y, width, and height.
+ * Highest opacity a panel can have, at which it is fully opaque.
  */
-static constexpr int DISPLAY_BOUNDS_FIELD_COUNT = com_dhk_overlay_DisplayInfoOverlay_DISPLAY_BOUNDS_FIELD_COUNT;
+static constexpr jint MAX_OVERLAY_OPACITY = com_dhk_overlay_DisplayInfoOverlay_MAX_OVERLAY_OPACITY;
 
 /**
- * Number of positions the caller can place the panels at on each display.
+ * Private message asking the thread owning the panels to show the panels waiting to be shown.
  */
-static constexpr int OVERLAY_POSITION_COUNT = com_dhk_overlay_DisplayInfoOverlay_OVERLAY_POSITION_COUNT;
+static constexpr UINT WM_OVERLAY_SHOW = WM_APP + 1;
+
+/**
+ * Private message asking the thread owning the panels to hide them.
+ */
+static constexpr UINT WM_OVERLAY_HIDE = WM_APP + 2;
+
+/**
+ * How long (ms) a start or stop waits on the thread owning the panels before answering without it.
+ */
+static constexpr int THREAD_TIMEOUT_MS = 2000;
+
+/**
+ * Registered window class name for the hidden message-only window.
+ */
+static const wchar_t OVERLAY_CLASS_NAME[] = L"DHK_DisplayInfoOverlay_ControlWindow";
+
+/**
+ * Registered window class name for the panel windows.
+ */
+static const wchar_t PANEL_CLASS_NAME[] = L"DHK_DisplayInfoOverlay_PanelWindow";
+
+/**
+ * Identifier of the timer that hides the panels once their time is up.
+ */
+static constexpr UINT_PTR HIDE_TIMER_ID = 1;
 
 /**
  * Halves of the free space left of the panels at each position, so 0 aligns them left, 1 centers them, and 2 aligns
@@ -208,15 +167,17 @@ static constexpr int OVERLAY_POSITION_COUNT = com_dhk_overlay_DisplayInfoOverlay
 static constexpr int HORIZONTAL_ALIGNMENTS[OVERLAY_POSITION_COUNT] = {0, 2, 1, 0, 2};
 
 /**
- * Halves of the free space above the panels at each position, so 0 aligns them to the top, 1 centers them, and 2
- * aligns them to the bottom. The positions are in the same order as the horizontal alignments.
+ * Halves of the free space above the panels at each position, so 0 aligns them to the top, 1 centers them, and 2 aligns
+ * them to the bottom. The positions are in the same order as the horizontal alignments.
  */
 static constexpr int VERTICAL_ALIGNMENTS[OVERLAY_POSITION_COUNT] = {0, 0, 1, 2, 2};
 
 /**
- * Highest opacity a panel can have, at which it is fully opaque.
+ * Extended styles of a panel window, which make it translucent, let clicks pass through it, keep it from taking the
+ * focus, keep it off the task bar and the window switcher, and keep it above ordinary windows.
  */
-static constexpr jint MAX_OVERLAY_OPACITY = com_dhk_overlay_DisplayInfoOverlay_MAX_OVERLAY_OPACITY;
+static constexpr DWORD PANEL_EXTENDED_STYLE =
+    WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
 
 /**
  * Unscaled thickness of a panel's border and of the line separating its header line from its setting lines.
@@ -227,6 +188,53 @@ static constexpr int LINE_THICKNESS = 1;
  * Unscaled radius of a panel's rounded corners, which matches the corners Windows 11 gives its windows.
  */
 static constexpr int CORNER_RADIUS = 8;
+
+/**
+ * Guards the panels waiting to be shown.
+ */
+static mutex definitionMutex;
+
+/**
+ * Panels most recently handed over by the caller, waiting for the thread owning the panels to show them.
+ */
+static shared_ptr<const DisplayInfoOverlayDefinition> pendingDefinition;
+
+/**
+ * Hidden message-only window that receives the show, hide, and timer messages. Read from the calling thread while the
+ * thread owning it may be tearing it down, so it is atomic and cleared before the window is destroyed.
+ */
+static atomic<HWND> overlayWindow{NULL};
+
+/**
+ * Thread that runs the Windows message loop owning every panel.
+ */
+static thread overlayThread;
+
+/**
+ * Guards the finished state of the thread owning the panels.
+ */
+static mutex startupMutex;
+
+/**
+ * Whether the thread owning the panels has finished, so a start can join it and a stop can tell it ended.
+ */
+static bool overlayThreadFinished = false;
+
+/**
+ * Signals a waiting start or stop that the thread owning the panels published its window or finished.
+ */
+static condition_variable startupSignal;
+
+/**
+ * Panels being shown, indexed the same as the headers they show and read only by the thread owning them.
+ */
+static vector<DisplayInfoPanel> panels;
+
+/**
+ * Definition of the panels being shown, kept so they can be placed again when a work area changes, and read only by
+ * the thread owning them.
+ */
+static shared_ptr<const DisplayInfoOverlayDefinition> shownDefinition;
 
 /**
  * Shows one panel per header at the given position on its display, replacing any panels already showing and
@@ -292,9 +300,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_overlay_DisplayInfoOverlay_na
     }
 
     shared_ptr<DisplayInfoOverlayDefinition> definition = make_shared<DisplayInfoOverlayDefinition>();
-    definition->headers = readWideStrings(env, headers);
-    definition->labels = readWideStrings(env, labels);
-    definition->values = readWideStrings(env, values);
+    definition->headers = copyWideStrings(env, headers);
+    definition->labels = copyWideStrings(env, labels);
+    definition->values = copyWideStrings(env, values);
 
     for (jsize panelIndex = 0; panelIndex < panelCount; panelIndex++) {
         const jint *panelBounds = &bounds[panelIndex * DISPLAY_BOUNDS_FIELD_COUNT];
@@ -305,10 +313,10 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_overlay_DisplayInfoOverlay_na
 
     definition->position = position;
 
-    definition->backgroundColor = colorFromArgb(colors[OVERLAY_COLOR_BACKGROUND]);
-    definition->foregroundColor = colorFromArgb(colors[OVERLAY_COLOR_FOREGROUND]);
-    definition->borderColor = colorFromArgb(colors[OVERLAY_COLOR_BORDER]);
-    definition->fontFamily = readWideString(env, fontFamily);
+    definition->backgroundColor = toColorRef(colors[OVERLAY_COLOR_BACKGROUND]);
+    definition->foregroundColor = toColorRef(colors[OVERLAY_COLOR_FOREGROUND]);
+    definition->borderColor = toColorRef(colors[OVERLAY_COLOR_BORDER]);
+    definition->fontFamily = copyWideString(env, fontFamily);
     definition->fontSize = metrics[OVERLAY_METRIC_FONT_SIZE];
     definition->headerFontSize = metrics[OVERLAY_METRIC_HEADER_FONT_SIZE];
     definition->padding = metrics[OVERLAY_METRIC_PADDING];
@@ -328,7 +336,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_overlay_DisplayInfoOverlay_na
         pendingDefinition = definition;
     }
 
-    HWND targetWindow = controlWindow.load();
+    HWND targetWindow = overlayWindow.load();
 
     // With nothing to show, any panels already showing are hidden rather than left describing a stale configuration
     if (!targetWindow || !PostMessage(targetWindow, panelCount > 0 ? WM_OVERLAY_SHOW : WM_OVERLAY_HIDE, 0, 0)) {
@@ -350,7 +358,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_overlay_DisplayInfoOverlay_native
     (void) env;
     (void) obj;
 
-    HWND targetWindow = controlWindow.load();
+    HWND targetWindow = overlayWindow.load();
 
     if (targetWindow) {
         PostMessage(targetWindow, WM_OVERLAY_HIDE, 0, 0);
@@ -387,7 +395,7 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
  *
  * @return The copied strings
  */
-static vector<wstring> readWideStrings(JNIEnv *env, jobjectArray javaStrings) {
+static vector<wstring> copyWideStrings(JNIEnv *env, jobjectArray javaStrings) {
     jsize stringCount = env->GetArrayLength(javaStrings);
     vector<wstring> wideStrings;
     wideStrings.reserve((size_t) stringCount);
@@ -395,7 +403,7 @@ static vector<wstring> readWideStrings(JNIEnv *env, jobjectArray javaStrings) {
     for (jsize stringIndex = 0; stringIndex < stringCount; stringIndex++) {
         jstring javaString = (jstring) env->GetObjectArrayElement(javaStrings, stringIndex);
 
-        wideStrings.push_back(readWideString(env, javaString));
+        wideStrings.push_back(copyWideString(env, javaString));
 
         if (javaString) {
             env->DeleteLocalRef(javaString);
@@ -415,7 +423,7 @@ static vector<wstring> readWideStrings(JNIEnv *env, jobjectArray javaStrings) {
  *
  * @return The copied string, or an empty string when there is nothing to copy
  */
-static wstring readWideString(JNIEnv *env, jstring javaString) {
+static wstring copyWideString(JNIEnv *env, jstring javaString) {
     const jchar *stringChars = javaString ? env->GetStringChars(javaString, nullptr) : nullptr;
 
     if (!stringChars) {
@@ -437,7 +445,7 @@ static wstring readWideString(JNIEnv *env, jstring javaString) {
  *
  * @return The GDI color
  */
-static COLORREF colorFromArgb(jint argb) {
+static COLORREF toColorRef(jint argb) {
     return RGB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
 }
 
@@ -448,7 +456,7 @@ static COLORREF colorFromArgb(jint argb) {
  * @return Whether the thread is running and its window can receive messages
  */
 static bool startOverlayThread() {
-    if (controlWindow.load()) {
+    if (overlayWindow.load()) {
         return true;
     }
 
@@ -483,9 +491,9 @@ static bool startOverlayThread() {
     unique_lock<mutex> startupLock(startupMutex);
 
     startupSignal.wait_for(startupLock, chrono::milliseconds(THREAD_TIMEOUT_MS),
-                           [] { return controlWindow.load() || overlayThreadFinished; });
+                           [] { return overlayWindow.load() || overlayThreadFinished; });
 
-    return controlWindow.load() != NULL;
+    return overlayWindow.load() != NULL;
 }
 
 /**
@@ -498,9 +506,9 @@ static void runOverlayThread() {
 
     HINSTANCE instance = GetModuleHandleW(NULL);
     WNDCLASSW windowClass = {};
-    windowClass.lpfnWndProc = handleControlEvents;
+    windowClass.lpfnWndProc = handleOverlayEvents;
     windowClass.hInstance = instance;
-    windowClass.lpszClassName = CONTROL_CLASS_NAME;
+    windowClass.lpszClassName = OVERLAY_CLASS_NAME;
 
     // Fails harmlessly when an earlier thread could not unregister the class, since the existing class is identical
     RegisterClassW(&windowClass);
@@ -509,12 +517,12 @@ static void runOverlayThread() {
     windowClass.lpszClassName = PANEL_CLASS_NAME;
     RegisterClassW(&windowClass);
 
-    HWND createdWindow = CreateWindowExW(0, CONTROL_CLASS_NAME, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, instance, NULL);
+    HWND createdWindow = CreateWindowExW(0, OVERLAY_CLASS_NAME, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, instance, NULL);
 
     {
         lock_guard<mutex> startupLock(startupMutex);
 
-        controlWindow.store(createdWindow);
+        overlayWindow.store(createdWindow);
         overlayThreadFinished = !createdWindow;
     }
 
@@ -535,10 +543,10 @@ static void runOverlayThread() {
     hidePanels();
 
     // Unpublished before the window is destroyed, so no caller posts to a dead handle
-    controlWindow.store(NULL);
+    overlayWindow.store(NULL);
     DestroyWindow(createdWindow);
     UnregisterClassW(PANEL_CLASS_NAME, instance);
-    UnregisterClassW(CONTROL_CLASS_NAME, instance);
+    UnregisterClassW(OVERLAY_CLASS_NAME, instance);
 
     {
         lock_guard<mutex> startupLock(startupMutex);
@@ -562,7 +570,7 @@ static void runOverlayThread() {
  *
  * @return The result of the message processing
  */
-static LRESULT CALLBACK handleControlEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+static LRESULT CALLBACK handleOverlayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     switch (message) {
     case WM_OVERLAY_SHOW:
         showPanels();
@@ -638,64 +646,11 @@ static void showPanels() {
         layoutPanel(*definition, panelIndex, panel);
     }
 
-    int horizontalAlignment = HORIZONTAL_ALIGNMENTS[definition->position];
-    int verticalAlignment = VERTICAL_ALIGNMENTS[definition->position];
-
-    for (size_t panelIndex = 0; panelIndex < panelCount; panelIndex++) {
-        DisplayInfoPanel &panel = panels[panelIndex];
-
-        if (!panel.monitor) {
-            continue;
-        }
-
-        const RECT &workArea = panel.workArea;
-        int margin = scaleMetric(definition->margin, panel.dpi);
-
-        // Panels sharing a display stack downward in panel order, with a margin after every panel but the last
-        LONG stackHeight = -margin;
-        LONG stackOffset = 0;
-
-        for (size_t stackedIndex = 0; stackedIndex < panelCount; stackedIndex++) {
-            if (panels[stackedIndex].monitor != panel.monitor) {
-                continue;
-            }
-
-            LONG stackedHeight = panels[stackedIndex].size.cy + margin;
-            stackHeight += stackedHeight;
-
-            if (stackedIndex < panelIndex) {
-                stackOffset += stackedHeight;
-            }
-        }
-
-        LONG freeWidth = workArea.right - workArea.left - 2 * margin - panel.size.cx;
-        LONG freeHeight = workArea.bottom - workArea.top - 2 * margin - stackHeight;
-
-        // A stack too large for its display keeps to the work area's top-left edge, so its header stays visible
-        freeWidth = freeWidth > 0 ? freeWidth : 0;
-        freeHeight = freeHeight > 0 ? freeHeight : 0;
-
-        LONG panelLeft = workArea.left + margin + freeWidth * horizontalAlignment / 2;
-        LONG panelTop = workArea.top + margin + freeHeight * verticalAlignment / 2 + stackOffset;
-
-        // A new panel window starts hidden and takes its position, size, and content from its first update
-        if (!panel.window) {
-            panel.window = CreateWindowExW(PANEL_EXTENDED_STYLE, PANEL_CLASS_NAME, L"", WS_POPUP, 0, 0, 0, 0, NULL,
-                                           NULL, GetModuleHandleW(NULL), NULL);
-        }
-
-        if (!panel.window) {
-            continue;
-        }
-
-        updatePanelWindow(*definition, panelIndex, panel, {panelLeft, panelTop});
-
-        // Raised above other topmost windows again, since one may have been shown over the panel meanwhile
-        SetWindowPos(panel.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
+    shownDefinition = definition;
+    placePanels(*definition);
 
     // Setting the timer again replaces the running one, so a repeated show restarts the time the panels stay visible
-    SetTimer(controlWindow.load(), HIDE_TIMER_ID, definition->durationMs, NULL);
+    SetTimer(overlayWindow.load(), HIDE_TIMER_ID, definition->durationMs, NULL);
 }
 
 /**
@@ -784,6 +739,21 @@ static DisplayInfoPanelFonts createPanelFonts(const DisplayInfoOverlayDefinition
 }
 
 /**
+ * Scales a metric given in unscaled pixels to the given DPI, rounding only the scaled result so a fractional metric
+ * keeps its precision.
+ *
+ * @param metric
+ *            - The metric in unscaled, possibly fractional pixels
+ * @param dpi
+ *            - The DPI to scale the metric to
+ *
+ * @return The metric in whole physical pixels at the given DPI
+ */
+static int scaleMetric(float metric, UINT dpi) {
+    return (int) lroundf(metric * dpi / USER_DEFAULT_SCREEN_DPI);
+}
+
+/**
  * Measures a run of texts in the font selected into the given device context, where each text's height is the font's
  * full line height whatever characters it holds.
  *
@@ -820,18 +790,74 @@ static SIZE measureTexts(HDC measureDC, const vector<wstring> &texts, size_t fir
 }
 
 /**
- * Scales a metric given in unscaled pixels to the given DPI, rounding only the scaled result so a fractional metric
- * keeps its precision.
+ * Places every laid out panel at its position in its display's work area, stacking the panels that share a display,
+ * and draws it there above every other window.
  *
- * @param metric
- *            - The metric in unscaled, possibly fractional pixels
- * @param dpi
- *            - The DPI to scale the metric to
- *
- * @return The metric in whole physical pixels at the given DPI
+ * @param definition
+ *            - The definition of the panels being shown
  */
-static int scaleMetric(float metric, UINT dpi) {
-    return (int) lroundf(metric * dpi / USER_DEFAULT_SCREEN_DPI);
+static void placePanels(const DisplayInfoOverlayDefinition &definition) {
+    size_t panelCount = panels.size();
+    int horizontalAlignment = HORIZONTAL_ALIGNMENTS[definition.position];
+    int verticalAlignment = VERTICAL_ALIGNMENTS[definition.position];
+
+    for (size_t panelIndex = 0; panelIndex < panelCount; panelIndex++) {
+        DisplayInfoPanel &panel = panels[panelIndex];
+
+        if (!panel.monitor) {
+            continue;
+        }
+
+        const RECT &workArea = panel.workArea;
+        int margin = scaleMetric(definition.margin, panel.dpi);
+
+        // Panels sharing a display stack downward in panel order, with a margin after every panel but the last
+        LONG stackHeight = -margin;
+        LONG stackOffset = 0;
+
+        for (size_t stackedIndex = 0; stackedIndex < panelCount; stackedIndex++) {
+            if (panels[stackedIndex].monitor != panel.monitor) {
+                continue;
+            }
+
+            LONG stackedHeight = panels[stackedIndex].size.cy + margin;
+            stackHeight += stackedHeight;
+
+            if (stackedIndex < panelIndex) {
+                stackOffset += stackedHeight;
+            }
+        }
+
+        LONG freeWidth = workArea.right - workArea.left - 2 * margin - panel.size.cx;
+        LONG freeHeight = workArea.bottom - workArea.top - 2 * margin - stackHeight;
+
+        // A stack too large for its display keeps to the work area's top-left edge, so its header stays visible
+        freeWidth = freeWidth > 0 ? freeWidth : 0;
+        freeHeight = freeHeight > 0 ? freeHeight : 0;
+
+        LONG panelLeft = workArea.left + margin + freeWidth * horizontalAlignment / 2;
+        LONG panelTop = workArea.top + margin + freeHeight * verticalAlignment / 2 + stackOffset;
+
+        // A new panel window starts hidden and takes its position, size, and content from its first update
+        if (!panel.window) {
+            panel.window = CreateWindowExW(PANEL_EXTENDED_STYLE, PANEL_CLASS_NAME, L"", WS_POPUP, 0, 0, 0, 0, NULL,
+                                           NULL, GetModuleHandleW(NULL), NULL);
+
+            // The app runs elevated, so UIPI would drop the shell's work area broadcast that re-places the panel
+            if (panel.window) {
+                ChangeWindowMessageFilterEx(panel.window, WM_SETTINGCHANGE, MSGFLT_ALLOW, NULL);
+            }
+        }
+
+        if (!panel.window) {
+            continue;
+        }
+
+        updatePanelWindow(definition, panelIndex, panel, {panelLeft, panelTop});
+
+        // Raised above other topmost windows again, since one may have been shown over the panel meanwhile
+        SetWindowPos(panel.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
 }
 
 /**
@@ -1005,7 +1031,7 @@ static float outlineCoverage(float distance) {
  * Stops the timer that hides the panels and destroys every panel window.
  */
 static void hidePanels() {
-    HWND timerWindow = controlWindow.load();
+    HWND timerWindow = overlayWindow.load();
 
     if (timerWindow) {
         KillTimer(timerWindow, HIDE_TIMER_ID);
@@ -1018,11 +1044,12 @@ static void hidePanels() {
     }
 
     panels.clear();
+    shownDefinition.reset();
 }
 
 /**
- * Handles the messages of a panel window, which keeps the size each show gives it when it moves to another display and
- * hides every panel once the displays change.
+ * Handles the messages of a panel window, which keeps the size each show gives it when it moves to another display,
+ * follows its display's work area, and hides every panel once the displays change.
  *
  * @param windowHandle
  *            - The panel window
@@ -1044,8 +1071,45 @@ static LRESULT CALLBACK handlePanelEvents(HWND windowHandle, UINT message, WPARA
         // The panels keep their desktop position, which can lie on another display once the displays move
         hidePanels();
         return 0;
+    case WM_SETTINGCHANGE:
+        // The shell reserves a display's task bar only after the display changes, often after the panels were shown
+        if (eventType == SPI_SETWORKAREA) {
+            trackPanelWorkAreas();
+        }
+
+        return 0;
     default:
         return DefWindowProcW(windowHandle, message, eventType, eventData);
+    }
+}
+
+/**
+ * Places the shown panels again once a display's work area changes, so a task bar reserved after the panels were shown
+ * never covers them. Every panel window receives the same broadcast, so only the first one finds a change.
+ */
+static void trackPanelWorkAreas() {
+    if (!shownDefinition) {
+        return;
+    }
+
+    bool workAreaChanged = false;
+
+    for (DisplayInfoPanel &panel : panels) {
+        MONITORINFO monitorInfo = {};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+
+        // A panel skipped for a vanished display has nothing to follow, and one with an unchanged work area stays put
+        if (!panel.monitor || !GetMonitorInfoW(panel.monitor, &monitorInfo) ||
+            EqualRect(&monitorInfo.rcWork, &panel.workArea)) {
+            continue;
+        }
+
+        panel.workArea = monitorInfo.rcWork;
+        workAreaChanged = true;
+    }
+
+    if (workAreaChanged) {
+        placePanels(*shownDefinition);
     }
 }
 
@@ -1054,7 +1118,7 @@ static LRESULT CALLBACK handlePanelEvents(HWND windowHandle, UINT message, WPARA
  * abandoned rather than waited on.
  */
 static void stopOverlayThread() {
-    HWND targetWindow = controlWindow.load();
+    HWND targetWindow = overlayWindow.load();
 
     if (targetWindow) {
         PostMessage(targetWindow, WM_QUIT, 0, 0);

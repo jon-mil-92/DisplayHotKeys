@@ -27,6 +27,7 @@ import com.dhk.localization.Localizer;
 import com.dhk.model.ActiveDisplaySettings;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
+import com.dhk.model.HdrState;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
 import com.dhk.overlay.DisplayInfoOverlay;
@@ -42,10 +43,23 @@ public class DisplayInfoOverlayView {
     private DisplayInfoOverlay displayInfoOverlay;
 
     /**
-     * Message key of each setting line's label, which reuses the matching slot table column header.
+     * Message key of the HDR line's label, which the overlay supplies itself because the slot table has no HDR column.
+     */
+    private static final String HDR_LABEL_KEY = "overlay.hdr";
+
+    /**
+     * Message key of each HDR state's value, in the order the {@link HdrState} constants are declared, so a state's
+     * ordinal is its index.
+     */
+    private static final String[] HDR_STATE_KEYS = {"overlay.hdr.unsupported", "overlay.hdr.off", "overlay.hdr.on"};
+
+    /**
+     * Message key of each setting line's label, which reuses the matching slot table column header, followed by the
+     * overlay's own HDR label.
      */
     private static final String[] SETTING_LABEL_KEYS = {DhkView.RESOLUTION_HEADER_KEY, DhkView.REFRESH_RATE_HEADER_KEY,
-            DhkView.DPI_SCALE_HEADER_KEY, DhkView.SCALING_MODE_HEADER_KEY, DhkView.ORIENTATION_HEADER_KEY};
+            DhkView.DPI_SCALE_HEADER_KEY, DhkView.SCALING_MODE_HEADER_KEY, DhkView.ORIENTATION_HEADER_KEY,
+            HDR_LABEL_KEY};
 
     /**
      * Text shown for a setting that could not be read.
@@ -123,7 +137,7 @@ public class DisplayInfoOverlayView {
                 continue;
             }
 
-            headers.add(Localizer.format("overlay.display", displayNumber(model, displayIndex)));
+            headers.add(Localizer.format("overlay.display", model.getDisplayNumber(displayIndex)));
             values.addAll(List.of(settingValues(displayConfig, displayIds[displayIndex], settings)));
 
             // A panel shows only while its display keeps these bounds, so it never lands on a display that moved
@@ -197,9 +211,11 @@ public class DisplayInfoOverlayView {
                 ? dpiScalePercentage + Localizer.getText("dpiScale.suffix")
                 : UNREADABLE_VALUE;
 
+        String hdrState = Localizer.getText(HDR_STATE_KEYS[settings.getHdrState().ordinal()]);
+
         return new String[]{displayMode.getResolution().toString(), refreshRate, dpiScale,
                 modeName(DhkView.getScalingModeNames(), settings.getScalingMode()),
-                modeName(DhkView.getOrientationModeNames(), orientationMode)};
+                modeName(DhkView.getOrientationModeNames(), orientationMode), hdrState};
     }
 
     /**
@@ -263,25 +279,6 @@ public class DisplayInfoOverlayView {
      */
     private String modeName(String[] modeNames, int mode) {
         return mode >= 0 && mode < modeNames.length ? modeNames[mode] : UNREADABLE_VALUE;
-    }
-
-    /**
-     * Gets the Windows Display Settings number of a connected display, falling back to a sequential number when the
-     * numbers are missing, the same way the display selector labels the display.
-     *
-     * @param model
-     *            - The model holding the connected displays
-     * @param displayIndex
-     *            - The index of the display to number
-     *
-     * @return The number of the display
-     */
-    private int displayNumber(DhkModel model, int displayIndex) {
-        int[] displayNumbers = model.getDisplayNumbers();
-
-        return displayNumbers != null && displayIndex < displayNumbers.length
-                ? displayNumbers[displayIndex]
-                : displayIndex + 1;
     }
 
     /**

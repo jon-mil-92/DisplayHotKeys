@@ -9,10 +9,10 @@ extern "C" {
 #endif
 /*
  * Class:     com_dhk_display_GetDisplay
- * Method:    enumDisplayModes
+ * Method:    queryDisplayModes
  * Signature: (Ljava/lang/String;)[I
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumDisplayModes
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes
   (JNIEnv *, jobject, jstring);
 
 /*
@@ -25,35 +25,27 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayO
 
 /*
  * Class:     com_dhk_display_GetDisplay
- * Method:    enumVisibleDisplayIds
+ * Method:    queryVisibleDisplayIds
  * Signature: ()[Ljava/lang/String;
  */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_enumVisibleDisplayIds
+JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayIds
   (JNIEnv *, jobject);
 
 /*
  * Class:     com_dhk_display_GetDisplay
- * Method:    enumVisibleDisplayNumbers
+ * Method:    queryVisibleDisplayNumbers
  * Signature: ([Ljava/lang/String;)[I
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_enumVisibleDisplayNumbers
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayNumbers
   (JNIEnv *, jobject, jobjectArray);
 
 /*
  * Class:     com_dhk_display_GetDisplay
- * Method:    getSupportedDpiScalePercentages
+ * Method:    querySupportedDpiScalePercentages
  * Signature: (II)[I
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_getSupportedDpiScalePercentages
+JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiScalePercentages
   (JNIEnv *, jobject, jint, jint);
-
-/*
- * Class:     com_dhk_display_GetDisplay
- * Method:    captureDisplayArrangement
- * Signature: ()[Ljava/lang/String;
- */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_captureDisplayArrangement
-  (JNIEnv *, jobject);
 
 /*
  * Class:     com_dhk_display_GetDisplay

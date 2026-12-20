@@ -32,18 +32,17 @@
 
 using namespace std;
 
-static wstring readWideString(JNIEnv *env, jstring javaString);
+static wstring copyWideString(JNIEnv *env, jstring javaString);
 static bool stageIconPixels(JNIEnv *env, jintArray iconPixels, jint iconWidth, jint iconHeight);
-static void releaseCallbackTarget(JNIEnv *env);
-static void stopMessageLoopThread();
-static void dismissTrayMenu();
-static UINT getNotificationAreaDpi();
-static COLORREF colorFromArgb(jint argb);
-static void runMessageLoopThread(unsigned long long session);
-static void finishMessageLoopThread(unsigned long long session);
+static void runTrayThread(unsigned long long session);
 LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void addTrayIcon();
 static void notifyShell(DWORD command, UINT flags);
+static void trackTaskbarPlacement();
+static void CALLBACK reportTaskbarMove(HWINEVENTHOOK eventHook, DWORD event, HWND windowHandle, LONG objectId,
+                                       LONG childId, DWORD eventThread, DWORD eventTime);
+static void notifyIconSizeChange();
+static void invokeIconSizeChangedCallback(int iconWidth, int iconHeight);
 static void applyPendingIcon();
 static HICON createIconFromPixels(const vector<jint> &pixels, int width, int height);
 static void openTrayMenu(WPARAM anchorPosition);
@@ -52,11 +51,17 @@ static int trackTrayMenu(const TrayMenuDefinition &definition, int anchorX, int 
 static void applyMenuAppMode(COLORREF backgroundColor);
 static LRESULT CALLBACK styleMenuWindow(int hookCode, WPARAM messageSource, LPARAM messageData);
 static LRESULT CALLBACK handleMenuPopupEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
-static UINT trayMenuAlignment(HMONITOR anchorMonitor);
+static void paintMenuFrame(HWND menuPopupWindow);
+static UINT findTrayMenuAlignment(HMONITOR anchorMonitor);
+static void invokeMenuItemSelectedCallback(int itemIndex);
 LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void drawMenuItem(const DRAWITEMSTRUCT &drawItem);
-static void paintMenuFrame(HWND menuPopupWindow);
-static void invokeMenuItemSelectedCallback(int itemIndex);
+static void finishTrayThread(unsigned long long session);
+static void stopTrayThread();
+static void dismissTrayMenu();
+static void releaseCallbackTarget(JNIEnv *env);
+static UINT readNotificationAreaDpi();
+static COLORREF toColorRef(jint argb);
 
 /**
  * Signature of the undocumented uxtheme export that sets whether the process draws its menus dark.
@@ -69,208 +74,10 @@ typedef int(WINAPI *SetPreferredAppModeFunction)(int appMode);
 typedef void(WINAPI *FlushMenuThemesFunction)();
 
 /**
- * Global JavaVM pointer used to attach native threads when invoking callbacks.
- */
-static JavaVM *jvm = nullptr;
-
-/**
- * Global reference to the registered instance used for callbacks from native code.
- */
-static jobject systemTrayIconGlobalRef = nullptr;
-
-/**
- * Cached method ID for the onMenuItemSelected(int) callback.
- */
-static jmethodID onMenuItemSelectedMethodId = nullptr;
-
-/**
- * Guards the callback reference and method ID, since a chosen item is reported from a detached thread that a stop
- * neither waits for nor joins, so the reference must never be deleted while that thread is calling through it.
- */
-static mutex callbackMutex;
-
-/**
- * Thread that runs the Windows message loop owning the icon.
- */
-static thread messageLoopThread;
-
-/**
- * Whether the icon is started. A starting thread checks it before publishing its window, so a thread that a stop
- * already gave up on ends at once instead of running with nothing left to stop it.
- */
-static atomic_bool isRunning(false);
-
-/**
- * Hidden message window that owns the icon and receives its callback message. Read from the calling thread while the
- * thread owning it may be tearing it down, so it is atomic and cleared before the window is destroyed.
- */
-static atomic<HWND> messageWindow{NULL};
-
-/**
- * Registered window class name for the hidden message window.
- */
-static const wchar_t CLASS_NAME[] = L"DHK_SystemTrayIcon_MessageWindow";
-
-/**
- * Registered window class name for the hidden window that owns an open menu.
- */
-static const wchar_t MENU_CLASS_NAME[] = L"DHK_SystemTrayIcon_MenuWindow";
-
-/**
- * Window class name of the task bar, used to read its position without waiting on the shell to answer for it.
- */
-static const wchar_t TASKBAR_CLASS_NAME[] = L"Shell_TrayWnd";
-
-/**
- * Registered id of the "TaskbarCreated" broadcast the shell sends.
- */
-static UINT taskbarCreatedMessage = 0;
-
-/**
- * Icon the current message loop thread shows. Each thread owns its own, so a thread that a stop gave up on can never
- * destroy the icon of the start that replaced it.
- */
-static thread_local HICON trayIcon = NULL;
-
-/**
- * Whether the current message loop thread's icon should be registered with the shell, so a shell restart only re-adds
- * a shown icon.
- */
-static thread_local bool iconVisible = false;
-
-/**
- * Hidden message window the current message loop thread created, which identifies its icon to the shell, so a thread
- * that a stop gave up on only ever removes its own icon.
- */
-static thread_local HWND iconOwnerWindow = NULL;
-
-/**
- * Number of the latest start, guarded by the startup lock, so a message loop thread that a stop gave up on can tell a
- * newer start has replaced it and leave the shared state to that start.
- */
-static unsigned long long currentSession = 0;
-
-/**
- * Guards the staged tooltip and icon payloads handed over from the calling thread.
- */
-static mutex pendingPayloadMutex;
-
-/**
- * Signals a waiting start or stop that the message loop thread started or finished.
- */
-static condition_variable startupSignal;
-
-/**
- * Guards the session number, the running flag, the published window, and the startup and finish states.
- */
-static mutex startupMutex;
-
-/**
- * Whether the icon was registered with the shell during startup.
- */
-static bool startupSucceeded = false;
-
-/**
- * Whether the thread owning the icon has finished, so a stop can tell a thread that returned from one still parked in
- * a call that synchronizes with an unresponsive process.
- */
-static bool messageLoopFinished = false;
-
-/**
- * Tooltip text staged for the message loop thread to apply.
- */
-static wstring pendingTooltip;
-
-/**
- * Icon pixels staged for the message loop thread to apply, in packed ARGB order.
- */
-static vector<jint> pendingIconPixels;
-
-/**
- * Width of the staged icon pixels.
- */
-static int pendingIconWidth = 0;
-
-/**
- * Height of the staged icon pixels.
- */
-static int pendingIconHeight = 0;
-
-/**
- * Menu shown for the icon. Each menu thread takes its own reference, so replacing it never frees one still showing.
- */
-static shared_ptr<const TrayMenuDefinition> menuDefinition;
-
-/**
- * Guards the menu definition.
- */
-static mutex menuDefinitionMutex;
-
-/**
- * Whether a menu is open or opening, so a click arriving meanwhile never opens a second one.
- */
-static atomic_bool menuShowing(false);
-
-/**
- * Hidden window owning the open menu, published so a dismissal from another thread can reach it.
- */
-static atomic<HWND> menuWindow{NULL};
-
-/**
- * App mode last applied to the process's menus, or -1 before any, so the theme is only flushed when it changes.
- */
-static atomic_int appliedAppMode(-1);
-
-/**
- * Definition of the menu the current thread is showing, read by the window procedure while the menu is open.
- */
-static thread_local const TrayMenuDefinition *activeMenuDefinition = nullptr;
-
-/**
- * Font the current thread draws its open menu's items in.
- */
-static thread_local HFONT activeMenuFont = NULL;
-
-/**
- * DPI of the display the current thread's open menu is shown on.
- */
-static thread_local UINT activeMenuDpi = USER_DEFAULT_SCREEN_DPI;
-
-/**
- * Window the system draws the current thread's open menu in, set only once its frame is painted here instead.
- */
-static thread_local HWND activeMenuPopupWindow = NULL;
-
-/**
- * Window procedure the system gave the current thread's menu window, which every message still passes through.
- */
-static thread_local WNDPROC systemMenuPopupProc = nullptr;
-
-/**
- * Bounds of the highlighted item in the current thread's menu window, in client coordinates, empty when none is.
- */
-static thread_local RECT activeMenuHighlight = {};
-
-/**
- * Identifier distinguishing the icon within the owning window.
- */
-static constexpr UINT TRAY_ICON_ID = 1;
-
-/**
  * How long (ms) a start or stop waits on the thread owning the icon before answering without it, bounding the caller's
  * wait on a thread parked in a call to a busy or unresponsive process.
  */
 static constexpr int THREAD_TIMEOUT_MS = 2000;
-
-/**
- * Atom of the window class the system draws menus in, known by the class name "#32768".
- */
-static constexpr WORD MENU_WINDOW_CLASS_ATOM = 0x8000;
-
-/**
- * Private message the shell posts to the owning window for icon events.
- */
-static constexpr UINT WM_TRAY_ICON_NOTIFY = WM_APP + 1;
 
 /**
  * Private message asking the message loop thread to apply the staged icon.
@@ -283,9 +90,14 @@ static constexpr UINT WM_TRAY_APPLY_ICON = WM_APP + 2;
 static constexpr UINT WM_TRAY_SET_VISIBLE = WM_APP + 3;
 
 /**
- * Private message asking the thread showing the menu to close it.
+ * Number of colors the caller supplies.
  */
-static constexpr UINT WM_TRAY_CLOSE_MENU = WM_APP + 4;
+static constexpr int MENU_COLOR_COUNT = com_dhk_tray_SystemTrayIcon_MENU_COLOR_COUNT;
+
+/**
+ * Number of metrics the caller supplies.
+ */
+static constexpr int MENU_METRIC_COUNT = com_dhk_tray_SystemTrayIcon_MENU_METRIC_COUNT;
 
 /**
  * Index of the menu background color in the colors the caller supplies, taken from the generated header so the two
@@ -314,9 +126,9 @@ static constexpr int MENU_COLOR_SELECTION_FOREGROUND = com_dhk_tray_SystemTrayIc
 static constexpr int MENU_COLOR_BORDER = com_dhk_tray_SystemTrayIcon_MENU_COLOR_BORDER;
 
 /**
- * Number of colors the caller supplies.
+ * Index of the font size in the metrics the caller supplies.
  */
-static constexpr int MENU_COLOR_COUNT = com_dhk_tray_SystemTrayIcon_MENU_COLOR_COUNT;
+static constexpr int MENU_METRIC_FONT_SIZE = com_dhk_tray_SystemTrayIcon_MENU_METRIC_FONT_SIZE;
 
 /**
  * Index of the distance from the end of an item's text to its trailing edge in the metrics the caller supplies.
@@ -334,24 +146,29 @@ static constexpr int MENU_METRIC_ITEM_HEIGHT = com_dhk_tray_SystemTrayIcon_MENU_
 static constexpr int MENU_METRIC_TEXT_INSET = com_dhk_tray_SystemTrayIcon_MENU_METRIC_TEXT_INSET;
 
 /**
- * Index of the font size in the metrics the caller supplies.
+ * Registered window class name for the hidden message window.
  */
-static constexpr int MENU_METRIC_FONT_SIZE = com_dhk_tray_SystemTrayIcon_MENU_METRIC_FONT_SIZE;
+static const wchar_t TRAY_CLASS_NAME[] = L"DHK_SystemTrayIcon_MessageWindow";
 
 /**
- * Number of metrics the caller supplies.
+ * Registered window class name for the hidden window that owns an open menu.
  */
-static constexpr int MENU_METRIC_COUNT = com_dhk_tray_SystemTrayIcon_MENU_METRIC_COUNT;
+static const wchar_t MENU_CLASS_NAME[] = L"DHK_SystemTrayIcon_MenuWindow";
 
 /**
- * Ordinal of the undocumented uxtheme export that sets the process's preferred app mode.
+ * Private message the shell posts to the owning window for icon events.
  */
-static constexpr WORD SET_PREFERRED_APP_MODE_ORDINAL = 135;
+static constexpr UINT WM_TRAY_ICON_NOTIFY = WM_APP + 1;
 
 /**
- * Ordinal of the undocumented uxtheme export that refreshes menus after the app mode changes.
+ * Identifier distinguishing the icon within the owning window.
  */
-static constexpr WORD FLUSH_MENU_THEMES_ORDINAL = 136;
+static constexpr UINT TRAY_ICON_ID = 1;
+
+/**
+ * Perceived brightness, out of 255, below which a menu background counts as dark.
+ */
+static constexpr int DARK_LUMINANCE_THRESHOLD = 128;
 
 /**
  * App mode that draws the process's menus dark whatever the system setting.
@@ -364,9 +181,225 @@ static constexpr int APP_MODE_FORCE_DARK = 2;
 static constexpr int APP_MODE_FORCE_LIGHT = 3;
 
 /**
- * Perceived brightness, out of 255, below which a menu background counts as dark.
+ * Ordinal of the undocumented uxtheme export that sets the process's preferred app mode.
  */
-static constexpr int DARK_LUMINANCE_THRESHOLD = 128;
+static constexpr WORD SET_PREFERRED_APP_MODE_ORDINAL = 135;
+
+/**
+ * Ordinal of the undocumented uxtheme export that refreshes menus after the app mode changes.
+ */
+static constexpr WORD FLUSH_MENU_THEMES_ORDINAL = 136;
+
+/**
+ * Atom of the window class the system draws menus in, known by the class name "#32768".
+ */
+static constexpr WORD MENU_WINDOW_CLASS_ATOM = 0x8000;
+
+/**
+ * Private message asking the thread showing the menu to close it.
+ */
+static constexpr UINT WM_TRAY_CLOSE_MENU = WM_APP + 4;
+
+/**
+ * Window class name of the task bar, used to find it and read its position without waiting on the shell to answer.
+ */
+static const wchar_t TASKBAR_CLASS_NAME[] = L"Shell_TrayWnd";
+
+/**
+ * Global JavaVM pointer used to attach native threads when invoking callbacks.
+ */
+static JavaVM *jvm = nullptr;
+
+/**
+ * Whether the icon is started. A starting thread checks it before publishing its window, so a thread that a stop
+ * already gave up on ends at once instead of running with nothing left to stop it.
+ */
+static atomic_bool trayRunning(false);
+
+/**
+ * Thread that runs the Windows message loop owning the icon.
+ */
+static thread trayThread;
+
+/**
+ * Guards the staged tooltip and icon payloads handed over from the calling thread.
+ */
+static mutex pendingPayloadMutex;
+
+/**
+ * Tooltip text staged for the message loop thread to apply.
+ */
+static wstring pendingTooltip;
+
+/**
+ * Guards the callback reference and method ID, since a chosen item is reported from a detached thread that a stop
+ * neither waits for nor joins, so the reference must never be deleted while that thread is calling through it.
+ */
+static mutex callbackMutex;
+
+/**
+ * Global reference to the registered instance used for callbacks from native code.
+ */
+static jobject systemTrayIconGlobalRef = nullptr;
+
+/**
+ * Cached method ID for the onMenuItemSelected(int) callback.
+ */
+static jmethodID onMenuItemSelectedMethodId = nullptr;
+
+/**
+ * Cached method ID for the onIconSizeChanged(int, int) callback.
+ */
+static jmethodID onIconSizeChangedMethodId = nullptr;
+
+/**
+ * Guards the session number, the running flag, the published window, and the startup and finish states.
+ */
+static mutex startupMutex;
+
+/**
+ * Number of the latest start, guarded by the startup lock, so a message loop thread that a stop gave up on can tell a
+ * newer start has replaced it and leave the shared state to that start.
+ */
+static unsigned long long currentSession = 0;
+
+/**
+ * Whether the icon was registered with the shell during startup.
+ */
+static bool startupSucceeded = false;
+
+/**
+ * Whether the thread owning the icon has finished, so a stop can tell a thread that returned from one still parked in a
+ * call that synchronizes with an unresponsive process.
+ */
+static bool trayThreadFinished = false;
+
+/**
+ * Signals a waiting start or stop that the message loop thread started or finished.
+ */
+static condition_variable startupSignal;
+
+/**
+ * Hidden message window that owns the icon and receives its callback message. Read from the calling thread while the
+ * thread owning it may be tearing it down, so it is atomic and cleared before the window is destroyed.
+ */
+static atomic<HWND> trayWindow{NULL};
+
+/**
+ * Guards the menu definition.
+ */
+static mutex menuDefinitionMutex;
+
+/**
+ * Menu shown for the icon. Each menu thread takes its own reference, so replacing it never frees one still showing.
+ */
+static shared_ptr<const TrayMenuDefinition> menuDefinition;
+
+/**
+ * Icon pixels staged for the message loop thread to apply, in packed ARGB order.
+ */
+static vector<jint> pendingIconPixels;
+
+/**
+ * Width of the staged icon pixels.
+ */
+static int pendingIconWidth = 0;
+
+/**
+ * Height of the staged icon pixels.
+ */
+static int pendingIconHeight = 0;
+
+/**
+ * Hidden message window the current message loop thread created, which identifies its icon to the shell, so a thread
+ * that a stop gave up on only ever removes its own icon.
+ */
+static thread_local HWND iconOwnerWindow = NULL;
+
+/**
+ * Registered id of the "TaskbarCreated" broadcast the shell sends.
+ */
+static UINT taskbarCreatedMessage = 0;
+
+/**
+ * Whether the current message loop thread's icon should be registered with the shell, so a shell restart only re-adds a
+ * shown icon.
+ */
+static thread_local bool iconVisible = false;
+
+/**
+ * Icon the current message loop thread shows. Each thread owns its own, so a thread that a stop gave up on can never
+ * destroy the icon of the start that replaced it.
+ */
+static thread_local HICON trayIcon = NULL;
+
+/**
+ * Width of the icon the current message loop thread was last given or last reported to need, so only a change of size
+ * is reported.
+ */
+static thread_local int expectedIconWidth = 0;
+
+/**
+ * Height of the icon the current message loop thread was last given or last reported to need, so only a change of size
+ * is reported.
+ */
+static thread_local int expectedIconHeight = 0;
+
+/**
+ * Hook through which the current message loop thread receives the moves of the task bar's thread, or null when none is
+ * installed.
+ */
+static thread_local HWINEVENTHOOK taskbarMoveHook = NULL;
+
+/**
+ * Task bar window whose moves the current message loop thread follows, replaced when the shell recreates the task bar.
+ */
+static thread_local HWND trackedTaskbarWindow = NULL;
+
+/**
+ * Whether a menu is open or opening, so a click arriving meanwhile never opens a second one.
+ */
+static atomic_bool menuShowing(false);
+
+/**
+ * Hidden window owning the open menu, published so a dismissal from another thread can reach it.
+ */
+static atomic<HWND> menuWindow{NULL};
+
+/**
+ * DPI of the display the current thread's open menu is shown on.
+ */
+static thread_local UINT activeMenuDpi = USER_DEFAULT_SCREEN_DPI;
+
+/**
+ * Definition of the menu the current thread is showing, read by the window procedure while the menu is open.
+ */
+static thread_local const TrayMenuDefinition *activeMenuDefinition = nullptr;
+
+/**
+ * Font the current thread draws its open menu's items in.
+ */
+static thread_local HFONT activeMenuFont = NULL;
+
+/**
+ * App mode last applied to the process's menus, or -1 before any, so the theme is only flushed when it changes.
+ */
+static atomic_int appliedAppMode(-1);
+
+/**
+ * Window the system draws the current thread's open menu in, set only once its frame is painted here instead.
+ */
+static thread_local HWND activeMenuPopupWindow = NULL;
+
+/**
+ * Window procedure the system gave the current thread's menu window, which every message still passes through.
+ */
+static thread_local WNDPROC systemMenuPopupProc = nullptr;
+
+/**
+ * Bounds of the highlighted item in the current thread's menu window, in client coordinates, empty when none is.
+ */
+static thread_local RECT activeMenuHighlight = {};
 
 /**
  * Called when the native library is loaded. Caches the JavaVM pointer for attaching native threads to invoke callbacks.
@@ -387,7 +420,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
 
 /**
  * Starts the notification area icon on a message loop thread of its own, waiting only a bounded time for the shell to
- * register it. The calling object instance is kept as the target of the menu's callback until the icon stops.
+ * register it. The calling object instance is kept as the target of the callbacks until the icon stops.
  *
  * @param env
  *            - The JNI environment pointer
@@ -408,17 +441,20 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
                                                                                    jstring tooltip,
                                                                                    jintArray iconPixels, jint iconWidth,
                                                                                    jint iconHeight) {
-    if (isRunning.load()) {
+    if (trayRunning.load()) {
         return JNI_TRUE;
     }
 
     // Join a thread that already ended on its own, since starting a new one over it would end the process
-    if (messageLoopThread.joinable()) {
-        messageLoopThread.join();
+    if (trayThread.joinable()) {
+        trayThread.join();
     }
 
-    jmethodID menuItemSelectedMethodId = env->GetMethodID(env->GetObjectClass(obj), "onMenuItemSelected", "(I)V");
-    jobject globalRef = menuItemSelectedMethodId ? env->NewGlobalRef(obj) : nullptr;
+    jclass trayIconClass = env->GetObjectClass(obj);
+    jmethodID menuItemSelectedMethodId = env->GetMethodID(trayIconClass, "onMenuItemSelected", "(I)V");
+    jmethodID iconSizeChangedMethodId =
+        menuItemSelectedMethodId ? env->GetMethodID(trayIconClass, "onIconSizeChanged", "(II)V") : nullptr;
+    jobject globalRef = iconSizeChangedMethodId ? env->NewGlobalRef(obj) : nullptr;
 
     if (!globalRef) {
         env->ExceptionClear();
@@ -427,7 +463,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
 
     {
         lock_guard<mutex> payloadLock(pendingPayloadMutex);
-        pendingTooltip = readWideString(env, tooltip);
+        pendingTooltip = copyWideString(env, tooltip);
     }
 
     stageIconPixels(env, iconPixels, iconWidth, iconHeight);
@@ -436,6 +472,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
         lock_guard<mutex> callbackLock(callbackMutex);
         systemTrayIconGlobalRef = globalRef;
         onMenuItemSelectedMethodId = menuItemSelectedMethodId;
+        onIconSizeChangedMethodId = iconSizeChangedMethodId;
     }
 
     unsigned long long session = 0;
@@ -444,15 +481,15 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
         lock_guard<mutex> startupLock(startupMutex);
         session = ++currentSession;
         startupSucceeded = false;
-        messageLoopFinished = false;
-        isRunning.store(true);
+        trayThreadFinished = false;
+        trayRunning.store(true);
     }
 
     // Creating a thread throws when the system is out of resources, and an exception escaping here ends the process
     try {
-        messageLoopThread = thread(runMessageLoopThread, session);
+        trayThread = thread(runTrayThread, session);
     } catch (const system_error &) {
-        stopMessageLoopThread();
+        stopTrayThread();
         releaseCallbackTarget(env);
 
         return JNI_FALSE;
@@ -462,16 +499,16 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
     unique_lock<mutex> startupLock(startupMutex);
 
     startupSignal.wait_for(startupLock, chrono::milliseconds(THREAD_TIMEOUT_MS),
-                           [] { return startupSucceeded || messageLoopFinished; });
+                           [] { return startupSucceeded || trayThreadFinished; });
 
     // A start still waiting on a busy shell is not a failure, since its icon appears as soon as the shell answers
-    bool failed = !startupSucceeded && messageLoopFinished;
+    bool failed = !startupSucceeded && trayThreadFinished;
 
     startupLock.unlock();
 
     // A failed thread has already finished, so it is joined at once and the reference it would have used is released
     if (failed) {
-        messageLoopThread.join();
+        trayThread.join();
         releaseCallbackTarget(env);
     }
 
@@ -491,7 +528,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeStop(JN
     (void) obj;
 
     // Runs even when the thread already ended on its own, so the reference is always released
-    stopMessageLoopThread();
+    stopTrayThread();
     releaseCallbackTarget(env);
 }
 
@@ -517,7 +554,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSet
                                                                                      jint iconWidth, jint iconHeight) {
     (void) obj;
 
-    HWND targetWindow = messageWindow.load();
+    HWND targetWindow = trayWindow.load();
 
     if (!targetWindow || !stageIconPixels(env, iconPixels, iconWidth, iconHeight)) {
         return JNI_FALSE;
@@ -541,7 +578,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSetVisi
     (void) env;
     (void) obj;
 
-    HWND targetWindow = messageWindow.load();
+    HWND targetWindow = trayWindow.load();
 
     if (targetWindow) {
         PostMessage(targetWindow, WM_TRAY_SET_VISIBLE, visible == JNI_TRUE ? 1 : 0, 0);
@@ -558,10 +595,16 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSetVisi
  *
  * @return The icon width and height in pixels, or null when the size is unavailable
  */
-extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeGetIconSize(JNIEnv *env, jobject obj) {
+extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeQueryIconSize(JNIEnv *env, jobject obj) {
     (void) obj;
 
-    UINT notificationAreaDpi = getNotificationAreaDpi();
+    UINT notificationAreaDpi = readNotificationAreaDpi();
+
+    // A task bar not yet within one display has no scale of its own, so the system scale stands in until it settles
+    if (notificationAreaDpi == 0) {
+        notificationAreaDpi = GetDpiForSystem();
+    }
+
     jint iconSize[2] = {GetSystemMetricsForDpi(SM_CXSMICON, notificationAreaDpi),
                         GetSystemMetricsForDpi(SM_CYSMICON, notificationAreaDpi)};
 
@@ -618,19 +661,19 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSet
     for (jsize itemIndex = 0; itemIndex < itemCount; itemIndex++) {
         jstring itemText = (jstring) env->GetObjectArrayElement(itemTexts, itemIndex);
 
-        definition->itemTexts.push_back(readWideString(env, itemText));
+        definition->itemTexts.push_back(copyWideString(env, itemText));
 
         if (itemText) {
             env->DeleteLocalRef(itemText);
         }
     }
 
-    definition->backgroundColor = colorFromArgb(colors[MENU_COLOR_BACKGROUND]);
-    definition->foregroundColor = colorFromArgb(colors[MENU_COLOR_FOREGROUND]);
-    definition->selectionBackgroundColor = colorFromArgb(colors[MENU_COLOR_SELECTION_BACKGROUND]);
-    definition->selectionForegroundColor = colorFromArgb(colors[MENU_COLOR_SELECTION_FOREGROUND]);
-    definition->borderColor = colorFromArgb(colors[MENU_COLOR_BORDER]);
-    definition->fontFamily = readWideString(env, fontFamily);
+    definition->backgroundColor = toColorRef(colors[MENU_COLOR_BACKGROUND]);
+    definition->foregroundColor = toColorRef(colors[MENU_COLOR_FOREGROUND]);
+    definition->selectionBackgroundColor = toColorRef(colors[MENU_COLOR_SELECTION_BACKGROUND]);
+    definition->selectionForegroundColor = toColorRef(colors[MENU_COLOR_SELECTION_FOREGROUND]);
+    definition->borderColor = toColorRef(colors[MENU_COLOR_BORDER]);
+    definition->fontFamily = copyWideString(env, fontFamily);
     definition->fontSize = metrics[MENU_METRIC_FONT_SIZE];
     definition->trailingInset = metrics[MENU_METRIC_TRAILING_INSET];
     definition->itemHeight = metrics[MENU_METRIC_ITEM_HEIGHT];
@@ -670,7 +713,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeDismiss
 extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
     (void) reserved;
 
-    stopMessageLoopThread();
+    stopTrayThread();
 
     {
         lock_guard<mutex> definitionLock(menuDefinitionMutex);
@@ -696,7 +739,7 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
  *
  * @return The copied string, or an empty string when there is nothing to copy
  */
-static wstring readWideString(JNIEnv *env, jstring javaString) {
+static wstring copyWideString(JNIEnv *env, jstring javaString) {
     const jchar *stringChars = javaString ? env->GetStringChars(javaString, nullptr) : nullptr;
 
     if (!stringChars) {
@@ -740,127 +783,17 @@ static bool stageIconPixels(JNIEnv *env, jintArray iconPixels, jint iconWidth, j
 }
 
 /**
- * Deletes the global reference to the registered instance and forgets its callback, so nothing native keeps the
- * instance reachable once the icon is gone.
- *
- * @param env
- *            - The JNI environment pointer, or null when none is available and the reference can only be forgotten
- */
-static void releaseCallbackTarget(JNIEnv *env) {
-    // Taken so a menu thread still reporting a choice finishes its call before the reference goes away
-    lock_guard<mutex> callbackLock(callbackMutex);
-
-    if (systemTrayIconGlobalRef && env) {
-        env->DeleteGlobalRef(systemTrayIconGlobalRef);
-    }
-
-    systemTrayIconGlobalRef = nullptr;
-    onMenuItemSelectedMethodId = nullptr;
-}
-
-/**
- * Stops the thread owning the icon after closing an open menu. A thread that does not stop promptly is abandoned rather
- * than waited on, since it can be parked in a call that synchronizes with an unresponsive process.
- */
-static void stopMessageLoopThread() {
-    HWND targetWindow = NULL;
-
-    {
-        /*
-         * Locked against a starting thread publishing its window. Either this stop finds the window and quits it, or
-         * the thread sees the stop and never publishes, so a thread can never be left running unseen
-         */
-        lock_guard<mutex> startupLock(startupMutex);
-
-        isRunning.store(false);
-        targetWindow = messageWindow.load();
-    }
-
-    dismissTrayMenu();
-
-    if (targetWindow) {
-        PostMessage(targetWindow, WM_QUIT, 0, 0);
-    }
-
-    if (!messageLoopThread.joinable()) {
-        return;
-    }
-
-    unique_lock<mutex> startupLock(startupMutex);
-    bool finished = startupSignal.wait_for(startupLock, chrono::milliseconds(THREAD_TIMEOUT_MS),
-                                           [] { return messageLoopFinished; });
-
-    startupLock.unlock();
-
-    if (finished) {
-        messageLoopThread.join();
-    } else {
-        messageLoopThread.detach();
-    }
-}
-
-/**
- * Asks the thread showing the menu to close it. The request is posted rather than sent, so the caller never waits on
- * a menu thread that is still claiming the foreground.
- */
-static void dismissTrayMenu() {
-    HWND openMenuWindow = menuWindow.load();
-
-    if (openMenuWindow) {
-        PostMessage(openMenuWindow, WM_TRAY_CLOSE_MENU, 0, 0);
-    }
-}
-
-/**
- * Gets the DPI of the display hosting the notification area, which is not necessarily the primary display. Sizing the
- * icon from the system DPI would leave it scaled for the wrong display whenever the task bar sits on another one.
- *
- * @return The DPI of the display hosting the notification area, or the system DPI when it is unavailable
- */
-static UINT getNotificationAreaDpi() {
-    HWND taskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
-    RECT taskbarRect = {};
-    UINT dpiX = 0;
-    UINT dpiY = 0;
-
-    /*
-     * Read the task bar's rectangle from the window itself rather than through the shell's app bar interface. That
-     * interface answers on the shell's own thread, which blocks for as long as the shell takes to finish rebuilding
-     * the task bar after a display change - exactly when this is asked
-     */
-    if (!taskbarWindow || !GetWindowRect(taskbarWindow, &taskbarRect) ||
-        GetDpiForMonitor(MonitorFromRect(&taskbarRect, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpiX, &dpiY) !=
-            S_OK) {
-        return GetDpiForSystem();
-    }
-
-    return dpiX;
-}
-
-/**
- * Converts a color in packed ARGB order to a GDI color, dropping the alpha that GDI has no use for.
- *
- * @param argb
- *            - The color in packed ARGB order
- *
- * @return The GDI color
- */
-static COLORREF colorFromArgb(jint argb) {
-    return RGB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
-}
-
-/**
  * Runs the icon on a dedicated thread, which owns its hidden window and icon outright and pumps their messages until
  * it is stopped. A thread that a stop or a newer start already gave up on ends without touching the shared state.
  *
  * @param session
  *            - The number of the start that launched this thread
  */
-static void runMessageLoopThread(unsigned long long session) {
+static void runTrayThread(unsigned long long session) {
     WNDCLASSW windowClass = {};
     windowClass.lpfnWndProc = handleTrayEvents;
     windowClass.hInstance = GetModuleHandleW(NULL);
-    windowClass.lpszClassName = CLASS_NAME;
+    windowClass.lpszClassName = TRAY_CLASS_NAME;
 
     // Fails harmlessly when an earlier stop could not unregister the class, since the existing class is identical
     RegisterClassW(&windowClass);
@@ -870,7 +803,8 @@ static void runMessageLoopThread(unsigned long long session) {
     windowClass.lpszClassName = MENU_CLASS_NAME;
     RegisterClassW(&windowClass);
 
-    HWND createdWindow = CreateWindowExW(0, CLASS_NAME, L"", 0, 0, 0, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    HWND createdWindow =
+        CreateWindowExW(0, TRAY_CLASS_NAME, L"", 0, 0, 0, 0, 0, NULL, NULL, GetModuleHandleW(NULL), NULL);
     bool published = false;
 
     {
@@ -880,16 +814,16 @@ static void runMessageLoopThread(unsigned long long session) {
          * Publish only while this is still the current, running start. A stop or newer start that has already given
          * up on this thread will never post it a quit message, so it must end here instead of entering the loop
          */
-        published = createdWindow && session == currentSession && isRunning.load();
+        published = createdWindow && session == currentSession && trayRunning.load();
 
         if (published) {
-            messageWindow.store(createdWindow);
+            trayWindow.store(createdWindow);
         }
     }
 
     if (!published) {
         DestroyWindow(createdWindow);
-        finishMessageLoopThread(session);
+        finishTrayThread(session);
 
         return;
     }
@@ -918,6 +852,9 @@ static void runMessageLoopThread(unsigned long long session) {
 
     startupSignal.notify_all();
 
+    // Hooked only once the start is answered, so the caller's wait never includes it
+    trackTaskbarPlacement();
+
     MSG message;
 
     // Blocking pump, since every action is message-driven and there is nothing to poll
@@ -927,6 +864,10 @@ static void runMessageLoopThread(unsigned long long session) {
     }
 
     notifyShell(NIM_DELETE, 0);
+
+    if (taskbarMoveHook) {
+        UnhookWinEvent(taskbarMoveHook);
+    }
 
     if (trayIcon) {
         DestroyIcon(trayIcon);
@@ -938,38 +879,10 @@ static void runMessageLoopThread(unsigned long long session) {
      * Unpublished before the window is destroyed, so no caller posts to a dead handle, and only while it is still this
      * thread's window, so the window of a newer start is never cleared
      */
-    messageWindow.compare_exchange_strong(publishedWindow, NULL);
+    trayWindow.compare_exchange_strong(publishedWindow, NULL);
     DestroyWindow(createdWindow);
 
-    finishMessageLoopThread(session);
-}
-
-/**
- * Reports the message loop thread as finished and unregisters its window classes, unless a newer start has replaced
- * it, in which case the shared state and the classes belong to that start and are left alone.
- *
- * @param session
- *            - The number of the start that launched the finishing thread
- */
-static void finishMessageLoopThread(unsigned long long session) {
-    {
-        lock_guard<mutex> startupLock(startupMutex);
-
-        if (session != currentSession) {
-            return;
-        }
-
-        isRunning.store(false);
-
-        // A class whose window a closing menu still holds cannot be unregistered yet, so the next stop retries it
-        UnregisterClassW(CLASS_NAME, GetModuleHandleW(NULL));
-        UnregisterClassW(MENU_CLASS_NAME, GetModuleHandleW(NULL));
-
-        // Announced last, so a waiting start or stop only joins this thread once there is nothing left for it to run
-        messageLoopFinished = true;
-    }
-
-    startupSignal.notify_all();
+    finishTrayThread(session);
 }
 
 /**
@@ -993,6 +906,9 @@ LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventT
         if (iconVisible) {
             addTrayIcon();
         }
+
+        // The recreated task bar is a new window on a new thread, so the hook moves over to it
+        trackTaskbarPlacement();
 
         return 0;
     }
@@ -1066,17 +982,137 @@ static void notifyShell(DWORD command, UINT flags) {
 }
 
 /**
+ * Follows the moves of the current task bar, replacing the hook on an earlier one, and checks its scale once, since the
+ * task bar may already rest on a display whose scale needs another icon size without moving again.
+ */
+static void trackTaskbarPlacement() {
+    if (taskbarMoveHook) {
+        UnhookWinEvent(taskbarMoveHook);
+        taskbarMoveHook = NULL;
+    }
+
+    trackedTaskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
+
+    DWORD taskbarProcessId = 0;
+    DWORD taskbarThreadId =
+        trackedTaskbarWindow ? GetWindowThreadProcessId(trackedTaskbarWindow, &taskbarProcessId) : 0;
+
+    if (taskbarThreadId == 0) {
+        return;
+    }
+
+    /*
+     * Out of context, so each move is delivered to this thread's message loop and the shell never waits on it. Scoped
+     * to the task bar's thread, since a system-wide hook would deliver every window move on the desktop
+     */
+    taskbarMoveHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, NULL, reportTaskbarMove,
+                                      taskbarProcessId, taskbarThreadId, WINEVENT_OUTOFCONTEXT);
+
+    notifyIconSizeChange();
+}
+
+/**
+ * Receives a location change on the task bar's thread and checks the icon size when the task bar window itself moved
+ * or resized, which it does whenever it changes displays or its display changes scale.
+ *
+ * @param eventHook
+ *            - The hook that delivered the event
+ * @param event
+ *            - The event that occurred
+ * @param windowHandle
+ *            - The window whose location changed
+ * @param objectId
+ *            - The object within the window whose location changed
+ * @param childId
+ *            - The child element of the object whose location changed
+ * @param eventThread
+ *            - The thread that raised the event
+ * @param eventTime
+ *            - The time the event was raised
+ */
+static void CALLBACK reportTaskbarMove(HWINEVENTHOOK eventHook, DWORD event, HWND windowHandle, LONG objectId,
+                                       LONG childId, DWORD eventThread, DWORD eventTime) {
+    (void) eventHook;
+    (void) event;
+    (void) eventThread;
+    (void) eventTime;
+
+    // The task bar's thread also moves its buttons and other windows, so only the task bar window itself counts
+    if (windowHandle != trackedTaskbarWindow || objectId != OBJID_WINDOW || childId != CHILDID_SELF) {
+        return;
+    }
+
+    notifyIconSizeChange();
+}
+
+/**
+ * Reports the icon size for the scale of the display the task bar rests within, when it differs from the size the icon
+ * was last given or reported to need.
+ */
+static void notifyIconSizeChange() {
+    UINT notificationAreaDpi = readNotificationAreaDpi();
+
+    // A task bar spanning displays or hidden past a display's edge is only passing through, so it never sizes the icon
+    if (notificationAreaDpi == 0) {
+        return;
+    }
+
+    int iconWidth = GetSystemMetricsForDpi(SM_CXSMICON, notificationAreaDpi);
+    int iconHeight = GetSystemMetricsForDpi(SM_CYSMICON, notificationAreaDpi);
+
+    if (iconWidth <= 0 || iconHeight <= 0 || (iconWidth == expectedIconWidth && iconHeight == expectedIconHeight)) {
+        return;
+    }
+
+    expectedIconWidth = iconWidth;
+    expectedIconHeight = iconHeight;
+
+    invokeIconSizeChangedCallback(iconWidth, iconHeight);
+}
+
+/**
+ * Invokes the icon size callback on the registered instance from the thread owning the icon, which is attached to the
+ * JVM only for the call. The callback reference is held under its lock throughout, so a stop cannot delete it.
+ *
+ * @param iconWidth
+ *            - The icon width in pixels
+ * @param iconHeight
+ *            - The icon height in pixels
+ */
+static void invokeIconSizeChangedCallback(int iconWidth, int iconHeight) {
+    lock_guard<mutex> callbackLock(callbackMutex);
+    JNIEnv *env = nullptr;
+
+    if (!jvm || !systemTrayIconGlobalRef || jvm->AttachCurrentThread((void **) &env, nullptr) != JNI_OK) {
+        return;
+    }
+
+    env->CallVoidMethod(systemTrayIconGlobalRef, onIconSizeChangedMethodId, (jint) iconWidth, (jint) iconHeight);
+
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+
+    jvm->DetachCurrentThread();
+}
+
+/**
  * Shows an icon built from the staged pixels. The previous icon is destroyed after the replacement lands, so the shell
  * never renders from a freed handle.
  */
 static void applyPendingIcon() {
     HICON newIcon = NULL;
+    int newIconWidth = 0;
+    int newIconHeight = 0;
 
     {
         lock_guard<mutex> payloadLock(pendingPayloadMutex);
 
         if (!pendingIconPixels.empty()) {
             newIcon = createIconFromPixels(pendingIconPixels, pendingIconWidth, pendingIconHeight);
+            newIconWidth = pendingIconWidth;
+            newIconHeight = pendingIconHeight;
         }
     }
 
@@ -1086,6 +1122,8 @@ static void applyPendingIcon() {
 
     HICON previousIcon = trayIcon;
     trayIcon = newIcon;
+    expectedIconWidth = newIconWidth;
+    expectedIconHeight = newIconHeight;
 
     // The tooltip is restated alongside the icon, since an update only carries the fields it declares
     if (iconVisible) {
@@ -1260,7 +1298,7 @@ static int trackTrayMenu(const TrayMenuDefinition &definition, int anchorX, int 
      */
     SetForegroundWindow(ownerWindow);
 
-    UINT command = (UINT) TrackPopupMenuEx(menu, trayMenuAlignment(anchorMonitor) | TPM_RIGHTBUTTON | TPM_RETURNCMD,
+    UINT command = (UINT) TrackPopupMenuEx(menu, findTrayMenuAlignment(anchorMonitor) | TPM_RIGHTBUTTON | TPM_RETURNCMD,
                                            anchorX, anchorY, ownerWindow, NULL);
 
     UnhookWindowsHookEx(menuStyleHook);
@@ -1375,6 +1413,48 @@ static LRESULT CALLBACK handleMenuPopupEvents(HWND windowHandle, UINT message, W
 }
 
 /**
+ * Paints the menu window's frame in the menu background and the band beside the highlighted item in its highlight
+ * color, so the highlight runs out to the border Windows 11 draws over the frame's outer edge.
+ *
+ * @param menuPopupWindow
+ *            - The window the system draws the menu in
+ */
+static void paintMenuFrame(HWND menuPopupWindow) {
+    const TrayMenuDefinition &definition = *activeMenuDefinition;
+    RECT windowRect;
+    RECT clientRect;
+    POINT clientOrigin = {0, 0};
+
+    GetWindowRect(menuPopupWindow, &windowRect);
+    GetClientRect(menuPopupWindow, &clientRect);
+    ClientToScreen(menuPopupWindow, &clientOrigin);
+
+    // The window's device context starts at its top-left corner, so the client area moves into the same coordinates
+    OffsetRect(&clientRect, clientOrigin.x - windowRect.left, clientOrigin.y - windowRect.top);
+
+    RECT frameRect = {0, 0, windowRect.right - windowRect.left, windowRect.bottom - windowRect.top};
+    HDC windowContext = GetWindowDC(menuPopupWindow);
+
+    // Only the frame is painted, so the items drawn in the client area stay untouched
+    ExcludeClipRect(windowContext, clientRect.left, clientRect.top, clientRect.right, clientRect.bottom);
+    SetDCBrushColor(windowContext, definition.backgroundColor);
+    FillRect(windowContext, &frameRect, (HBRUSH) GetStockObject(DC_BRUSH));
+
+    if (!IsRectEmpty(&activeMenuHighlight)) {
+        // The first and last items' bands also cover the top and bottom of the frame, reaching the border there too
+        LONG bandTop = activeMenuHighlight.top > 0 ? clientRect.top + activeMenuHighlight.top : frameRect.top;
+        LONG itemBottom = clientRect.top + activeMenuHighlight.bottom;
+        LONG bandBottom = itemBottom < clientRect.bottom ? itemBottom : frameRect.bottom;
+        RECT highlightBand = {frameRect.left, bandTop, frameRect.right, bandBottom};
+
+        SetDCBrushColor(windowContext, definition.selectionBackgroundColor);
+        FillRect(windowContext, &highlightBand, (HBRUSH) GetStockObject(DC_BRUSH));
+    }
+
+    ReleaseDC(menuPopupWindow, windowContext);
+}
+
+/**
  * Picks the alignment that grows the menu away from the task bar on the given display, the way the system aligns its
  * own tray menus. The system still turns the menu back on whichever side it would not fit.
  *
@@ -1383,7 +1463,7 @@ static LRESULT CALLBACK handleMenuPopupEvents(HWND windowHandle, UINT message, W
  *
  * @return The horizontal and vertical alignment flags for the menu
  */
-static UINT trayMenuAlignment(HMONITOR anchorMonitor) {
+static UINT findTrayMenuAlignment(HMONITOR anchorMonitor) {
     MONITORINFO monitorInfo = {};
     monitorInfo.cbSize = sizeof(monitorInfo);
 
@@ -1396,6 +1476,31 @@ static UINT trayMenuAlignment(HMONITOR anchorMonitor) {
     UINT verticalAlignment = monitorInfo.rcWork.bottom < monitorInfo.rcMonitor.bottom ? TPM_BOTTOMALIGN : TPM_TOPALIGN;
 
     return horizontalAlignment | verticalAlignment;
+}
+
+/**
+ * Invokes the item selection callback on the registered instance from the menu's own thread, which is attached to the
+ * JVM only for the call. The callback reference is held under its lock throughout, so a stop cannot delete it.
+ *
+ * @param itemIndex
+ *            - The index of the chosen item
+ */
+static void invokeMenuItemSelectedCallback(int itemIndex) {
+    lock_guard<mutex> callbackLock(callbackMutex);
+    JNIEnv *env = nullptr;
+
+    if (!jvm || !systemTrayIconGlobalRef || jvm->AttachCurrentThread((void **) &env, nullptr) != JNI_OK) {
+        return;
+    }
+
+    env->CallVoidMethod(systemTrayIconGlobalRef, onMenuItemSelectedMethodId, (jint) itemIndex);
+
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+
+    jvm->DetachCurrentThread();
 }
 
 /**
@@ -1496,68 +1601,152 @@ static void drawMenuItem(const DRAWITEMSTRUCT &drawItem) {
 }
 
 /**
- * Paints the menu window's frame in the menu background and the band beside the highlighted item in its highlight
- * color, so the highlight runs out to the border Windows 11 draws over the frame's outer edge.
+ * Reports the message loop thread as finished and unregisters its window classes, unless a newer start has replaced it,
+ * in which case the shared state and the classes belong to that start and are left alone.
  *
- * @param menuPopupWindow
- *            - The window the system draws the menu in
+ * @param session
+ *            - The number of the start that launched the finishing thread
  */
-static void paintMenuFrame(HWND menuPopupWindow) {
-    const TrayMenuDefinition &definition = *activeMenuDefinition;
-    RECT windowRect;
-    RECT clientRect;
-    POINT clientOrigin = {0, 0};
+static void finishTrayThread(unsigned long long session) {
+    {
+        lock_guard<mutex> startupLock(startupMutex);
 
-    GetWindowRect(menuPopupWindow, &windowRect);
-    GetClientRect(menuPopupWindow, &clientRect);
-    ClientToScreen(menuPopupWindow, &clientOrigin);
+        if (session != currentSession) {
+            return;
+        }
 
-    // The window's device context starts at its top-left corner, so the client area moves into the same coordinates
-    OffsetRect(&clientRect, clientOrigin.x - windowRect.left, clientOrigin.y - windowRect.top);
+        trayRunning.store(false);
 
-    RECT frameRect = {0, 0, windowRect.right - windowRect.left, windowRect.bottom - windowRect.top};
-    HDC windowContext = GetWindowDC(menuPopupWindow);
+        // A class whose window a closing menu still holds cannot be unregistered yet, so the next stop retries it
+        UnregisterClassW(TRAY_CLASS_NAME, GetModuleHandleW(NULL));
+        UnregisterClassW(MENU_CLASS_NAME, GetModuleHandleW(NULL));
 
-    // Only the frame is painted, so the items drawn in the client area stay untouched
-    ExcludeClipRect(windowContext, clientRect.left, clientRect.top, clientRect.right, clientRect.bottom);
-    SetDCBrushColor(windowContext, definition.backgroundColor);
-    FillRect(windowContext, &frameRect, (HBRUSH) GetStockObject(DC_BRUSH));
-
-    if (!IsRectEmpty(&activeMenuHighlight)) {
-        // The first and last items' bands also cover the top and bottom of the frame, reaching the border there too
-        LONG bandTop = activeMenuHighlight.top > 0 ? clientRect.top + activeMenuHighlight.top : frameRect.top;
-        LONG itemBottom = clientRect.top + activeMenuHighlight.bottom;
-        LONG bandBottom = itemBottom < clientRect.bottom ? itemBottom : frameRect.bottom;
-        RECT highlightBand = {frameRect.left, bandTop, frameRect.right, bandBottom};
-
-        SetDCBrushColor(windowContext, definition.selectionBackgroundColor);
-        FillRect(windowContext, &highlightBand, (HBRUSH) GetStockObject(DC_BRUSH));
+        // Announced last, so a waiting start or stop only joins this thread once there is nothing left for it to run
+        trayThreadFinished = true;
     }
 
-    ReleaseDC(menuPopupWindow, windowContext);
+    startupSignal.notify_all();
 }
 
 /**
- * Invokes the item selection callback on the registered instance from the menu's own thread, which is attached to the
- * JVM only for the call. The callback reference is held under its lock throughout, so a stop cannot delete it.
- *
- * @param itemIndex
- *            - The index of the chosen item
+ * Stops the thread owning the icon after closing an open menu. A thread that does not stop promptly is abandoned rather
+ * than waited on, since it can be parked in a call that synchronizes with an unresponsive process.
  */
-static void invokeMenuItemSelectedCallback(int itemIndex) {
-    lock_guard<mutex> callbackLock(callbackMutex);
-    JNIEnv *env = nullptr;
+static void stopTrayThread() {
+    HWND targetWindow = NULL;
 
-    if (!jvm || !systemTrayIconGlobalRef || jvm->AttachCurrentThread((void **) &env, nullptr) != JNI_OK) {
+    {
+        /*
+         * Locked against a starting thread publishing its window. Either this stop finds the window and quits it, or
+         * the thread sees the stop and never publishes, so a thread can never be left running unseen
+         */
+        lock_guard<mutex> startupLock(startupMutex);
+
+        trayRunning.store(false);
+        targetWindow = trayWindow.load();
+    }
+
+    dismissTrayMenu();
+
+    if (targetWindow) {
+        PostMessage(targetWindow, WM_QUIT, 0, 0);
+    }
+
+    if (!trayThread.joinable()) {
         return;
     }
 
-    env->CallVoidMethod(systemTrayIconGlobalRef, onMenuItemSelectedMethodId, (jint) itemIndex);
+    unique_lock<mutex> startupLock(startupMutex);
+    bool finished =
+        startupSignal.wait_for(startupLock, chrono::milliseconds(THREAD_TIMEOUT_MS), [] { return trayThreadFinished; });
 
-    if (env->ExceptionCheck()) {
-        env->ExceptionDescribe();
-        env->ExceptionClear();
+    startupLock.unlock();
+
+    if (finished) {
+        trayThread.join();
+    } else {
+        trayThread.detach();
+    }
+}
+
+/**
+ * Asks the thread showing the menu to close it. The request is posted rather than sent, so the caller never waits on a
+ * menu thread that is still claiming the foreground.
+ */
+static void dismissTrayMenu() {
+    HWND openMenuWindow = menuWindow.load();
+
+    if (openMenuWindow) {
+        PostMessage(openMenuWindow, WM_TRAY_CLOSE_MENU, 0, 0);
+    }
+}
+
+/**
+ * Deletes the global reference to the registered instance and forgets its callback, so nothing native keeps the
+ * instance reachable once the icon is gone.
+ *
+ * @param env
+ *            - The JNI environment pointer, or null when none is available and the reference can only be forgotten
+ */
+static void releaseCallbackTarget(JNIEnv *env) {
+    // Taken so a menu thread still reporting a choice finishes its call before the reference goes away
+    lock_guard<mutex> callbackLock(callbackMutex);
+
+    if (systemTrayIconGlobalRef && env) {
+        env->DeleteGlobalRef(systemTrayIconGlobalRef);
     }
 
-    jvm->DetachCurrentThread();
+    systemTrayIconGlobalRef = nullptr;
+    onMenuItemSelectedMethodId = nullptr;
+    onIconSizeChangedMethodId = nullptr;
+}
+
+/**
+ * Gets the DPI of the display hosting the notification area, which is not necessarily the primary display. A task bar
+ * crossing a display's edge, as a hidden one does, belongs to no display yet, so it has no DPI.
+ *
+ * @return The DPI of the display wholly containing the task bar, or 0 when the task bar is missing or within none
+ */
+static UINT readNotificationAreaDpi() {
+    HWND taskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
+    RECT taskbarRect = {};
+
+    /*
+     * Read the task bar's rectangle from the window itself rather than through the shell's app bar interface. That
+     * interface answers on the shell's own thread, which blocks while the shell rebuilds the task bar after a display
+     * change, and then reports the same rectangle the window has
+     */
+    if (!taskbarWindow || !GetWindowRect(taskbarWindow, &taskbarRect)) {
+        return 0;
+    }
+
+    HMONITOR taskbarMonitor = MonitorFromRect(&taskbarRect, MONITOR_DEFAULTTONULL);
+    MONITORINFO monitorInfo = {};
+    RECT containedRect = {};
+    UINT dpiX = 0;
+    UINT dpiY = 0;
+
+    monitorInfo.cbSize = sizeof(monitorInfo);
+
+    // Only a display whose bounds hold the whole task bar is the one it rests on
+    if (!taskbarMonitor || !GetMonitorInfoW(taskbarMonitor, &monitorInfo) ||
+        !IntersectRect(&containedRect, &taskbarRect, &monitorInfo.rcMonitor) ||
+        !EqualRect(&containedRect, &taskbarRect) ||
+        GetDpiForMonitor(taskbarMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) != S_OK) {
+        return 0;
+    }
+
+    return dpiX;
+}
+
+/**
+ * Converts a color in packed ARGB order to a GDI color, dropping the alpha that GDI has no use for.
+ *
+ * @param argb
+ *            - The color in packed ARGB order
+ *
+ * @return The GDI color
+ */
+static COLORREF toColorRef(jint argb) {
+    return RGB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
 }

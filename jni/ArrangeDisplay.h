@@ -14,8 +14,8 @@
  */
 #pragma once
 
-#include <jni.h>
 #include <string>
+#include <vector>
 #include <windows.h>
 
 /**
@@ -95,7 +95,7 @@ struct ReflowRect {
     LONG newHeight;
 
     /**
-     * Index of this display's source mode in the live mode array, or -1 if it is not currently active.
+     * Index of this display's source mode in the mode array being reflowed, or -1 if the display is not active in it.
      */
     int liveModeIdx;
 
@@ -111,24 +111,35 @@ struct ReflowRect {
 };
 
 /**
- * Captures the current multi-display arrangement as an encoded String[] (one rectangle per active display) for the
- * caller to hold and hand back to preserveDisplayArrangement after a batch of display changes. This is the read half of
- * arrangement preservation; GetDisplay's JNI simply forwards to it.
+ * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
+ * resolution or orientation change so the arrangement can be rebuilt around it.
  *
- * @param env
- *            - The JNI environment pointer
- *
- * @return A String[] snapshot of the current arrangement, one entry per active display
+ * @return The stable ID, source-mode position, and source-mode size of each active display
  */
-jobjectArray captureDisplayArrangement(JNIEnv *env);
+std::vector<DisplayRect> captureDisplayRects();
 
 /**
- * Reflows the multi-display arrangement from the given snapshot so every display keeps its relative position and
- * alignment after one or more displays were resized. This is the write half; SetDisplay's JNI simply forwards to it.
+ * Preserves the multi-display arrangement after a resolution or orientation change resized one or more displays,
+ * reflowing the active configuration and applying it only when a display has to move.
  *
- * @param env
- *            - The JNI environment pointer
- * @param snapshot
- *            - The arrangement snapshot returned by captureDisplayArrangement before the batch of changes
+ * @param savedRects
+ *            - The desktop rectangle captured for each display before the change
  */
-void preserveDisplayArrangement(JNIEnv *env, jobjectArray snapshot);
+void preserveArrangement(const std::vector<DisplayRect> &savedRects);
+
+/**
+ * Reflows the arrangement in the given configuration so every display keeps its relative position and alignment around
+ * the displays whose size differs from the captured one. The primary stays anchored at the desktop origin.
+ *
+ * @param savedRects
+ *            - The desktop rectangle captured for each display before the change
+ * @param paths
+ *            - The active paths of the configuration, carrying each display's rotation
+ * @param modes
+ *            - The modes of the configuration, whose source-mode positions are rewritten for the reflowed layout
+ *
+ * @return Whether any display's position was rewritten
+ */
+bool updateDisplayArrangement(const std::vector<DisplayRect> &savedRects,
+                              const std::vector<DISPLAYCONFIG_PATH_INFO> &paths,
+                              std::vector<DISPLAYCONFIG_MODE_INFO> &modes);
