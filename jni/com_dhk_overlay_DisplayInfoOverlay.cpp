@@ -41,6 +41,7 @@ static void layoutPanel(const DisplayInfoOverlayDefinition &definition, size_t p
 static DisplayInfoPanelFonts createPanelFonts(const DisplayInfoOverlayDefinition &definition, UINT dpi);
 static int scaleMetric(float metric, UINT dpi);
 static SIZE measureTexts(HDC measureDC, const vector<wstring> &texts, size_t firstIndex, size_t count);
+static void placePanels(const DisplayInfoOverlayDefinition &definition);
 static void updatePanelWindow(const DisplayInfoOverlayDefinition &definition, size_t panelIndex,
                               const DisplayInfoPanel &panel, POINT panelOrigin);
 static void paintPanel(HDC paintDC, const DisplayInfoOverlayDefinition &definition, size_t panelIndex,
@@ -49,6 +50,7 @@ static void shapePanel(BYTE *pixels, const DisplayInfoPanel &panel, COLORREF bor
 static float outlineCoverage(float distance);
 static void hidePanels();
 static LRESULT CALLBACK handlePanelEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static void trackPanelWorkAreas();
 static void stopOverlayThread();
 
 /**
@@ -227,6 +229,12 @@ static condition_variable startupSignal;
  * Panels being shown, indexed the same as the headers they show and read only by the thread owning them.
  */
 static vector<DisplayInfoPanel> panels;
+
+/**
+ * Definition of the panels being shown, kept so they can be placed again when a work area changes, and read only by
+ * the thread owning them.
+ */
+static shared_ptr<const DisplayInfoOverlayDefinition> shownDefinition;
 
 /**
  * Shows one panel per header at the given position on its display, replacing any panels already showing and
@@ -638,61 +646,8 @@ static void showPanels() {
         layoutPanel(*definition, panelIndex, panel);
     }
 
-    int horizontalAlignment = HORIZONTAL_ALIGNMENTS[definition->position];
-    int verticalAlignment = VERTICAL_ALIGNMENTS[definition->position];
-
-    for (size_t panelIndex = 0; panelIndex < panelCount; panelIndex++) {
-        DisplayInfoPanel &panel = panels[panelIndex];
-
-        if (!panel.monitor) {
-            continue;
-        }
-
-        const RECT &workArea = panel.workArea;
-        int margin = scaleMetric(definition->margin, panel.dpi);
-
-        // Panels sharing a display stack downward in panel order, with a margin after every panel but the last
-        LONG stackHeight = -margin;
-        LONG stackOffset = 0;
-
-        for (size_t stackedIndex = 0; stackedIndex < panelCount; stackedIndex++) {
-            if (panels[stackedIndex].monitor != panel.monitor) {
-                continue;
-            }
-
-            LONG stackedHeight = panels[stackedIndex].size.cy + margin;
-            stackHeight += stackedHeight;
-
-            if (stackedIndex < panelIndex) {
-                stackOffset += stackedHeight;
-            }
-        }
-
-        LONG freeWidth = workArea.right - workArea.left - 2 * margin - panel.size.cx;
-        LONG freeHeight = workArea.bottom - workArea.top - 2 * margin - stackHeight;
-
-        // A stack too large for its display keeps to the work area's top-left edge, so its header stays visible
-        freeWidth = freeWidth > 0 ? freeWidth : 0;
-        freeHeight = freeHeight > 0 ? freeHeight : 0;
-
-        LONG panelLeft = workArea.left + margin + freeWidth * horizontalAlignment / 2;
-        LONG panelTop = workArea.top + margin + freeHeight * verticalAlignment / 2 + stackOffset;
-
-        // A new panel window starts hidden and takes its position, size, and content from its first update
-        if (!panel.window) {
-            panel.window = CreateWindowExW(PANEL_EXTENDED_STYLE, PANEL_CLASS_NAME, L"", WS_POPUP, 0, 0, 0, 0, NULL,
-                                           NULL, GetModuleHandleW(NULL), NULL);
-        }
-
-        if (!panel.window) {
-            continue;
-        }
-
-        updatePanelWindow(*definition, panelIndex, panel, {panelLeft, panelTop});
-
-        // Raised above other topmost windows again, since one may have been shown over the panel meanwhile
-        SetWindowPos(panel.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
+    shownDefinition = definition;
+    placePanels(*definition);
 
     // Setting the timer again replaces the running one, so a repeated show restarts the time the panels stay visible
     SetTimer(overlayWindow.load(), HIDE_TIMER_ID, definition->durationMs, NULL);
@@ -832,6 +787,77 @@ static SIZE measureTexts(HDC measureDC, const vector<wstring> &texts, size_t fir
     }
 
     return runSize;
+}
+
+/**
+ * Places every laid out panel at its position in its display's work area, stacking the panels that share a display,
+ * and draws it there above every other window.
+ *
+ * @param definition
+ *            - The definition of the panels being shown
+ */
+static void placePanels(const DisplayInfoOverlayDefinition &definition) {
+    size_t panelCount = panels.size();
+    int horizontalAlignment = HORIZONTAL_ALIGNMENTS[definition.position];
+    int verticalAlignment = VERTICAL_ALIGNMENTS[definition.position];
+
+    for (size_t panelIndex = 0; panelIndex < panelCount; panelIndex++) {
+        DisplayInfoPanel &panel = panels[panelIndex];
+
+        if (!panel.monitor) {
+            continue;
+        }
+
+        const RECT &workArea = panel.workArea;
+        int margin = scaleMetric(definition.margin, panel.dpi);
+
+        // Panels sharing a display stack downward in panel order, with a margin after every panel but the last
+        LONG stackHeight = -margin;
+        LONG stackOffset = 0;
+
+        for (size_t stackedIndex = 0; stackedIndex < panelCount; stackedIndex++) {
+            if (panels[stackedIndex].monitor != panel.monitor) {
+                continue;
+            }
+
+            LONG stackedHeight = panels[stackedIndex].size.cy + margin;
+            stackHeight += stackedHeight;
+
+            if (stackedIndex < panelIndex) {
+                stackOffset += stackedHeight;
+            }
+        }
+
+        LONG freeWidth = workArea.right - workArea.left - 2 * margin - panel.size.cx;
+        LONG freeHeight = workArea.bottom - workArea.top - 2 * margin - stackHeight;
+
+        // A stack too large for its display keeps to the work area's top-left edge, so its header stays visible
+        freeWidth = freeWidth > 0 ? freeWidth : 0;
+        freeHeight = freeHeight > 0 ? freeHeight : 0;
+
+        LONG panelLeft = workArea.left + margin + freeWidth * horizontalAlignment / 2;
+        LONG panelTop = workArea.top + margin + freeHeight * verticalAlignment / 2 + stackOffset;
+
+        // A new panel window starts hidden and takes its position, size, and content from its first update
+        if (!panel.window) {
+            panel.window = CreateWindowExW(PANEL_EXTENDED_STYLE, PANEL_CLASS_NAME, L"", WS_POPUP, 0, 0, 0, 0, NULL,
+                                           NULL, GetModuleHandleW(NULL), NULL);
+
+            // The app runs elevated, so UIPI would drop the shell's work area broadcast that re-places the panel
+            if (panel.window) {
+                ChangeWindowMessageFilterEx(panel.window, WM_SETTINGCHANGE, MSGFLT_ALLOW, NULL);
+            }
+        }
+
+        if (!panel.window) {
+            continue;
+        }
+
+        updatePanelWindow(definition, panelIndex, panel, {panelLeft, panelTop});
+
+        // Raised above other topmost windows again, since one may have been shown over the panel meanwhile
+        SetWindowPos(panel.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
 }
 
 /**
@@ -1018,11 +1044,12 @@ static void hidePanels() {
     }
 
     panels.clear();
+    shownDefinition.reset();
 }
 
 /**
- * Handles the messages of a panel window, which keeps the size each show gives it when it moves to another display and
- * hides every panel once the displays change.
+ * Handles the messages of a panel window, which keeps the size each show gives it when it moves to another display,
+ * follows its display's work area, and hides every panel once the displays change.
  *
  * @param windowHandle
  *            - The panel window
@@ -1044,8 +1071,45 @@ static LRESULT CALLBACK handlePanelEvents(HWND windowHandle, UINT message, WPARA
         // The panels keep their desktop position, which can lie on another display once the displays move
         hidePanels();
         return 0;
+    case WM_SETTINGCHANGE:
+        // The shell reserves a display's task bar only after the display changes, often after the panels were shown
+        if (eventType == SPI_SETWORKAREA) {
+            trackPanelWorkAreas();
+        }
+
+        return 0;
     default:
         return DefWindowProcW(windowHandle, message, eventType, eventData);
+    }
+}
+
+/**
+ * Places the shown panels again once a display's work area changes, so a task bar reserved after the panels were shown
+ * never covers them. Every panel window receives the same broadcast, so only the first one finds a change.
+ */
+static void trackPanelWorkAreas() {
+    if (!shownDefinition) {
+        return;
+    }
+
+    bool workAreaChanged = false;
+
+    for (DisplayInfoPanel &panel : panels) {
+        MONITORINFO monitorInfo = {};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+
+        // A panel skipped for a vanished display has nothing to follow, and one with an unchanged work area stays put
+        if (!panel.monitor || !GetMonitorInfoW(panel.monitor, &monitorInfo) ||
+            EqualRect(&monitorInfo.rcWork, &panel.workArea)) {
+            continue;
+        }
+
+        panel.workArea = monitorInfo.rcWork;
+        workAreaChanged = true;
+    }
+
+    if (workAreaChanged) {
+        placePanels(*shownDefinition);
     }
 }
 

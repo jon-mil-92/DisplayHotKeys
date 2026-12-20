@@ -296,8 +296,8 @@ public class DhkController implements IController {
     }
 
     /**
-     * Places everything that depends on the display geometry against the settled display configuration. The display
-     * info panels show on every display when a change is pending and they are set to show automatically.
+     * Shows the display info panels on every display against the settled display configuration, when a change is
+     * pending and they are set to show automatically.
      */
     public void displayConfigurationSettled() {
         // A slot apply and a reported display change both set the flag, and each is followed by one app refresh
@@ -308,9 +308,6 @@ public class DhkController implements IController {
                 displayInfoOverlayView.show(model);
             }
         }
-
-        // Rescale the tray icon last, since the shell answers for the task bar slowly while still rebuilding it
-        minimizeToTray.displayConfigurationSettled();
     }
 
 }

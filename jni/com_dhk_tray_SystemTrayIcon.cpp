@@ -38,6 +38,11 @@ static void runTrayThread(unsigned long long session);
 LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void addTrayIcon();
 static void notifyShell(DWORD command, UINT flags);
+static void trackTaskbarPlacement();
+static void CALLBACK reportTaskbarMove(HWINEVENTHOOK eventHook, DWORD event, HWND windowHandle, LONG objectId,
+                                       LONG childId, DWORD eventThread, DWORD eventTime);
+static void notifyIconSizeChange();
+static void invokeIconSizeChangedCallback(int iconWidth, int iconHeight);
 static void applyPendingIcon();
 static HICON createIconFromPixels(const vector<jint> &pixels, int width, int height);
 static void openTrayMenu(WPARAM anchorPosition);
@@ -196,7 +201,7 @@ static constexpr WORD MENU_WINDOW_CLASS_ATOM = 0x8000;
 static constexpr UINT WM_TRAY_CLOSE_MENU = WM_APP + 4;
 
 /**
- * Window class name of the task bar, used to read its position without waiting on the shell to answer for it.
+ * Window class name of the task bar, used to find it and read its position without waiting on the shell to answer.
  */
 static const wchar_t TASKBAR_CLASS_NAME[] = L"Shell_TrayWnd";
 
@@ -241,6 +246,11 @@ static jobject systemTrayIconGlobalRef = nullptr;
  * Cached method ID for the onMenuItemSelected(int) callback.
  */
 static jmethodID onMenuItemSelectedMethodId = nullptr;
+
+/**
+ * Cached method ID for the onIconSizeChanged(int, int) callback.
+ */
+static jmethodID onIconSizeChangedMethodId = nullptr;
 
 /**
  * Guards the session number, the running flag, the published window, and the startup and finish states.
@@ -324,6 +334,29 @@ static thread_local bool iconVisible = false;
 static thread_local HICON trayIcon = NULL;
 
 /**
+ * Width of the icon the current message loop thread was last given or last reported to need, so only a change of size
+ * is reported.
+ */
+static thread_local int expectedIconWidth = 0;
+
+/**
+ * Height of the icon the current message loop thread was last given or last reported to need, so only a change of size
+ * is reported.
+ */
+static thread_local int expectedIconHeight = 0;
+
+/**
+ * Hook through which the current message loop thread receives the moves of the task bar's thread, or null when none is
+ * installed.
+ */
+static thread_local HWINEVENTHOOK taskbarMoveHook = NULL;
+
+/**
+ * Task bar window whose moves the current message loop thread follows, replaced when the shell recreates the task bar.
+ */
+static thread_local HWND trackedTaskbarWindow = NULL;
+
+/**
  * Whether a menu is open or opening, so a click arriving meanwhile never opens a second one.
  */
 static atomic_bool menuShowing(false);
@@ -387,7 +420,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
 
 /**
  * Starts the notification area icon on a message loop thread of its own, waiting only a bounded time for the shell to
- * register it. The calling object instance is kept as the target of the menu's callback until the icon stops.
+ * register it. The calling object instance is kept as the target of the callbacks until the icon stops.
  *
  * @param env
  *            - The JNI environment pointer
@@ -417,8 +450,11 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
         trayThread.join();
     }
 
-    jmethodID menuItemSelectedMethodId = env->GetMethodID(env->GetObjectClass(obj), "onMenuItemSelected", "(I)V");
-    jobject globalRef = menuItemSelectedMethodId ? env->NewGlobalRef(obj) : nullptr;
+    jclass trayIconClass = env->GetObjectClass(obj);
+    jmethodID menuItemSelectedMethodId = env->GetMethodID(trayIconClass, "onMenuItemSelected", "(I)V");
+    jmethodID iconSizeChangedMethodId =
+        menuItemSelectedMethodId ? env->GetMethodID(trayIconClass, "onIconSizeChanged", "(II)V") : nullptr;
+    jobject globalRef = iconSizeChangedMethodId ? env->NewGlobalRef(obj) : nullptr;
 
     if (!globalRef) {
         env->ExceptionClear();
@@ -436,6 +472,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSta
         lock_guard<mutex> callbackLock(callbackMutex);
         systemTrayIconGlobalRef = globalRef;
         onMenuItemSelectedMethodId = menuItemSelectedMethodId;
+        onIconSizeChangedMethodId = iconSizeChangedMethodId;
     }
 
     unsigned long long session = 0;
@@ -562,6 +599,12 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeQu
     (void) obj;
 
     UINT notificationAreaDpi = readNotificationAreaDpi();
+
+    // A task bar not yet within one display has no scale of its own, so the system scale stands in until it settles
+    if (notificationAreaDpi == 0) {
+        notificationAreaDpi = GetDpiForSystem();
+    }
+
     jint iconSize[2] = {GetSystemMetricsForDpi(SM_CXSMICON, notificationAreaDpi),
                         GetSystemMetricsForDpi(SM_CYSMICON, notificationAreaDpi)};
 
@@ -809,6 +852,9 @@ static void runTrayThread(unsigned long long session) {
 
     startupSignal.notify_all();
 
+    // Hooked only once the start is answered, so the caller's wait never includes it
+    trackTaskbarPlacement();
+
     MSG message;
 
     // Blocking pump, since every action is message-driven and there is nothing to poll
@@ -818,6 +864,10 @@ static void runTrayThread(unsigned long long session) {
     }
 
     notifyShell(NIM_DELETE, 0);
+
+    if (taskbarMoveHook) {
+        UnhookWinEvent(taskbarMoveHook);
+    }
 
     if (trayIcon) {
         DestroyIcon(trayIcon);
@@ -856,6 +906,9 @@ LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventT
         if (iconVisible) {
             addTrayIcon();
         }
+
+        // The recreated task bar is a new window on a new thread, so the hook moves over to it
+        trackTaskbarPlacement();
 
         return 0;
     }
@@ -929,17 +982,137 @@ static void notifyShell(DWORD command, UINT flags) {
 }
 
 /**
+ * Follows the moves of the current task bar, replacing the hook on an earlier one, and checks its scale once, since the
+ * task bar may already rest on a display whose scale needs another icon size without moving again.
+ */
+static void trackTaskbarPlacement() {
+    if (taskbarMoveHook) {
+        UnhookWinEvent(taskbarMoveHook);
+        taskbarMoveHook = NULL;
+    }
+
+    trackedTaskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
+
+    DWORD taskbarProcessId = 0;
+    DWORD taskbarThreadId =
+        trackedTaskbarWindow ? GetWindowThreadProcessId(trackedTaskbarWindow, &taskbarProcessId) : 0;
+
+    if (taskbarThreadId == 0) {
+        return;
+    }
+
+    /*
+     * Out of context, so each move is delivered to this thread's message loop and the shell never waits on it. Scoped
+     * to the task bar's thread, since a system-wide hook would deliver every window move on the desktop
+     */
+    taskbarMoveHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, NULL, reportTaskbarMove,
+                                      taskbarProcessId, taskbarThreadId, WINEVENT_OUTOFCONTEXT);
+
+    notifyIconSizeChange();
+}
+
+/**
+ * Receives a location change on the task bar's thread and checks the icon size when the task bar window itself moved
+ * or resized, which it does whenever it changes displays or its display changes scale.
+ *
+ * @param eventHook
+ *            - The hook that delivered the event
+ * @param event
+ *            - The event that occurred
+ * @param windowHandle
+ *            - The window whose location changed
+ * @param objectId
+ *            - The object within the window whose location changed
+ * @param childId
+ *            - The child element of the object whose location changed
+ * @param eventThread
+ *            - The thread that raised the event
+ * @param eventTime
+ *            - The time the event was raised
+ */
+static void CALLBACK reportTaskbarMove(HWINEVENTHOOK eventHook, DWORD event, HWND windowHandle, LONG objectId,
+                                       LONG childId, DWORD eventThread, DWORD eventTime) {
+    (void) eventHook;
+    (void) event;
+    (void) eventThread;
+    (void) eventTime;
+
+    // The task bar's thread also moves its buttons and other windows, so only the task bar window itself counts
+    if (windowHandle != trackedTaskbarWindow || objectId != OBJID_WINDOW || childId != CHILDID_SELF) {
+        return;
+    }
+
+    notifyIconSizeChange();
+}
+
+/**
+ * Reports the icon size for the scale of the display the task bar rests within, when it differs from the size the icon
+ * was last given or reported to need.
+ */
+static void notifyIconSizeChange() {
+    UINT notificationAreaDpi = readNotificationAreaDpi();
+
+    // A task bar spanning displays or hidden past a display's edge is only passing through, so it never sizes the icon
+    if (notificationAreaDpi == 0) {
+        return;
+    }
+
+    int iconWidth = GetSystemMetricsForDpi(SM_CXSMICON, notificationAreaDpi);
+    int iconHeight = GetSystemMetricsForDpi(SM_CYSMICON, notificationAreaDpi);
+
+    if (iconWidth <= 0 || iconHeight <= 0 || (iconWidth == expectedIconWidth && iconHeight == expectedIconHeight)) {
+        return;
+    }
+
+    expectedIconWidth = iconWidth;
+    expectedIconHeight = iconHeight;
+
+    invokeIconSizeChangedCallback(iconWidth, iconHeight);
+}
+
+/**
+ * Invokes the icon size callback on the registered instance from the thread owning the icon, which is attached to the
+ * JVM only for the call. The callback reference is held under its lock throughout, so a stop cannot delete it.
+ *
+ * @param iconWidth
+ *            - The icon width in pixels
+ * @param iconHeight
+ *            - The icon height in pixels
+ */
+static void invokeIconSizeChangedCallback(int iconWidth, int iconHeight) {
+    lock_guard<mutex> callbackLock(callbackMutex);
+    JNIEnv *env = nullptr;
+
+    if (!jvm || !systemTrayIconGlobalRef || jvm->AttachCurrentThread((void **) &env, nullptr) != JNI_OK) {
+        return;
+    }
+
+    env->CallVoidMethod(systemTrayIconGlobalRef, onIconSizeChangedMethodId, (jint) iconWidth, (jint) iconHeight);
+
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+
+    jvm->DetachCurrentThread();
+}
+
+/**
  * Shows an icon built from the staged pixels. The previous icon is destroyed after the replacement lands, so the shell
  * never renders from a freed handle.
  */
 static void applyPendingIcon() {
     HICON newIcon = NULL;
+    int newIconWidth = 0;
+    int newIconHeight = 0;
 
     {
         lock_guard<mutex> payloadLock(pendingPayloadMutex);
 
         if (!pendingIconPixels.empty()) {
             newIcon = createIconFromPixels(pendingIconPixels, pendingIconWidth, pendingIconHeight);
+            newIconWidth = pendingIconWidth;
+            newIconHeight = pendingIconHeight;
         }
     }
 
@@ -949,6 +1122,8 @@ static void applyPendingIcon() {
 
     HICON previousIcon = trayIcon;
     trayIcon = newIcon;
+    expectedIconWidth = newIconWidth;
+    expectedIconHeight = newIconHeight;
 
     // The tooltip is restated alongside the icon, since an update only carries the fields it declares
     if (iconVisible) {
@@ -1523,29 +1698,42 @@ static void releaseCallbackTarget(JNIEnv *env) {
 
     systemTrayIconGlobalRef = nullptr;
     onMenuItemSelectedMethodId = nullptr;
+    onIconSizeChangedMethodId = nullptr;
 }
 
 /**
- * Gets the DPI of the display hosting the notification area, which is not necessarily the primary display. Sizing the
- * icon from the system DPI would leave it scaled for the wrong display whenever the task bar sits on another one.
+ * Gets the DPI of the display hosting the notification area, which is not necessarily the primary display. A task bar
+ * crossing a display's edge, as a hidden one does, belongs to no display yet, so it has no DPI.
  *
- * @return The DPI of the display hosting the notification area, or the system DPI when it is unavailable
+ * @return The DPI of the display wholly containing the task bar, or 0 when the task bar is missing or within none
  */
 static UINT readNotificationAreaDpi() {
     HWND taskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
     RECT taskbarRect = {};
-    UINT dpiX = 0;
-    UINT dpiY = 0;
 
     /*
      * Read the task bar's rectangle from the window itself rather than through the shell's app bar interface. That
-     * interface answers on the shell's own thread, which blocks for as long as the shell takes to finish rebuilding the
-     * task bar after a display change - exactly when this is asked
+     * interface answers on the shell's own thread, which blocks while the shell rebuilds the task bar after a display
+     * change, and then reports the same rectangle the window has
      */
-    if (!taskbarWindow || !GetWindowRect(taskbarWindow, &taskbarRect) ||
-        GetDpiForMonitor(MonitorFromRect(&taskbarRect, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &dpiX, &dpiY) !=
-            S_OK) {
-        return GetDpiForSystem();
+    if (!taskbarWindow || !GetWindowRect(taskbarWindow, &taskbarRect)) {
+        return 0;
+    }
+
+    HMONITOR taskbarMonitor = MonitorFromRect(&taskbarRect, MONITOR_DEFAULTTONULL);
+    MONITORINFO monitorInfo = {};
+    RECT containedRect = {};
+    UINT dpiX = 0;
+    UINT dpiY = 0;
+
+    monitorInfo.cbSize = sizeof(monitorInfo);
+
+    // Only a display whose bounds hold the whole task bar is the one it rests on
+    if (!taskbarMonitor || !GetMonitorInfoW(taskbarMonitor, &monitorInfo) ||
+        !IntersectRect(&containedRect, &taskbarRect, &monitorInfo.rcMonitor) ||
+        !EqualRect(&containedRect, &taskbarRect) ||
+        GetDpiForMonitor(taskbarMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) != S_OK) {
+        return 0;
     }
 
     return dpiX;

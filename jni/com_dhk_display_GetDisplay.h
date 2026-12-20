@@ -49,14 +49,6 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiSca
 
 /*
  * Class:     com_dhk_display_GetDisplay
- * Method:    captureDisplayArrangement
- * Signature: ()[Ljava/lang/String;
- */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_captureDisplayArrangement
-  (JNIEnv *, jobject);
-
-/*
- * Class:     com_dhk_display_GetDisplay
  * Method:    queryActiveDisplaySettings
  * Signature: ([Ljava/lang/String;)[I
  */

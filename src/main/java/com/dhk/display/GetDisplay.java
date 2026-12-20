@@ -85,13 +85,6 @@ public class GetDisplay {
     private native int[] querySupportedDpiScalePercentages(int width, int height);
 
     /**
-     * Defines a JNI function to capture the current multi-display arrangement as encoded strings.
-     *
-     * @return The captured arrangement, one encoded rectangle per active display
-     */
-    private native String[] captureDisplayArrangement();
-
-    /**
      * Defines a JNI function to read the settings currently in effect on each given display, as a flat int array of
      * {width, height, refreshNumerator, refreshDenominator, dpiScalePercentage, scalingMode, orientation, desktopX,
      * desktopY, hdrState} records.
@@ -167,16 +160,6 @@ public class GetDisplay {
         }
 
         return dpiScalePercentages;
-    }
-
-    /**
-     * Captures the current multi-display arrangement so a following batch of applied display settings can be reflowed
-     * against it. The result is opaque and is passed back to SetDisplay to preserve the arrangement.
-     *
-     * @return The captured arrangement, one encoded rectangle per active display
-     */
-    public String[] captureArrangement() {
-        return captureDisplayArrangement();
     }
 
     /**

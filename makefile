@@ -77,7 +77,7 @@ header:
 	$(JAVAC) -h jni $(TRAY_DIR)/TrayIconListener.java $(TRAY_DIR)/TrayIconRenderer.java $(TRAY_DIR)/SystemTrayIcon.java
 	rm -f $(TRAY_DIR)/TrayIconListener.class
 	rm -f $(TRAY_DIR)/TrayIconRenderer.class
-	rm -f $(TRAY_DIR)/SystemTrayIcon.class
+	rm -f $(TRAY_DIR)/SystemTrayIcon*.class
 
 	$(JAVAC) -h jni $(INPUT_DIR)/NativeKeyEvent.java $(INPUT_DIR)/NativeKeyListener.java \
 		$(INPUT_DIR)/NativeMouseListener.java $(INPUT_DIR)/NativeInputHook.java
@@ -95,7 +95,7 @@ header:
 # Build the JNI libraries. Each version-info resource is compiled first so its DLL carries the Details-tab metadata
 dll:
 	$(WINDRES) $(RCFLAGS) jni/GetDisplay.rc GetDisplay.res.o
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_GetDisplay.cpp jni/DisplayConfig.cpp jni/ArrangeDisplay.cpp \
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_GetDisplay.cpp jni/DisplayConfig.cpp \
 		GetDisplay.res.o -ldxgi -o GetDisplay.dll
 
 	$(WINDRES) $(RCFLAGS) jni/SetDisplay.rc SetDisplay.res.o

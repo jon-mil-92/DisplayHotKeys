@@ -15,17 +15,13 @@
 #include "ArrangeDisplay.h"
 #include "DisplayConfig.h"
 
-#include <cstdlib>
-#include <jni.h>
 #include <string>
 #include <vector>
 #include <windows.h>
 
 using namespace std;
 
-static vector<DisplayRect> captureDisplayRects();
 static void toDesktopFootprint(UINT32 rotation, LONG &width, LONG &height);
-static void preserveArrangement(const vector<DisplayRect> &savedRects);
 static bool placeNeighbor(ReflowRect &neighbor, const ReflowRect &anchor, bool allowCorner);
 static LONG alignPerpendicular(bool anchorChanged, bool neighborChanged, LONG anchorOldStart, LONG anchorOldSize,
                                LONG anchorNewStart, LONG anchorNewSize, LONG neighborOldStart, LONG neighborOldSize,
@@ -52,51 +48,12 @@ static const LONG ALIGNMENT_TOLERANCE_PX = 80;
 static const LONG GAP_TOLERANCE_PX = 20;
 
 /**
- * Captures the current multi-display arrangement as an encoded String[] (one rectangle per active display) for the
- * caller to hold and hand back to preserveDisplayArrangement after a batch of display changes. This is the read half of
- * arrangement preservation; GetDisplay's JNI simply forwards to it.
- *
- * @param env
- *            - The JNI environment pointer
- *
- * @return A String[] snapshot of the current arrangement, one entry per active display
- */
-jobjectArray captureDisplayArrangement(JNIEnv *env) {
-    vector<DisplayRect> rects = captureDisplayRects();
-
-    jclass strClass = env->FindClass("java/lang/String");
-
-    if (strClass == nullptr) {
-        return nullptr;
-    }
-
-    jobjectArray result = env->NewObjectArray((jsize) rects.size(), strClass, nullptr);
-
-    if (result == nullptr) {
-        return nullptr;
-    }
-
-    for (size_t i = 0; i < rects.size(); i++) {
-        // Encode as id|x|y|width|height; the stable ID never contains the pipe delimiter
-        string encoded = rects[i].stableId + "|" + to_string(rects[i].position.x) + "|" +
-                         to_string(rects[i].position.y) + "|" + to_string(rects[i].width) + "|" +
-                         to_string(rects[i].height);
-
-        jstring entry = env->NewStringUTF(encoded.c_str());
-        env->SetObjectArrayElement(result, (jsize) i, entry);
-        env->DeleteLocalRef(entry);
-    }
-
-    return result;
-}
-
-/**
  * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
- * resolution or orientation change so preserveArrangement can rebuild the arrangement around it.
+ * resolution or orientation change so the arrangement can be rebuilt around it.
  *
  * @return The stable ID, source-mode position, and source-mode size of each active display
  */
-static vector<DisplayRect> captureDisplayRects() {
+vector<DisplayRect> captureDisplayRects() {
     vector<DisplayRect> rects;
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
@@ -161,69 +118,14 @@ static void toDesktopFootprint(UINT32 rotation, LONG &width, LONG &height) {
 }
 
 /**
- * Reflows the multi-display arrangement from the given snapshot so every display keeps its relative position and
- * alignment after one or more displays were resized. This is the write half; SetDisplay's JNI simply forwards to it.
- *
- * @param env
- *            - The JNI environment pointer
- * @param snapshot
- *            - The arrangement snapshot returned by captureDisplayArrangement before the batch of changes
- */
-void preserveDisplayArrangement(JNIEnv *env, jobjectArray snapshot) {
-    if (snapshot == nullptr) {
-        return;
-    }
-
-    jsize count = env->GetArrayLength(snapshot);
-    vector<DisplayRect> savedRects;
-    savedRects.reserve(count);
-
-    for (jsize i = 0; i < count; i++) {
-        jstring entry = (jstring) env->GetObjectArrayElement(snapshot, i);
-
-        if (entry == nullptr) {
-            continue;
-        }
-
-        const char *chars = env->GetStringUTFChars(entry, nullptr);
-
-        if (chars != nullptr) {
-            string encoded = chars;
-            env->ReleaseStringUTFChars(entry, chars);
-
-            // Locate the four delimiters of id|x|y|width|height from the right so the ID may hold anything
-            size_t d4 = encoded.rfind('|');
-            size_t d3 = (d4 == string::npos) ? string::npos : encoded.rfind('|', d4 - 1);
-            size_t d2 = (d3 == string::npos) ? string::npos : encoded.rfind('|', d3 - 1);
-            size_t d1 = (d2 == string::npos) ? string::npos : encoded.rfind('|', d2 - 1);
-
-            if (d1 != string::npos) {
-                DisplayRect rect = {};
-                rect.stableId = encoded.substr(0, d1);
-                rect.position.x = (LONG) strtol(encoded.substr(d1 + 1, d2 - d1 - 1).c_str(), nullptr, 10);
-                rect.position.y = (LONG) strtol(encoded.substr(d2 + 1, d3 - d2 - 1).c_str(), nullptr, 10);
-                rect.width = (UINT32) strtoul(encoded.substr(d3 + 1, d4 - d3 - 1).c_str(), nullptr, 10);
-                rect.height = (UINT32) strtoul(encoded.substr(d4 + 1).c_str(), nullptr, 10);
-                savedRects.push_back(rect);
-            }
-        }
-
-        env->DeleteLocalRef(entry);
-    }
-
-    preserveArrangement(savedRects);
-}
-
-/**
- * Preserves the multi-display arrangement after a resolution or orientation change resized one or more displays. It
- * anchors the primary at the desktop origin and rebuilds the rest so every display keeps its relative position and
- * alignment.
+ * Preserves the multi-display arrangement after a resolution or orientation change resized one or more displays,
+ * reflowing the active configuration and applying it only when a display has to move.
  *
  * @param savedRects
  *            - The desktop rectangle captured for each display before the change
  */
-static void preserveArrangement(const vector<DisplayRect> &savedRects) {
-    // Fewer than two displays have no arrangement to preserve
+void preserveArrangement(const vector<DisplayRect> &savedRects) {
+    // Fewer than two displays have no arrangement to preserve, so the configuration is not even queried
     if (savedRects.size() < 2) {
         return;
     }
@@ -231,8 +133,48 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
-    if (!queryActiveDisplayConfig(paths, modes)) {
+    if (!queryActiveDisplayConfig(paths, modes) || !updateDisplayArrangement(savedRects, paths, modes)) {
         return;
+    }
+
+    UINT32 pathCount = (UINT32) paths.size();
+    UINT32 modeCount = (UINT32) modes.size();
+
+    // Keep every display's persisted scaling, since the active paths report the scaling Windows is effectively doing
+    vector<DISPLAYCONFIG_PATH_INFO> persistedScalingPaths = paths;
+
+    if (restorePersistedScaling(persistedScalingPaths, queryDatabaseDisplayConfig()) &&
+        SetDisplayConfig(pathCount, persistedScalingPaths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS) ==
+            ERROR_SUCCESS) {
+        return;
+    }
+
+    // Prefer the exact reflowed layout; only let Windows adjust the remainder when a driver rejects the strict apply
+    if (SetDisplayConfig(pathCount, paths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS) == ERROR_SUCCESS) {
+        return;
+    }
+
+    SetDisplayConfig(pathCount, paths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS | SDC_ALLOW_CHANGES);
+}
+
+/**
+ * Reflows the arrangement in the given configuration so every display keeps its relative position and alignment around
+ * the displays whose size differs from the captured one. The primary stays anchored at the desktop origin.
+ *
+ * @param savedRects
+ *            - The desktop rectangle captured for each display before the change
+ * @param paths
+ *            - The active paths of the configuration, carrying each display's rotation
+ * @param modes
+ *            - The modes of the configuration, whose source-mode positions are rewritten for the reflowed layout
+ *
+ * @return Whether any display's position was rewritten
+ */
+bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vector<DISPLAYCONFIG_PATH_INFO> &paths,
+                              vector<DISPLAYCONFIG_MODE_INFO> &modes) {
+    // Fewer than two displays have no arrangement to preserve
+    if (savedRects.size() < 2) {
+        return false;
     }
 
     size_t count = savedRects.size();
@@ -255,7 +197,7 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
         layout[i].placed = false;
     }
 
-    // One pass over active paths: resolve each stable ID once, recording the matching display's applied size and mode
+    // One pass over active paths: resolve each stable ID once, recording the matching display's new size and mode
     for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
         if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0) {
             continue;
@@ -300,7 +242,7 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
     }
 
     if (!anyChanged) {
-        return;
+        return false;
     }
 
     // Anchor the primary (old desktop origin) as the fixed reference, falling back to the first display
@@ -360,7 +302,7 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
         }
     }
 
-    // Write the reflowed positions straight into the live modes via each display's recorded source-mode index
+    // Write the reflowed positions straight into the modes via each display's recorded source-mode index
     bool changed = false;
 
     for (const ReflowRect &rect : layout) {
@@ -377,29 +319,7 @@ static void preserveArrangement(const vector<DisplayRect> &savedRects) {
         }
     }
 
-    // Nothing moved, so the arrangement already matches the desired layout
-    if (!changed) {
-        return;
-    }
-
-    UINT32 pathCount = (UINT32) paths.size();
-    UINT32 modeCount = (UINT32) modes.size();
-
-    // Keep every display's persisted scaling, since the active paths report the scaling Windows is effectively doing
-    vector<DISPLAYCONFIG_PATH_INFO> persistedScalingPaths = paths;
-
-    if (restorePersistedScaling(persistedScalingPaths, queryDatabaseDisplayConfig()) &&
-        SetDisplayConfig(pathCount, persistedScalingPaths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS) ==
-            ERROR_SUCCESS) {
-        return;
-    }
-
-    // Prefer the exact reflowed layout; only let Windows adjust the remainder when a driver rejects the strict apply
-    if (SetDisplayConfig(pathCount, paths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS) == ERROR_SUCCESS) {
-        return;
-    }
-
-    SetDisplayConfig(pathCount, paths.data(), modeCount, modes.data(), SDC_SUPPLIED_APPLY_FLAGS | SDC_ALLOW_CHANGES);
+    return changed;
 }
 
 /**

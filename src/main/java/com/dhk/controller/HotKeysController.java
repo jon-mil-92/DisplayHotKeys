@@ -913,12 +913,7 @@ public class HotKeysController implements IController {
         }
 
         if (!displayToSlotMap.isEmpty()) {
-            String[] arrangementSnapshot = displayConfig.captureArrangement();
-
             setDisplaySettings(displayToSlotMap);
-
-            // Reflow once, after every targeted display has been resized, so their arrangement is preserved
-            setDisplay.preserveArrangement(arrangementSnapshot);
         }
 
         if (hdrToggleDisplays.isEmpty() && displayToDpiStepMap.isEmpty()) {

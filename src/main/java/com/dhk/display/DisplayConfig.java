@@ -236,16 +236,6 @@ public class DisplayConfig {
     }
 
     /**
-     * Captures the current multi-display arrangement so a following batch of applied display settings can be reflowed
-     * against it. The result is opaque and is passed back to SetDisplay to preserve the arrangement.
-     *
-     * @return The captured arrangement, one encoded rectangle per active display
-     */
-    public String[] captureArrangement() {
-        return getDisplay.captureArrangement();
-    }
-
-    /**
      * Gets the settings currently in effect on each given display, rebuilt from the flat records the native query
      * returns. A display without a visible active path, or one the query could not read, gets a null entry.
      *

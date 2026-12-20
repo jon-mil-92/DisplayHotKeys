@@ -109,12 +109,8 @@ public class ApplySlotButtonController extends AbstractButtonController implemen
             // Dismiss a showing tray menu and display info panels, since both were placed against the old geometry
             controller.displayConfigurationChanged();
 
-            // Capture the display arrangement before the display reconfiguration rearranges the display
-            String[] arrangementSnapshot = displayConfig.captureArrangement();
-
             Slot appliedSlot = model.getSlot(displayIndex, slotIndex);
             setDisplay.applyDisplaySettings(List.of(appliedSlot.toDisplaySettingsRequest(displayId)));
-            setDisplay.preserveArrangement(arrangementSnapshot);
 
             // The apply returns once it is in effect, and each window waits for AWT to catch up before it is re-fitted
             appRefresher.reInitApp();

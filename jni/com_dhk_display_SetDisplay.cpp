@@ -23,7 +23,8 @@ static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, j
                                                                   jintArray displaySettings);
 static string copyStableId(JNIEnv *env, jstring displayId);
 static int resolveDisplayIndex(const string &stableId);
-static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests);
+static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests,
+                                       const vector<DisplayRect> &savedRects);
 static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation);
 static DISPLAYCONFIG_SCALING toScalingValue(UINT32 scalingMode);
 static void setDisplayOrientation(UINT32 displayIndex, UINT32 orientation);
@@ -87,8 +88,8 @@ static const UINT32 SDC_SUPPLIED_APPLY_FLAGS = SDC_APPLY | SDC_USE_SUPPLIED_DISP
 
 /**
  * Applies display settings (orientation, resolution, refresh rate, scaling mode, and DPI scale percentage) to one or
- * more displays. Their modes are applied in one reconfiguration when Windows accepts it, and one display at a time
- * otherwise.
+ * more displays, preserving their arrangement. Their modes and positions are applied in one reconfiguration when
+ * Windows accepts it, and one display at a time otherwise.
  *
  * @param env
  *            - The JNI environment pointer
@@ -102,9 +103,13 @@ static const UINT32 SDC_SUPPLIED_APPLY_FLAGS = SDC_APPLY | SDC_USE_SUPPLIED_DISP
 JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, jobject obj, jobjectArray displayIds,
                                                                    jintArray displaySettings) {
     (void) obj;
+
+    // Capture the arrangement before any change, so it can be reflowed around every display's new size
+    vector<DisplayRect> savedRects = captureDisplayRects();
+
     vector<DisplaySettingsRequest> requests = copyDisplaySettingsRequests(env, displayIds, displaySettings);
 
-    bool settingsMerged = applyMergedDisplaySettings(requests);
+    bool settingsMerged = applyMergedDisplaySettings(requests, savedRects);
 
     // Without a merged apply, every display is rotated first, so each mode is applied to its new orientation
     if (!settingsMerged) {
@@ -132,23 +137,9 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, 
 
         setDpiScalePercentage(request.displayIndex, request.dpiScalePercentage);
     }
-}
 
-/**
- * Reflows the multi-display arrangement against the snapshot from GetDisplay's captureDisplayArrangement, forwarding to
- * ArrangeDisplay so every display keeps its relative position and alignment after a batch of display changes.
- *
- * @param env
- *            - The JNI environment pointer
- * @param obj
- *            - The calling object instance
- * @param snapshot
- *            - The arrangement snapshot as "id|x|y|width|height" strings, one per display
- */
-JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_preserveDisplayArrangement(JNIEnv *env, jobject obj,
-                                                                                  jobjectArray snapshot) {
-    (void) obj;
-    preserveDisplayArrangement(env, snapshot);
+    // Reflow once more last, which submits nothing unless Windows or a later step moved a display out of place
+    preserveArrangement(savedRects);
 }
 
 /**
@@ -326,16 +317,19 @@ static int resolveDisplayIndex(const string &stableId) {
 }
 
 /**
- * Applies every display's orientation, mode, and scaling in one strict reconfiguration, sparing the separate rotation,
- * a reconfiguration per display, and the scaling re-apply. Every other display keeps its persisted scaling, and
- * displays that cannot be merged are left to the per-display apply.
+ * Applies every display's orientation, mode, scaling, and arranged position in one strict reconfiguration, sparing the
+ * separate rotation, a reconfiguration per display, the scaling re-apply, and the separate arrangement. Every other
+ * display keeps its persisted scaling, and displays that cannot be merged are left to the per-display apply.
  *
  * @param requests
  *            - The requested settings of each display
+ * @param savedRects
+ *            - The desktop rectangle of every active display before the change, whose arrangement is preserved
  *
  * @return Whether every display's orientation and mode were applied
  */
-static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests) {
+static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests,
+                                       const vector<DisplayRect> &savedRects) {
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
@@ -374,6 +368,15 @@ static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &req
         }
 
         paths[pathIndex].targetInfo.scaling = toScalingValue(request.scalingMode);
+    }
+
+    // Arrange a copy of the modes, so a rejected arrangement still leaves the plain merge to apply
+    vector<DISPLAYCONFIG_MODE_INFO> arrangedModes = modes;
+
+    if (updateDisplayArrangement(savedRects, paths, arrangedModes) &&
+        SetDisplayConfig((UINT32) paths.size(), paths.data(), (UINT32) arrangedModes.size(), arrangedModes.data(),
+                         SDC_SUPPLIED_APPLY_FLAGS) == ERROR_SUCCESS) {
+        return true;
     }
 
     // Only a strict apply merges, so Windows never adjusts more of the configuration than the per-display apply allows

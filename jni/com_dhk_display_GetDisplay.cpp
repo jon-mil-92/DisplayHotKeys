@@ -14,7 +14,6 @@
  */
 #include "com_dhk_display_GetDisplay.h"
 #include "ActiveDisplaySettings.h"
-#include "ArrangeDisplay.h"
 #include "DisplayConfig.h"
 
 #include <cstdint>
@@ -339,22 +338,6 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiSca
     env->SetIntArrayRegion(supportedArray, 0, count, reinterpret_cast<const jint *>(supported.data()));
 
     return supportedArray;
-}
-
-/**
- * Captures the current multi-display arrangement, forwarding to ArrangeDisplay so the caller can hand it back to
- * SetDisplay's preserveDisplayArrangement after a batch of display changes.
- *
- * @param env
- *            - The JNI environment pointer
- * @param obj
- *            - The calling object instance
- *
- * @return A String[] with one encoded rectangle per active display
- */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_captureDisplayArrangement(JNIEnv *env, jobject obj) {
-    (void) obj;
-    return captureDisplayArrangement(env);
 }
 
 /**
