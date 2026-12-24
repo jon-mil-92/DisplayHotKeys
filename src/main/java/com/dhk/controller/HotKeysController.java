@@ -268,7 +268,7 @@ public class HotKeysController implements IController {
         // Show the applied settings of every display once the Display Info hot key is pressed but not held down
         if (!showReleaseMessage && !anyHotKeyChanging && displayInfoHotKey.isHotKeyPressed()
                 && !displayInfoHotKey.isHotKeyHeldDown()) {
-            controller.getDisplayInfoOverlayView().show(model);
+            controller.showDisplayInfoOverlay();
         }
 
         if (displayToSlotMap.isEmpty() && hdrToggleDisplays.isEmpty() && displayToDpiStepMap.isEmpty()) {
@@ -279,9 +279,8 @@ public class HotKeysController implements IController {
         controller.displayConfigurationChanged();
 
         // Re-initialize the app once every targeted display is updated, since each apply returns once it is in effect
-        if (applyDisplaySettings(displayToSlotMap, hdrToggleDisplays, displayToDpiStepMap)) {
-            appRefresher.reInitApp();
-        }
+        applyDisplaySettings(displayToSlotMap, hdrToggleDisplays, displayToDpiStepMap);
+        appRefresher.reInitApp();
     }
 
     /**
@@ -891,8 +890,8 @@ public class HotKeysController implements IController {
 
     /**
      * Applies each targeted display's slot, then toggles each targeted display's HDR state, and then steps each
-     * targeted display's DPI scale, if the connected displays are unchanged. Does not refresh the app, so the caller
-     * triggers a single refresh once everything is applied.
+     * targeted display's DPI scale, skipping a display that is no longer connected. Does not refresh the app, so the
+     * caller triggers a single refresh once everything is applied.
      *
      * @param displayToSlotMap
      *            - The index of the slot to apply for each targeted display index
@@ -900,24 +899,18 @@ public class HotKeysController implements IController {
      *            - The indexes of the displays to toggle HDR for
      * @param displayToDpiStepMap
      *            - The number of percentages to move the DPI scale by for each targeted display index
-     *
-     * @return Whether the display settings were applied (the connected displays are unchanged)
      */
-    private boolean applyDisplaySettings(Map<Integer, Integer> displayToSlotMap, Set<Integer> hdrToggleDisplays,
+    private void applyDisplaySettings(Map<Integer, Integer> displayToSlotMap, Set<Integer> hdrToggleDisplays,
             Map<Integer, Integer> displayToDpiStepMap) {
-        displayConfig.updateConnectedDisplays();
-
-        // If the connected displays have changed
-        if (!Arrays.equals(model.getDisplayIds(), displayConfig.getDisplayIds())) {
-            return false;
-        }
+        // The displays may have changed since the last refresh, so each one is found where it is now
+        settingsMgr.updateConnectedDisplays();
 
         if (!displayToSlotMap.isEmpty()) {
             setDisplaySettings(displayToSlotMap);
         }
 
         if (hdrToggleDisplays.isEmpty() && displayToDpiStepMap.isEmpty()) {
-            return true;
+            return;
         }
 
         // Read after any slot apply so the DPI scales step from it, and shared since an HDR toggle leaves DPI alone
@@ -930,8 +923,6 @@ public class HotKeysController implements IController {
         if (!displayToDpiStepMap.isEmpty()) {
             stepDpiScales(displayToDpiStepMap, activeDisplaySettings);
         }
-
-        return true;
     }
 
     /**
@@ -945,10 +936,10 @@ public class HotKeysController implements IController {
 
         for (Entry<Integer, Integer> displayToSlot : displayToSlotMap.entrySet()) {
             int displayIndex = displayToSlot.getKey();
-            String displayId = model.getDisplayIds()[displayIndex];
+            String devicePath = displayConfig.getDevicePath(model.getDisplayIds()[displayIndex]);
 
             displaySettingsRequests
-                    .add(model.getSlot(displayIndex, displayToSlot.getValue()).toDisplaySettingsRequest(displayId));
+                    .add(model.getSlot(displayIndex, displayToSlot.getValue()).toDisplaySettingsRequest(devicePath));
         }
 
         setDisplay.applyDisplaySettings(displaySettingsRequests);
@@ -989,7 +980,7 @@ public class HotKeysController implements IController {
             }
 
             if (enableHdr != hdrOn) {
-                setDisplay.applyHdrState(displayIds[displayIndex], enableHdr);
+                setDisplay.applyHdrState(displayConfig.getDevicePath(displayIds[displayIndex]), enableHdr);
             }
         }
     }
@@ -1076,7 +1067,8 @@ public class HotKeysController implements IController {
 
             // Only a move in the step's direction is applied, so a display with no step or no scale past it stays
             if ((targetPercentage - currentPercentage) * stepCount > 0) {
-                setDisplay.applyDpiScalePercentage(displayIds[displayIndex], targetPercentage);
+                setDisplay.applyDpiScalePercentage(displayConfig.getDevicePath(displayIds[displayIndex]),
+                        targetPercentage);
             }
         }
     }

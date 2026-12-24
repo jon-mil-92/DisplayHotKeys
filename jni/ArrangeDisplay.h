@@ -14,19 +14,18 @@
  */
 #pragma once
 
-#include <string>
 #include <vector>
 #include <windows.h>
 
 /**
- * A display's stable ID paired with its captured desktop rectangle (source-mode position and size), used to preserve
+ * A display's path target paired with its captured desktop rectangle (source-mode position and size), used to preserve
  * the multi-display arrangement across a resolution or orientation change that resizes one display.
  */
 struct DisplayRect {
     /**
-     * The stable display ID the rectangle belongs to.
+     * The path target of the display the rectangle belongs to.
      */
-    std::string stableId;
+    DISPLAYCONFIG_PATH_TARGET_INFO targetInfo;
 
     /**
      * The desktop position (top-left virtual-desktop coordinate) of the display's source mode.
@@ -50,9 +49,9 @@ struct DisplayRect {
  */
 struct ReflowRect {
     /**
-     * The stable display ID this geometry belongs to.
+     * The path target of the display this geometry belongs to.
      */
-    std::string stableId;
+    DISPLAYCONFIG_PATH_TARGET_INFO targetInfo;
 
     /**
      * The captured left (x) position before the change.
@@ -111,10 +110,10 @@ struct ReflowRect {
 };
 
 /**
- * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
- * resolution or orientation change so the arrangement can be rebuilt around it.
+ * Captures the desktop rectangle (position and source size) of every active display, keyed by path target. Call before
+ * a resolution or orientation change so the arrangement can be rebuilt around it.
  *
- * @return The stable ID, source-mode position, and source-mode size of each active display
+ * @return The path target, source-mode position, and source-mode size of each active display
  */
 std::vector<DisplayRect> captureDisplayRects();
 

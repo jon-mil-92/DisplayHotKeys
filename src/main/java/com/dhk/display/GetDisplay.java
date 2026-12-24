@@ -15,8 +15,8 @@
 package com.dhk.display;
 
 /**
- * Utilizes the GetDisplay JNI library to retrieve current display settings, including supported display modes,
- * connected display IDs, visible display IDs, and display orientations.
+ * Utilizes the GetDisplay JNI library to retrieve the visible displays, their supported display modes, and the settings
+ * in effect on them. Every display is identified by its device path.
  *
  * @author Jonathan R. Miller
  */
@@ -39,38 +39,20 @@ public class GetDisplay {
     /**
      * Defines a JNI function to enumerate the supported display modes for the given display.
      *
-     * @param displayId
-     *            - The ID of the display to get the array of supported display modes for
+     * @param devicePath
+     *            - The device path of the display to get the supported display modes for
      *
      * @return A flat int array of {width, height, refreshNumerator, refreshDenominator} per supported mode
      */
-    private native int[] queryDisplayModes(String displayId);
+    private native int[] queryDisplayModes(String devicePath);
 
     /**
-     * Defines a JNI function to get the current orientation of each visible display, aligned index-for-index with
-     * getVisibleDisplayIds.
+     * Defines a JNI function to get the device path, friendly name, output, Windows Display Settings number, and
+     * orientation of each visible display, read together so they always describe the same displays.
      *
-     * @return The current orientation of each visible display, in getVisibleDisplayIds order
+     * @return String arrays of the device paths and names and int arrays of the outputs, numbers, and orientations
      */
-    private native int[] queryVisibleDisplayOrientations();
-
-    /**
-     * Defines a JNI function to enumerate the display IDs for the displays that are currently visible.
-     *
-     * @return The array of display IDs for the currently visible displays
-     */
-    private native String[] queryVisibleDisplayIds();
-
-    /**
-     * Defines a JNI function to get the Windows Display Settings number of each given visible display, index-for-index
-     * with the provided IDs. Taking the IDs the caller already holds avoids re-querying them.
-     *
-     * @param visibleIds
-     *            - The visible display IDs to number, typically from getVisibleDisplayIds
-     *
-     * @return The Windows display number of each given visible display, index-for-index with visibleIds
-     */
-    private native int[] queryVisibleDisplayNumbers(String[] visibleIds);
+    private native Object[] queryVisibleDisplays();
 
     /**
      * Defines a JNI function to compute the supported DPI scale percentages for the given resolution.
@@ -89,55 +71,36 @@ public class GetDisplay {
      * {width, height, refreshNumerator, refreshDenominator, dpiScalePercentage, scalingMode, orientation, desktopX,
      * desktopY, hdrState} records.
      *
-     * @param displayIds
-     *            - The IDs of the displays to read the active settings of
+     * @param devicePaths
+     *            - The device paths of the displays to read the active settings of
      *
      * @return A flat int array of one active display settings record per given display, in the given order
      */
-    private native int[] queryActiveDisplaySettings(String[] displayIds);
+    private native int[] queryActiveDisplaySettings(String[] devicePaths);
 
     /**
      * Gets the supported display modes for the given display as a flat int array of {width, height, refreshNumerator,
      * refreshDenominator} records. The caller rebuilds the display-mode objects from these fields so the JNI boundary
      * stays primitive and the exact rational refresh rate is preserved.
      *
-     * @param displayId
-     *            - The ID of the display to get the supported display mode records for
+     * @param devicePath
+     *            - The device path of the display to get the supported display mode records for
      *
      * @return A flat int array of {width, height, refreshNumerator, refreshDenominator} per supported mode
      */
-    public int[] getDisplayModeRecords(String displayId) {
-        return queryDisplayModes(displayId);
+    public int[] getDisplayModeRecords(String devicePath) {
+        return queryDisplayModes(devicePath);
     }
 
     /**
-     * Gets the current orientation of each visible display, aligned index-for-index with getVisibleDisplayIds.
+     * Gets the device path, friendly name, output, Windows Display Settings number, and orientation of each visible
+     * display, read together so they always describe the same displays. An output is three ints, which are the low and
+     * high part of its adapter's ID and its target ID, and the numbers carry the gaps of displays that are turned off.
      *
-     * @return The current orientation of each visible display, in getVisibleDisplayIds order
+     * @return String arrays of the device paths and names and int arrays of the outputs, numbers, and orientations
      */
-    public int[] getDisplayOrientations() {
-        return queryVisibleDisplayOrientations();
-    }
-
-    /**
-     * Gets the display IDs for the displays that are currently visible.
-     *
-     * @return The array of display IDs for the currently visible displays
-     */
-    public String[] getVisibleDisplayIds() {
-        return queryVisibleDisplayIds();
-    }
-
-    /**
-     * Gets the Windows Display Settings number of each given visible display, index-for-index with the provided IDs.
-     *
-     * @param visibleIds
-     *            - The visible display IDs to number, typically from getVisibleDisplayIds
-     *
-     * @return The Windows display number of each given visible display, index-for-index with visibleIds
-     */
-    public int[] getVisibleDisplayNumbers(String[] visibleIds) {
-        return queryVisibleDisplayNumbers(visibleIds);
+    public Object[] getVisibleDisplays() {
+        return queryVisibleDisplays();
     }
 
     /**
@@ -168,13 +131,13 @@ public class GetDisplay {
      * records. A display without a visible active path gets a record of zeros, and the caller rebuilds the settings
      * objects.
      *
-     * @param displayIds
-     *            - The IDs of the displays to read the active settings of
+     * @param devicePaths
+     *            - The device paths of the displays to read the active settings of
      *
      * @return A flat int array of one active display settings record per given display, in the given order
      */
-    public int[] getActiveDisplaySettingsRecords(String[] displayIds) {
-        return queryActiveDisplaySettings(displayIds);
+    public int[] getActiveDisplaySettingsRecords(String[] devicePaths) {
+        return queryActiveDisplaySettings(devicePaths);
     }
 
 }

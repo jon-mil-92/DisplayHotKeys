@@ -175,13 +175,13 @@ public class Slot {
      * Creates the request that applies this slot's display mode, DPI scale percentage, scaling mode, and orientation
      * mode to the given display.
      *
-     * @param displayId
-     *            - The ID of the display to apply the slot's settings to
+     * @param devicePath
+     *            - The device path of the display to apply the slot's settings to
      *
      * @return The request that applies this slot's settings to the given display
      */
-    public DisplaySettingsRequest toDisplaySettingsRequest(String displayId) {
-        return new DisplaySettingsRequest(displayId, displayMode.width(), displayMode.height(),
+    public DisplaySettingsRequest toDisplaySettingsRequest(String devicePath) {
+        return new DisplaySettingsRequest(devicePath, displayMode.width(), displayMode.height(),
                 displayMode.refreshNumerator(), displayMode.refreshDenominator(), dpiScalePercentage, scalingMode,
                 orientationMode);
     }

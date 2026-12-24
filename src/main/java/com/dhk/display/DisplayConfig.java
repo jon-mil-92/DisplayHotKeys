@@ -33,8 +33,11 @@ import com.dhk.model.HdrState;
 public class DisplayConfig {
 
     private String[] displayIds;
+    private String[] devicePaths;
     private int[] displayNumbers;
+    private int[] displayOrientations;
     private GetDisplay getDisplay;
+    private StableDisplayId stableDisplayId;
     private Map<String, DisplayMode[]> landscapeDisplayModesMap;
     private Map<String, DisplayMode[]> portraitDisplayModesMap;
     private Map<Long, Integer[]> supportedDpiScalePercentages;
@@ -62,70 +65,43 @@ public class DisplayConfig {
      */
     public DisplayConfig() {
         getDisplay = new GetDisplay();
+        stableDisplayId = new StableDisplayId();
         landscapeDisplayModesMap = new HashMap<>();
         portraitDisplayModesMap = new HashMap<>();
         supportedDpiScalePercentages = new HashMap<>();
     }
 
     /**
-     * Updates the current display configuration, including connected displays and their supported display modes.
+     * Updates the IDs, device paths, Windows Display Settings numbers, and orientations of the connected (visible)
+     * displays, which are aligned index-for-index.
+     *
+     * @param savedDevicePaths
+     *            - The device path each display was last seen on, by its ID
      */
-    public void updateDisplayConfig() {
-        updateConnectedDisplays();
-        updateDisplayNumbers();
-        updateDisplayModes();
+    public void updateConnectedDisplays(Map<String, String> savedDevicePaths) {
+        Object[] visibleDisplays = getDisplay.getVisibleDisplays();
+
+        devicePaths = (String[]) visibleDisplays[0];
+        displayIds = stableDisplayId.getStableIds(devicePaths, (String[]) visibleDisplays[1],
+                (int[]) visibleDisplays[2], savedDevicePaths);
+        displayNumbers = (int[]) visibleDisplays[3];
+        displayOrientations = (int[]) visibleDisplays[4];
+        numOfConnectedDisplays = displayIds.length;
     }
 
     /**
-     * Updates the current array of unique visible display IDs and stores the number of connected (visible) displays.
+     * Updates the landscape and portrait display modes of each connected (visible) display.
      */
-    public void updateConnectedDisplays() {
-        String[] rawDisplayIds = getDisplay.getVisibleDisplayIds();
-        int count = 0;
-
-        for (String displayId : rawDisplayIds) {
-            if (displayId != null && !displayId.isBlank()) {
-                count++;
-            }
-        }
-
-        String[] filteredDisplayIds = new String[count];
-        int filteredDisplayIdsIndex = 0;
-
-        for (String s : rawDisplayIds) {
-            if (s != null && !s.isBlank()) {
-                filteredDisplayIds[filteredDisplayIdsIndex++] = s;
-            }
-        }
-
-        displayIds = filteredDisplayIds;
-        numOfConnectedDisplays = filteredDisplayIds.length;
-    }
-
-    /**
-     * Updates each connected display's Windows Display Settings number, aligned index-for-index with the display IDs.
-     */
-    private void updateDisplayNumbers() {
-        displayNumbers = getDisplay.getVisibleDisplayNumbers(displayIds);
-    }
-
-    /**
-     * Gets the current array of landscape and portrait display modes for each connected (visible) display.
-     */
-    private void updateDisplayModes() {
+    public void updateDisplayModes() {
         landscapeDisplayModesMap = HashMap.newHashMap(numOfConnectedDisplays);
         portraitDisplayModesMap = HashMap.newHashMap(numOfConnectedDisplays);
 
-        int[] orientations = getDisplay.getDisplayOrientations();
-
         for (int displayIndex = 0; displayIndex < numOfConnectedDisplays; displayIndex++) {
             String displayId = displayIds[displayIndex];
-
-            // The orientation array is aligned with the visible display IDs; default to landscape if it is ever shorter
-            int orientation = displayIndex < orientations.length ? orientations[displayIndex] : 1;
+            int orientation = displayOrientations[displayIndex];
             boolean landscapeOrientation = (orientation == 1 || orientation == 3);
 
-            int[] modeRecords = getDisplay.getDisplayModeRecords(displayId);
+            int[] modeRecords = getDisplay.getDisplayModeRecords(devicePaths[displayIndex]);
             DisplayMode[] displayModes = buildDisplayModes(modeRecords != null ? modeRecords : new int[0]);
             Arrays.sort(displayModes, DISPLAY_MODE_COMPARATOR);
             DisplayMode[] invertedDisplayModes = DisplayModeInverter.invertDisplayModes(displayModes);
@@ -164,6 +140,24 @@ public class DisplayConfig {
      */
     public String[] getDisplayIds() {
         return displayIds;
+    }
+
+    /**
+     * Gets the device path of the given display, which {@link GetDisplay} and {@link SetDisplay} find the display by.
+     *
+     * @param displayId
+     *            - The ID of the display to get the device path of
+     *
+     * @return The device path of the display, or an empty string when it is not connected (visible)
+     */
+    public String getDevicePath(String displayId) {
+        for (int displayIndex = 0; displayIndex < numOfConnectedDisplays; displayIndex++) {
+            if (displayIds[displayIndex].equals(displayId)) {
+                return devicePaths[displayIndex];
+            }
+        }
+
+        return "";
     }
 
     /**
@@ -245,7 +239,13 @@ public class DisplayConfig {
      * @return The active settings of each given display, in the given order, with null for a display not shown
      */
     public ActiveDisplaySettings[] getActiveDisplaySettings(String[] displayIds) {
-        int[] records = getDisplay.getActiveDisplaySettingsRecords(displayIds);
+        String[] requestedPaths = new String[displayIds.length];
+
+        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+            requestedPaths[displayIndex] = getDevicePath(displayIds[displayIndex]);
+        }
+
+        int[] records = getDisplay.getActiveDisplaySettingsRecords(requestedPaths);
 
         return buildActiveDisplaySettings(records != null ? records : new int[0], displayIds.length);
     }

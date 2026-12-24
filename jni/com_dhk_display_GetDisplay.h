@@ -17,27 +17,11 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes
 
 /*
  * Class:     com_dhk_display_GetDisplay
- * Method:    queryVisibleDisplayOrientations
- * Signature: ()[I
+ * Method:    queryVisibleDisplays
+ * Signature: ()[Ljava/lang/Object;
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayOrientations
+JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplays
   (JNIEnv *, jobject);
-
-/*
- * Class:     com_dhk_display_GetDisplay
- * Method:    queryVisibleDisplayIds
- * Signature: ()[Ljava/lang/String;
- */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayIds
-  (JNIEnv *, jobject);
-
-/*
- * Class:     com_dhk_display_GetDisplay
- * Method:    queryVisibleDisplayNumbers
- * Signature: ([Ljava/lang/String;)[I
- */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayNumbers
-  (JNIEnv *, jobject, jobjectArray);
 
 /*
  * Class:     com_dhk_display_GetDisplay

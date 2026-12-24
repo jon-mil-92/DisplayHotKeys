@@ -15,12 +15,12 @@
 #include "ArrangeDisplay.h"
 #include "DisplayConfig.h"
 
-#include <string>
 #include <vector>
 #include <windows.h>
 
 using namespace std;
 
+static int findSourceModeIndex(const DISPLAYCONFIG_PATH_INFO &path, const vector<DISPLAYCONFIG_MODE_INFO> &modes);
 static void toDesktopFootprint(UINT32 rotation, LONG &width, LONG &height);
 static bool placeNeighbor(ReflowRect &neighbor, const ReflowRect &anchor, bool allowCorner);
 static LONG alignPerpendicular(bool anchorChanged, bool neighborChanged, LONG anchorOldStart, LONG anchorOldSize,
@@ -48,10 +48,10 @@ static const LONG ALIGNMENT_TOLERANCE_PX = 80;
 static const LONG GAP_TOLERANCE_PX = 20;
 
 /**
- * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
- * resolution or orientation change so the arrangement can be rebuilt around it.
+ * Captures the desktop rectangle (position and source size) of every active display, keyed by path target. Call before
+ * a resolution or orientation change so the arrangement can be rebuilt around it.
  *
- * @return The stable ID, source-mode position, and source-mode size of each active display
+ * @return The path target, source-mode position, and source-mode size of each active display
  */
 vector<DisplayRect> captureDisplayRects() {
     vector<DisplayRect> rects;
@@ -65,34 +65,45 @@ vector<DisplayRect> captureDisplayRects() {
     rects.reserve(paths.size());
 
     for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
-        if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0) {
+        int sourceModeIndex = findSourceModeIndex(path, modes);
+
+        if (sourceModeIndex < 0) {
             continue;
         }
 
-        UINT32 sourceModeIdx = path.sourceInfo.modeInfoIdx;
-
-        if (sourceModeIdx == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || sourceModeIdx >= modes.size() ||
-            modes[sourceModeIdx].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
-            continue;
-        }
-
-        string stableId = readStableId(path.targetInfo);
-
-        if (stableId.empty()) {
-            continue;
-        }
-
-        const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIdx].sourceMode;
+        const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIndex].sourceMode;
 
         // The source mode is always the unrotated native size, so swap by rotation to get the on-desktop footprint
         LONG width = (LONG) source.width;
         LONG height = (LONG) source.height;
         toDesktopFootprint(path.targetInfo.rotation, width, height);
 
-        rects.push_back({stableId, source.position, (UINT32) width, (UINT32) height});
+        rects.push_back({path.targetInfo, source.position, (UINT32) width, (UINT32) height});
     }
 
     return rects;
+}
+
+/**
+ * Finds the source mode of an active path. A zero-size or offscreen source still counts, since it is part of the
+ * arrangement whether or not it is visible.
+ *
+ * @param path
+ *            - The path to find the source mode of
+ * @param modes
+ *            - The mode array the path indexes into
+ *
+ * @return The index of the path's source mode, or -1 when the path is inactive or has none
+ */
+static int findSourceModeIndex(const DISPLAYCONFIG_PATH_INFO &path, const vector<DISPLAYCONFIG_MODE_INFO> &modes) {
+    UINT32 sourceModeIndex = path.sourceInfo.modeInfoIdx;
+
+    if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0 || sourceModeIndex == DISPLAYCONFIG_PATH_MODE_IDX_INVALID ||
+        sourceModeIndex >= modes.size() || modes[sourceModeIndex].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
+        return -1;
+    }
+
+    return (int) sourceModeIndex;
 }
 
 /**
@@ -177,41 +188,38 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
         return false;
     }
 
-    size_t count = savedRects.size();
+    size_t displayCount = savedRects.size();
 
     // Seed the working layout from the captured geometry; new fields start equal to old and are recomputed by the walk
-    vector<ReflowRect> layout(count);
+    vector<ReflowRect> layout(displayCount);
 
-    for (size_t i = 0; i < count; i++) {
-        layout[i].stableId = savedRects[i].stableId;
-        layout[i].oldLeft = savedRects[i].position.x;
-        layout[i].oldTop = savedRects[i].position.y;
-        layout[i].oldWidth = (LONG) savedRects[i].width;
-        layout[i].oldHeight = (LONG) savedRects[i].height;
-        layout[i].newLeft = layout[i].oldLeft;
-        layout[i].newTop = layout[i].oldTop;
-        layout[i].newWidth = layout[i].oldWidth;
-        layout[i].newHeight = layout[i].oldHeight;
-        layout[i].liveModeIdx = -1;
-        layout[i].changed = false;
-        layout[i].placed = false;
+    for (size_t displayIndex = 0; displayIndex < displayCount; displayIndex++) {
+        const DisplayRect &savedRect = savedRects[displayIndex];
+        ReflowRect &rect = layout[displayIndex];
+
+        rect.targetInfo = savedRect.targetInfo;
+        rect.oldLeft = savedRect.position.x;
+        rect.oldTop = savedRect.position.y;
+        rect.oldWidth = (LONG) savedRect.width;
+        rect.oldHeight = (LONG) savedRect.height;
+        rect.newLeft = rect.oldLeft;
+        rect.newTop = rect.oldTop;
+        rect.newWidth = rect.oldWidth;
+        rect.newHeight = rect.oldHeight;
+        rect.liveModeIdx = -1;
+        rect.changed = false;
+        rect.placed = false;
     }
 
-    // One pass over active paths: resolve each stable ID once, recording the matching display's new size and mode
+    // One pass over active paths: record the new size and mode of the display on each path's target
     for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
-        if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0) {
+        int sourceModeIndex = findSourceModeIndex(path, modes);
+
+        if (sourceModeIndex < 0) {
             continue;
         }
 
-        UINT32 sourceModeIdx = path.sourceInfo.modeInfoIdx;
-
-        if (sourceModeIdx == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || sourceModeIdx >= modes.size() ||
-            modes[sourceModeIdx].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
-            continue;
-        }
-
-        string stableId = readStableId(path.targetInfo);
-        const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIdx].sourceMode;
+        const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIndex].sourceMode;
 
         // Compare footprints, not raw source sizes, so an orientation flip (which does not resize the source) registers
         LONG newWidth = (LONG) source.width;
@@ -219,14 +227,14 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
         toDesktopFootprint(path.targetInfo.rotation, newWidth, newHeight);
 
         for (ReflowRect &rect : layout) {
-            if (rect.stableId != stableId) {
+            if (!isSameTarget(rect.targetInfo, path.targetInfo)) {
                 continue;
             }
 
             rect.newWidth = newWidth;
             rect.newHeight = newHeight;
             rect.changed = (rect.newWidth != rect.oldWidth || rect.newHeight != rect.oldHeight);
-            rect.liveModeIdx = (int) sourceModeIdx;
+            rect.liveModeIdx = sourceModeIndex;
             break;
         }
     }
@@ -248,9 +256,9 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
     // Anchor the primary (old desktop origin) as the fixed reference, falling back to the first display
     int anchorIndex = 0;
 
-    for (size_t i = 0; i < count; i++) {
-        if (layout[i].oldLeft == 0 && layout[i].oldTop == 0) {
-            anchorIndex = (int) i;
+    for (size_t displayIndex = 0; displayIndex < displayCount; displayIndex++) {
+        if (layout[displayIndex].oldLeft == 0 && layout[displayIndex].oldTop == 0) {
+            anchorIndex = (int) displayIndex;
             break;
         }
     }
@@ -265,18 +273,18 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
         while (progress) {
             progress = false;
 
-            for (size_t p = 0; p < count; p++) {
-                if (!layout[p].placed) {
+            for (size_t placedIndex = 0; placedIndex < displayCount; placedIndex++) {
+                if (!layout[placedIndex].placed) {
                     continue;
                 }
 
-                for (size_t q = 0; q < count; q++) {
-                    if (layout[q].placed) {
+                for (size_t neighborIndex = 0; neighborIndex < displayCount; neighborIndex++) {
+                    if (layout[neighborIndex].placed) {
                         continue;
                     }
 
-                    if (placeNeighbor(layout[q], layout[p], allowCorner)) {
-                        layout[q].placed = true;
+                    if (placeNeighbor(layout[neighborIndex], layout[placedIndex], allowCorner)) {
+                        layout[neighborIndex].placed = true;
                         progress = true;
                     }
                 }
@@ -514,22 +522,22 @@ static bool isNearlyEqual(LONG first, LONG second, LONG tolerance) {
  *            - The reflow working set, updated in place for any resized display that rode into an unchanged partner
  */
 static void pinResizedToStackPartners(vector<ReflowRect> &layout) {
-    size_t count = layout.size();
+    size_t displayCount = layout.size();
 
-    for (size_t b = 0; b < count; b++) {
-        ReflowRect &member = layout[b];
+    for (size_t memberIndex = 0; memberIndex < displayCount; memberIndex++) {
+        ReflowRect &member = layout[memberIndex];
 
         // Only a resized, non-anchor display can ride into a partner; the origin anchor stays fixed
         if (!member.changed || (member.oldLeft == 0 && member.oldTop == 0)) {
             continue;
         }
 
-        for (size_t a = 0; a < count; a++) {
-            if (a == b || layout[a].changed) {
+        for (size_t partnerIndex = 0; partnerIndex < displayCount; partnerIndex++) {
+            if (partnerIndex == memberIndex || layout[partnerIndex].changed) {
                 continue;
             }
 
-            const ReflowRect &partner = layout[a];
+            const ReflowRect &partner = layout[partnerIndex];
 
             bool horizontalOverlap = partner.oldLeft < member.oldLeft + member.oldWidth &&
                                      member.oldLeft < partner.oldLeft + partner.oldWidth;
@@ -570,11 +578,11 @@ static void pinResizedToStackPartners(vector<ReflowRect> &layout) {
  *            - The reflow working set, updated in place for any stacked side-neighbors that need re-flushing
  */
 static void compactStackedGroups(vector<ReflowRect> &layout) {
-    size_t count = layout.size();
+    size_t displayCount = layout.size();
     vector<int> group;
 
-    for (size_t a = 0; a < count; a++) {
-        const ReflowRect &anchor = layout[a];
+    for (size_t anchorIndex = 0; anchorIndex < displayCount; anchorIndex++) {
+        const ReflowRect &anchor = layout[anchorIndex];
 
         // Only a display that resized can split its side-neighbors
         if (!anchor.changed) {
@@ -586,12 +594,12 @@ static void compactStackedGroups(vector<ReflowRect> &layout) {
             bool vertical = (side <= 1);
             group.clear();
 
-            for (size_t m = 0; m < count; m++) {
-                if (m == a) {
+            for (size_t memberIndex = 0; memberIndex < displayCount; memberIndex++) {
+                if (memberIndex == anchorIndex) {
                     continue;
                 }
 
-                const ReflowRect &member = layout[m];
+                const ReflowRect &member = layout[memberIndex];
                 bool adjacent = false;
                 bool flushToNewEdge = false;
 
@@ -619,7 +627,7 @@ static void compactStackedGroups(vector<ReflowRect> &layout) {
 
                 // A genuine stack member sits on the same anchor side and is flush to its new edge
                 if (adjacent && flushToNewEdge) {
-                    group.push_back((int) m);
+                    group.push_back((int) memberIndex);
                 }
             }
 
@@ -629,25 +637,32 @@ static void compactStackedGroups(vector<ReflowRect> &layout) {
             }
 
             // Order the small group along the stacking axis
-            for (size_t i = 1; i < group.size(); i++) {
-                int key = group[i];
-                LONG keyStart = vertical ? layout[key].oldTop : layout[key].oldLeft;
-                size_t j = i;
+            for (size_t groupIndex = 1; groupIndex < group.size(); groupIndex++) {
+                int sortedIndex = group[groupIndex];
+                LONG sortedStart = vertical ? layout[sortedIndex].oldTop : layout[sortedIndex].oldLeft;
+                size_t insertIndex = groupIndex;
 
-                while (j > 0 && (vertical ? layout[group[j - 1]].oldTop : layout[group[j - 1]].oldLeft) > keyStart) {
-                    group[j] = group[j - 1];
-                    j--;
+                // Shift every member that starts further along the axis up by one to open this member's place
+                while (insertIndex > 0) {
+                    const ReflowRect &preceding = layout[group[insertIndex - 1]];
+
+                    if ((vertical ? preceding.oldTop : preceding.oldLeft) <= sortedStart) {
+                        break;
+                    }
+
+                    group[insertIndex] = group[insertIndex - 1];
+                    insertIndex--;
                 }
 
-                group[j] = key;
+                group[insertIndex] = sortedIndex;
             }
 
             // Lay each near-flush member against its predecessor so no gap opens
             bool singleFlushRun = true;
 
-            for (size_t i = 1; i < group.size(); i++) {
-                ReflowRect &prev = layout[group[i - 1]];
-                ReflowRect &cur = layout[group[i]];
+            for (size_t groupIndex = 1; groupIndex < group.size(); groupIndex++) {
+                ReflowRect &previous = layout[group[groupIndex - 1]];
+                ReflowRect &current = layout[group[groupIndex]];
 
                 /*
                  * Treat members within the alignment tolerance of touching as one rigid stack and heal the small gap.
@@ -655,16 +670,17 @@ static void compactStackedGroups(vector<ReflowRect> &layout) {
                  * exact test would miss real stacks and skip the realign; a gap wider than the tolerance is a genuine
                  * separation and is left alone
                  */
-                LONG prevEnd = vertical ? prev.oldTop + prev.oldHeight : prev.oldLeft + prev.oldWidth;
-                LONG curStart = vertical ? cur.oldTop : cur.oldLeft;
-                bool flush = isNearlyEqual(curStart, prevEnd, GAP_TOLERANCE_PX);
+                LONG previousEnd =
+                    vertical ? previous.oldTop + previous.oldHeight : previous.oldLeft + previous.oldWidth;
+                LONG currentStart = vertical ? current.oldTop : current.oldLeft;
+                bool flush = isNearlyEqual(currentStart, previousEnd, GAP_TOLERANCE_PX);
 
                 if (!flush) {
                     singleFlushRun = false;
                 } else if (vertical) {
-                    cur.newTop = prev.newTop + prev.newHeight;
+                    current.newTop = previous.newTop + previous.newHeight;
                 } else {
-                    cur.newLeft = prev.newLeft + prev.newWidth;
+                    current.newLeft = previous.newLeft + previous.newWidth;
                 }
             }
 

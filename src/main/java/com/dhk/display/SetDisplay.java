@@ -82,32 +82,32 @@ public class SetDisplay {
     /**
      * Defines a JNI function to immediately apply the given settings to one or more displays.
      *
-     * @param displayIds
-     *            - The IDs of the displays to apply the display settings for
+     * @param devicePaths
+     *            - The device paths of the displays to apply the display settings for
      * @param displaySettings
-     *            - The settings of each display, {@link #DISPLAY_SETTING_COUNT} values per display in displayIds order
+     *            - The settings of each display, {@link #DISPLAY_SETTING_COUNT} values per display in devicePaths order
      */
-    private native void setDisplays(String[] displayIds, int[] displaySettings);
+    private native void setDisplays(String[] devicePaths, int[] displaySettings);
 
     /**
      * Defines a JNI function to immediately turn the Windows "Use HDR" setting of a display on or off.
      *
-     * @param displayId
-     *            - The ID of the display to turn HDR on or off for
+     * @param devicePath
+     *            - The device path of the display to turn HDR on or off for
      * @param enableHdr
      *            - Whether to turn HDR on
      */
-    private native void setHdr(String displayId, boolean enableHdr);
+    private native void setHdr(String devicePath, boolean enableHdr);
 
     /**
      * Defines a JNI function to immediately apply only the given DPI scale percentage to a display.
      *
-     * @param displayId
-     *            - The ID of the display to apply the DPI scale percentage for
+     * @param devicePath
+     *            - The device path of the display to apply the DPI scale percentage for
      * @param dpiScalePercentage
      *            - The DPI scale percentage to apply
      */
-    private native void setDpiScale(String displayId, int dpiScalePercentage);
+    private native void setDpiScale(String devicePath, int dpiScalePercentage);
 
     /**
      * Immediately applies the given settings to each display, rotating each display before applying its display mode,
@@ -117,14 +117,14 @@ public class SetDisplay {
      *            - The settings to apply, one request per display
      */
     public void applyDisplaySettings(List<DisplaySettingsRequest> displaySettingsRequests) {
-        String[] displayIds = new String[displaySettingsRequests.size()];
+        String[] devicePaths = new String[displaySettingsRequests.size()];
         int[] displaySettings = new int[displaySettingsRequests.size() * DISPLAY_SETTING_COUNT];
 
         for (int requestIndex = 0; requestIndex < displaySettingsRequests.size(); requestIndex++) {
             DisplaySettingsRequest request = displaySettingsRequests.get(requestIndex);
             int recordStart = requestIndex * DISPLAY_SETTING_COUNT;
 
-            displayIds[requestIndex] = request.displayId();
+            devicePaths[requestIndex] = request.devicePath();
             displaySettings[recordStart + DISPLAY_SETTING_WIDTH] = request.width();
             displaySettings[recordStart + DISPLAY_SETTING_HEIGHT] = request.height();
             displaySettings[recordStart + DISPLAY_SETTING_REFRESH_NUMERATOR] = request.refreshNumerator();
@@ -134,33 +134,33 @@ public class SetDisplay {
             displaySettings[recordStart + DISPLAY_SETTING_ORIENTATION] = request.orientationMode();
         }
 
-        setDisplays(displayIds, displaySettings);
+        setDisplays(devicePaths, displaySettings);
     }
 
     /**
      * Immediately turns the Windows "Use HDR" setting of a display on or off, leaving every other setting untouched. A
      * display without HDR is left alone.
      *
-     * @param displayId
-     *            - The ID of the display to turn HDR on or off for
+     * @param devicePath
+     *            - The device path of the display to turn HDR on or off for
      * @param enableHdr
      *            - Whether to turn HDR on
      */
-    public void applyHdrState(String displayId, boolean enableHdr) {
-        setHdr(displayId, enableHdr);
+    public void applyHdrState(String devicePath, boolean enableHdr) {
+        setHdr(devicePath, enableHdr);
     }
 
     /**
      * Immediately applies the given DPI scale percentage to a display, leaving its display mode, scaling mode, and
      * orientation mode untouched.
      *
-     * @param displayId
-     *            - The ID of the display to apply the DPI scale percentage for
+     * @param devicePath
+     *            - The device path of the display to apply the DPI scale percentage for
      * @param dpiScalePercentage
      *            - The DPI scale percentage to apply
      */
-    public void applyDpiScalePercentage(String displayId, int dpiScalePercentage) {
-        setDpiScale(displayId, dpiScalePercentage);
+    public void applyDpiScalePercentage(String devicePath, int dpiScalePercentage) {
+        setDpiScale(devicePath, dpiScalePercentage);
     }
 
 }

@@ -20,6 +20,9 @@ import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 
 import com.dhk.controller.DhkController;
+import com.dhk.display.DisplayEventNotifier;
+import com.dhk.display.GetDisplay;
+import com.dhk.display.StableDisplayId;
 import com.dhk.input.NativeHookInstaller;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
@@ -85,6 +88,7 @@ public class DhkDriver {
 
         if (lockAcquired) {
             hookInstaller.startInstall();
+            preloadDisplayLibraries();
         }
 
         // Apply the saved theme before any window can show so the already-running dialog matches the app
@@ -98,6 +102,9 @@ public class DhkDriver {
             return;
         }
 
+        // Recorded before the settings manager reads the displays, so one that connects during the launch is noticed
+        DisplayEventNotifier.recordDisplays();
+
         SettingsManager settingsMgr = new SettingsManager();
         settingsMgr.initSettingsManager();
 
@@ -107,6 +114,21 @@ public class DhkDriver {
                 initDhk(settingsMgr, hookInstaller);
             }
         });
+    }
+
+    /**
+     * Loads the libraries that read and identify the displays on a background thread, so the load overlaps the theme
+     * setup. When the main thread needs them sooner, it waits for the load or does it itself.
+     */
+    private static void preloadDisplayLibraries() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                new DisplayEventNotifier();
+                new GetDisplay();
+                new StableDisplayId();
+            }
+        }, "Display Library Loader").start();
     }
 
     /**

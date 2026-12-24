@@ -1,5 +1,5 @@
 #define MyAppName "Display Hot Keys"
-#define MyAppVersion "5.3.0"
+#define MyAppVersion "5.3.1"
 #define MyAppCopyright "Copyright (C) 2024-2026 Jonathan R. Miller"
 #define MyAppPublisher "Jonathan R. Miller"
 #define MyAppURL "https://github.com/jon-mil-92/DisplayHotKeys"
@@ -86,6 +86,7 @@ Type: filesandordirs; Name: {app}\EnumDisplayIds.dll;
 Type: filesandordirs; Name: {app}\EnumDisplayModes.dll;
 Type: filesandordirs; Name: {app}\SetDisplay.dll;
 Type: filesandordirs; Name: {app}\GetDisplay.dll;
+Type: filesandordirs; Name: {app}\StableDisplayId.dll;
 Type: filesandordirs; Name: {app}\DisplayEventNotifier.dll;
 Type: filesandordirs; Name: {app}\SystemTrayIcon.dll;
 Type: filesandordirs; Name: {app}\NativeInputHook.dll;

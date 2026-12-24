@@ -14,7 +14,6 @@
  */
 package com.dhk.controller.button;
 
-import java.util.Arrays;
 import java.util.List;
 
 import com.dhk.controller.DhkController;
@@ -100,21 +99,18 @@ public class ApplySlotButtonController extends AbstractButtonController implemen
      *            - The index of the slot to set the display settings for
      */
     private void applySlotButtonAction(int displayIndex, int slotIndex) {
-        displayConfig.updateConnectedDisplays();
+        // The displays may have changed since the last refresh, so the display is found where it is now
+        settingsMgr.updateConnectedDisplays();
 
-        String displayId = model.getDisplayIds()[displayIndex];
+        // Dismiss a showing tray menu and display info panels, since both were placed against the old geometry
+        controller.displayConfigurationChanged();
 
-        // If the connected displays have not changed
-        if (Arrays.equals(model.getDisplayIds(), displayConfig.getDisplayIds())) {
-            // Dismiss a showing tray menu and display info panels, since both were placed against the old geometry
-            controller.displayConfigurationChanged();
+        Slot appliedSlot = model.getSlot(displayIndex, slotIndex);
+        String devicePath = displayConfig.getDevicePath(model.getDisplayIds()[displayIndex]);
+        setDisplay.applyDisplaySettings(List.of(appliedSlot.toDisplaySettingsRequest(devicePath)));
 
-            Slot appliedSlot = model.getSlot(displayIndex, slotIndex);
-            setDisplay.applyDisplaySettings(List.of(appliedSlot.toDisplaySettingsRequest(displayId)));
-
-            // The apply returns once it is in effect, and each window waits for AWT to catch up before it is re-fitted
-            appRefresher.reInitApp();
-        }
+        // The apply returns once it is in effect, and each window waits for AWT to catch up before it is re-fitted
+        appRefresher.reInitApp();
     }
 
 }

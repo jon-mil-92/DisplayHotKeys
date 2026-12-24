@@ -17,7 +17,7 @@ package com.dhk.main;
 import javax.swing.RepaintManager;
 
 import com.dhk.controller.DhkController;
-import com.dhk.display.DisplayConfig;
+import com.dhk.display.DisplayEventNotifier;
 import com.dhk.model.DhkModel;
 import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ThemeUpdater;
@@ -37,7 +37,6 @@ public class AppRefresher {
     private DhkView view;
     private DhkController controller;
     private SettingsManager settingsMgr;
-    private DisplayConfig displayConfig;
 
     /**
      * Constructor for the {@link AppRefresher} class.
@@ -56,8 +55,6 @@ public class AppRefresher {
         this.view = view;
         this.controller = controller;
         this.settingsMgr = settingsMgr;
-
-        displayConfig = settingsMgr.getDisplayConfig();
     }
 
     /**
@@ -66,9 +63,8 @@ public class AppRefresher {
      * re-initialized if there is an active display to prevent a JVM error from occurring.
      */
     public void reInitApp() {
-        displayConfig.updateConnectedDisplays();
-
-        if (displayConfig.getNumOfConnectedDisplays() == 0) {
+        // Recorded before the rebuild reads the displays, so a change during it is noticed once notifications restart
+        if (!DisplayEventNotifier.recordDisplays()) {
             return;
         }
 

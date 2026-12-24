@@ -35,13 +35,14 @@ using namespace std;
 static wstring copyWideString(JNIEnv *env, jstring javaString);
 static bool stageIconPixels(JNIEnv *env, jintArray iconPixels, jint iconWidth, jint iconHeight);
 static void runTrayThread(unsigned long long session);
-LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void addTrayIcon();
 static void notifyShell(DWORD command, UINT flags);
 static void trackTaskbarPlacement();
 static void CALLBACK reportTaskbarMove(HWINEVENTHOOK eventHook, DWORD event, HWND windowHandle, LONG objectId,
                                        LONG childId, DWORD eventThread, DWORD eventTime);
 static void notifyIconSizeChange();
+static UINT readNotificationAreaDpi();
 static void invokeIconSizeChangedCallback(int iconWidth, int iconHeight);
 static void applyPendingIcon();
 static HICON createIconFromPixels(const vector<jint> &pixels, int width, int height);
@@ -54,13 +55,12 @@ static LRESULT CALLBACK handleMenuPopupEvents(HWND windowHandle, UINT message, W
 static void paintMenuFrame(HWND menuPopupWindow);
 static UINT findTrayMenuAlignment(HMONITOR anchorMonitor);
 static void invokeMenuItemSelectedCallback(int itemIndex);
-LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void drawMenuItem(const DRAWITEMSTRUCT &drawItem);
 static void finishTrayThread(unsigned long long session);
 static void stopTrayThread();
 static void dismissTrayMenu();
 static void releaseCallbackTarget(JNIEnv *env);
-static UINT readNotificationAreaDpi();
 static COLORREF toColorRef(jint argb);
 
 /**
@@ -166,6 +166,11 @@ static constexpr UINT WM_TRAY_ICON_NOTIFY = WM_APP + 1;
 static constexpr UINT TRAY_ICON_ID = 1;
 
 /**
+ * Window class name of the task bar, used to find it and read its position without waiting on the shell to answer.
+ */
+static const wchar_t TASKBAR_CLASS_NAME[] = L"Shell_TrayWnd";
+
+/**
  * Perceived brightness, out of 255, below which a menu background counts as dark.
  */
 static constexpr int DARK_LUMINANCE_THRESHOLD = 128;
@@ -199,11 +204,6 @@ static constexpr WORD MENU_WINDOW_CLASS_ATOM = 0x8000;
  * Private message asking the thread showing the menu to close it.
  */
 static constexpr UINT WM_TRAY_CLOSE_MENU = WM_APP + 4;
-
-/**
- * Window class name of the task bar, used to find it and read its position without waiting on the shell to answer.
- */
-static const wchar_t TASKBAR_CLASS_NAME[] = L"Shell_TrayWnd";
 
 /**
  * Global JavaVM pointer used to attach native threads when invoking callbacks.
@@ -328,10 +328,21 @@ static UINT taskbarCreatedMessage = 0;
 static thread_local bool iconVisible = false;
 
 /**
+ * Hook through which the current message loop thread receives the moves of the task bar's thread, or null when none is
+ * installed.
+ */
+static thread_local HWINEVENTHOOK taskbarMoveHook = NULL;
+
+/**
  * Icon the current message loop thread shows. Each thread owns its own, so a thread that a stop gave up on can never
  * destroy the icon of the start that replaced it.
  */
 static thread_local HICON trayIcon = NULL;
+
+/**
+ * Task bar window whose moves the current message loop thread follows, replaced when the shell recreates the task bar.
+ */
+static thread_local HWND trackedTaskbarWindow = NULL;
 
 /**
  * Width of the icon the current message loop thread was last given or last reported to need, so only a change of size
@@ -344,17 +355,6 @@ static thread_local int expectedIconWidth = 0;
  * is reported.
  */
 static thread_local int expectedIconHeight = 0;
-
-/**
- * Hook through which the current message loop thread receives the moves of the task bar's thread, or null when none is
- * installed.
- */
-static thread_local HWINEVENTHOOK taskbarMoveHook = NULL;
-
-/**
- * Task bar window whose moves the current message loop thread follows, replaced when the shell recreates the task bar.
- */
-static thread_local HWND trackedTaskbarWindow = NULL;
 
 /**
  * Whether a menu is open or opening, so a click arriving meanwhile never opens a second one.
@@ -900,7 +900,7 @@ static void runTrayThread(unsigned long long session) {
  *
  * @return The result of message processing
  */
-LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+static LRESULT CALLBACK handleTrayEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     // The registered TaskbarCreated id is resolved at runtime, so it cannot be a switch case
     if (message == taskbarCreatedMessage && taskbarCreatedMessage != 0) {
         if (iconVisible) {
@@ -1068,6 +1068,44 @@ static void notifyIconSizeChange() {
     expectedIconHeight = iconHeight;
 
     invokeIconSizeChangedCallback(iconWidth, iconHeight);
+}
+
+/**
+ * Gets the DPI of the display hosting the notification area, which is not necessarily the primary display. A task bar
+ * crossing a display's edge, as a hidden one does, belongs to no display yet, so it has no DPI.
+ *
+ * @return The DPI of the display wholly containing the task bar, or 0 when the task bar is missing or within none
+ */
+static UINT readNotificationAreaDpi() {
+    HWND taskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
+    RECT taskbarRect = {};
+
+    /*
+     * Read the task bar's rectangle from the window itself rather than through the shell's app bar interface. That
+     * interface answers on the shell's own thread, which blocks while the shell rebuilds the task bar after a display
+     * change, and then reports the same rectangle the window has
+     */
+    if (!taskbarWindow || !GetWindowRect(taskbarWindow, &taskbarRect)) {
+        return 0;
+    }
+
+    HMONITOR taskbarMonitor = MonitorFromRect(&taskbarRect, MONITOR_DEFAULTTONULL);
+    MONITORINFO monitorInfo = {};
+    RECT containedRect = {};
+    UINT dpiX = 0;
+    UINT dpiY = 0;
+
+    monitorInfo.cbSize = sizeof(monitorInfo);
+
+    // Only a display whose bounds hold the whole task bar is the one it rests on
+    if (!taskbarMonitor || !GetMonitorInfoW(taskbarMonitor, &monitorInfo) ||
+        !IntersectRect(&containedRect, &taskbarRect, &monitorInfo.rcMonitor) ||
+        !EqualRect(&containedRect, &taskbarRect) ||
+        GetDpiForMonitor(taskbarMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) != S_OK) {
+        return 0;
+    }
+
+    return dpiX;
 }
 
 /**
@@ -1518,7 +1556,7 @@ static void invokeMenuItemSelectedCallback(int itemIndex) {
  *
  * @return The result of message processing
  */
-LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+static LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     switch (message) {
     case WM_MEASUREITEM: {
         MEASUREITEMSTRUCT *measureItem = (MEASUREITEMSTRUCT *) eventData;
@@ -1699,44 +1737,6 @@ static void releaseCallbackTarget(JNIEnv *env) {
     systemTrayIconGlobalRef = nullptr;
     onMenuItemSelectedMethodId = nullptr;
     onIconSizeChangedMethodId = nullptr;
-}
-
-/**
- * Gets the DPI of the display hosting the notification area, which is not necessarily the primary display. A task bar
- * crossing a display's edge, as a hidden one does, belongs to no display yet, so it has no DPI.
- *
- * @return The DPI of the display wholly containing the task bar, or 0 when the task bar is missing or within none
- */
-static UINT readNotificationAreaDpi() {
-    HWND taskbarWindow = FindWindowW(TASKBAR_CLASS_NAME, NULL);
-    RECT taskbarRect = {};
-
-    /*
-     * Read the task bar's rectangle from the window itself rather than through the shell's app bar interface. That
-     * interface answers on the shell's own thread, which blocks while the shell rebuilds the task bar after a display
-     * change, and then reports the same rectangle the window has
-     */
-    if (!taskbarWindow || !GetWindowRect(taskbarWindow, &taskbarRect)) {
-        return 0;
-    }
-
-    HMONITOR taskbarMonitor = MonitorFromRect(&taskbarRect, MONITOR_DEFAULTTONULL);
-    MONITORINFO monitorInfo = {};
-    RECT containedRect = {};
-    UINT dpiX = 0;
-    UINT dpiY = 0;
-
-    monitorInfo.cbSize = sizeof(monitorInfo);
-
-    // Only a display whose bounds hold the whole task bar is the one it rests on
-    if (!taskbarMonitor || !GetMonitorInfoW(taskbarMonitor, &monitorInfo) ||
-        !IntersectRect(&containedRect, &taskbarRect, &monitorInfo.rcMonitor) ||
-        !EqualRect(&containedRect, &taskbarRect) ||
-        GetDpiForMonitor(taskbarMonitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY) != S_OK) {
-        return 0;
-    }
-
-    return dpiX;
 }
 
 /**
