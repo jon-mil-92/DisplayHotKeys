@@ -275,12 +275,12 @@ public class DhkController implements IController {
     }
 
     /**
-     * Gets the application-lifetime display info overlay, which shows the applied settings of every connected display.
-     *
-     * @return The display info overlay
+     * Shows the display info panels on every display. The connected displays are updated first, so a display that just
+     * reconnected on another port gets its panel too.
      */
-    public DisplayInfoOverlayView getDisplayInfoOverlayView() {
-        return displayInfoOverlayView;
+    public void showDisplayInfoOverlay() {
+        settingsMgr.updateConnectedDisplays();
+        displayInfoOverlayView.show(model);
     }
 
     /**

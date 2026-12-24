@@ -28,12 +28,12 @@
 
 using namespace std;
 
+static vector<string> queryNormalizedSignatures();
+static vector<string> normalizeSignatures(const vector<string> &rawSignatures);
 static void runNotifierThread();
 static LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void invokeCallback(jmethodID methodId);
 static void processPotentialDisplayChange();
-static vector<string> queryNormalizedSignatures();
-static vector<string> normalizeSignatures(const vector<string> &rawSignatures);
 static chrono::steady_clock::time_point findNextCheckTime();
 static void stopNotifierThread(JNIEnv *env);
 
@@ -71,6 +71,12 @@ static constexpr long STABILIZATION_MS = 600;
 static JavaVM *jvm = nullptr;
 
 /**
+ * Normalized visible display signatures that nativeRecordDisplays recorded, which the next start compares against. Kept
+ * apart from lastNormalizedSignatures because the thread may still be using those while the displays are recorded.
+ */
+static vector<string> recordedSignatures;
+
+/**
  * Atomic flag indicating whether the message loop thread should continue running.
  */
 static atomic_bool notifierRunning(false);
@@ -94,6 +100,13 @@ static jmethodID onShellRestartMethodId = nullptr;
  * Cached method ID for the onWorkingAreaChange() callback; null when the method is unavailable.
  */
 static jmethodID onWorkingAreaChangeMethodId = nullptr;
+
+/**
+ * Last-known visible display signatures, normalized so they compare regardless of order. A signature covers the
+ * settings as well as the device path, so a real configuration change is detected even when the visible set is
+ * unchanged.
+ */
+static vector<string> lastNormalizedSignatures;
 
 /**
  * Thread that runs the Windows message loop and polling logic.
@@ -131,19 +144,13 @@ static chrono::steady_clock::time_point lastNotifyTime;
 static chrono::steady_clock::time_point lastPollTime;
 
 /**
- * Last-known visible display signatures, normalized so they compare regardless of order. A signature covers the
- * settings as well as the stable ID, so a real configuration change is detected even when the visible set is unchanged.
- */
-static vector<string> lastNormalizedSignatures;
-
-/**
  * Whether a detected signature change still awaits notification, so a configuration that settles back on the
  * last-notified state (a round trip) still notifies once instead of being suppressed as a repeat.
  */
 static bool notificationPending = false;
 
 /**
- * Timestamp of the last time the visible display ID set changed, used for stabilization logic.
+ * Timestamp of the last time the visible display signatures changed, used for stabilization logic.
  */
 static chrono::steady_clock::time_point lastStateChangeTime;
 
@@ -162,6 +169,26 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     jvm = vm;
 
     return JNI_VERSION_1_6;
+}
+
+/**
+ * Records the visible displays that the next start compares against. Called right before the displays are read, so a
+ * change after that read is reported even though the notifications only start later.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param cls
+ *            - The calling class
+ *
+ * @return Whether any display is visible
+ */
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_display_DisplayEventNotifier_nativeRecordDisplays(JNIEnv *env,
+                                                                                                     jclass cls) {
+    (void) env;
+    (void) cls;
+    recordedSignatures = queryNormalizedSignatures();
+
+    return recordedSignatures.empty() ? JNI_FALSE : JNI_TRUE;
 }
 
 /**
@@ -220,6 +247,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_display_DisplayEventNotifier_nati
     onShellRestartMethodId = shellRestartMethodId;
     onWorkingAreaChangeMethodId = workingAreaChangeMethodId;
 
+    // Taken over before the thread starts, so displays recorded for a later start never change what it compares against
+    lastNormalizedSignatures = recordedSignatures;
+
     notifierRunning.store(true);
     notifierThread = thread(runNotifierThread);
 }
@@ -258,6 +288,53 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
     vm->GetEnv((void **) &env, JNI_VERSION_1_6);
     stopNotifierThread(env);
     jvm = nullptr;
+}
+
+/**
+ * Queries the visible display signatures in their normalized form.
+ *
+ * @return The normalized signatures, or an empty list when they could not be queried
+ */
+static vector<string> queryNormalizedSignatures() {
+    try {
+        return normalizeSignatures(queryVisibleDisplaySignatures());
+    } catch (...) {
+        return {};
+    }
+}
+
+/**
+ * Normalizes a signature list by trimming whitespace from each entry and sorting the result so comparisons are
+ * order-insensitive.
+ *
+ * @param rawSignatures
+ *            - The signature strings to normalize (trim + sort)
+ *
+ * @return A new vector of the trimmed, sorted signatures
+ */
+static vector<string> normalizeSignatures(const vector<string> &rawSignatures) {
+    vector<string> normalizedSignatures;
+    normalizedSignatures.reserve(rawSignatures.size());
+
+    for (const string &signature : rawSignatures) {
+        // Compute the trim bounds and build each result once, avoiding a full copy plus front-erase shifting
+        size_t begin = 0;
+        size_t end = signature.size();
+
+        while (begin < end && isspace((unsigned char) signature[begin])) {
+            begin++;
+        }
+
+        while (end > begin && isspace((unsigned char) signature[end - 1])) {
+            end--;
+        }
+
+        normalizedSignatures.emplace_back(signature, begin, end - begin);
+    }
+
+    sort(normalizedSignatures.begin(), normalizedSignatures.end());
+
+    return normalizedSignatures;
 }
 
 /**
@@ -315,10 +392,8 @@ static void runNotifierThread() {
     lastNotifyTime = chrono::steady_clock::now() - chrono::milliseconds(DEBOUNCE_MS);
     lastPollTime = chrono::steady_clock::now() - chrono::milliseconds(POLL_INTERVAL_MS);
 
-    // Cache normalized initial state and avoid notifying on startup
-    lastNormalizedSignatures = queryNormalizedSignatures();
+    // The first check compares against the recorded displays, so nothing is reported when they are unchanged
     notificationPending = false;
-
     lastStateChangeTime = chrono::steady_clock::now();
 
     MSG message;
@@ -528,53 +603,6 @@ static void processPotentialDisplayChange() {
     invokeCallback(onNativeNotifyMethodId);
 
     notificationPending = false;
-}
-
-/**
- * Queries the visible display signatures in their normalized form.
- *
- * @return The normalized signatures, or an empty list when they could not be queried
- */
-static vector<string> queryNormalizedSignatures() {
-    try {
-        return normalizeSignatures(queryVisibleDisplaySignatures());
-    } catch (...) {
-        return {};
-    }
-}
-
-/**
- * Normalizes a signature list by trimming whitespace from each entry and sorting the result so comparisons are
- * order-insensitive.
- *
- * @param rawSignatures
- *            - The signature strings to normalize (trim + sort)
- *
- * @return A new vector of the trimmed, sorted signatures
- */
-static vector<string> normalizeSignatures(const vector<string> &rawSignatures) {
-    vector<string> normalizedSignatures;
-    normalizedSignatures.reserve(rawSignatures.size());
-
-    for (const string &signature : rawSignatures) {
-        // Compute the trim bounds and build each result once, avoiding a full copy plus front-erase shifting
-        size_t begin = 0;
-        size_t end = signature.size();
-
-        while (begin < end && isspace((unsigned char) signature[begin])) {
-            begin++;
-        }
-
-        while (end > begin && isspace((unsigned char) signature[end - 1])) {
-            end--;
-        }
-
-        normalizedSignatures.emplace_back(signature, begin, end - begin);
-    }
-
-    sort(normalizedSignatures.begin(), normalizedSignatures.end());
-
-    return normalizedSignatures;
 }
 
 /**

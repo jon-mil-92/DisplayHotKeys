@@ -9,6 +9,14 @@ extern "C" {
 #endif
 /*
  * Class:     com_dhk_display_DisplayEventNotifier
+ * Method:    nativeRecordDisplays
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_dhk_display_DisplayEventNotifier_nativeRecordDisplays
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_dhk_display_DisplayEventNotifier
  * Method:    nativeStart
  * Signature: ()V
  */

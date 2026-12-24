@@ -20,6 +20,7 @@
 #include <dxgi.h>
 #include <jni.h>
 #include <map>
+#include <string>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -27,9 +28,9 @@
 
 using namespace std;
 
-static wstring findGdiDeviceName(const string &stableId);
-static int findEnumDisplayDevicesIndex(const string &stableId);
-static vector<string> queryEnumDisplayDevicesIds();
+static wstring copyWideString(JNIEnv *env, jstring javaString);
+static wstring findGdiDeviceName(const wstring &devicePath);
+static int findEnumDisplayDevicesIndex(const wstring &devicePath);
 static vector<ModeInfo> queryOutputModes(const wstring &gdiDeviceName);
 static void collectOutputModes(IDXGIOutput *output, vector<ModeInfo> &modes);
 static void addCustomResolutionRefreshRates(vector<ModeInfo> &modes, map<long long, pair<int, int>> &canonicalRates);
@@ -37,7 +38,8 @@ static long long buildRateKey(int refreshNumerator, int refreshDenominator);
 static vector<ModeInfo> buildUniqueModes(const vector<ModeInfo> &modes,
                                          const map<long long, pair<int, int>> &canonicalRates);
 static jintArray newJavaIntArray(JNIEnv *env, const vector<int> &values);
-static vector<string> copyUtf8Strings(JNIEnv *env, jobjectArray strings);
+static jobjectArray newJavaStringArray(JNIEnv *env, const vector<wstring> &strings);
+static vector<wstring> copyWideStrings(JNIEnv *env, jobjectArray strings);
 static ActiveDisplaySettings readActiveDisplaySettings(const DISPLAYCONFIG_PATH_INFO &path,
                                                        const DISPLAYCONFIG_SOURCE_MODE &sourceMode,
                                                        const vector<DISPLAYCONFIG_MODE_INFO> &modes,
@@ -74,30 +76,21 @@ static constexpr UINT INITIAL_MODE_CAPACITY = 2048;
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
- * @param displayId
- *            - The stable display ID to enumerate modes for
+ * @param devicePath
+ *            - The device path of the display to enumerate modes for
  *
  * @return A flat int array of {width, height, refreshNumerator, refreshDenominator} per mode, an empty array if none,
  *         or null on unrecoverable native failure
  */
 JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes(JNIEnv *env, jobject obj,
-                                                                              jstring displayId) {
+                                                                              jstring devicePath) {
     (void) obj;
 
-    if (displayId == nullptr) {
+    if (devicePath == nullptr) {
         return nullptr;
     }
 
-    const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
-
-    if (displayIdChars == nullptr) {
-        return nullptr;
-    }
-
-    string stableId = displayIdChars;
-    env->ReleaseStringUTFChars(displayId, displayIdChars);
-
-    wstring gdiDeviceName = findGdiDeviceName(stableId);
+    wstring gdiDeviceName = findGdiDeviceName(copyWideString(env, devicePath));
     vector<ModeInfo> modes;
 
     if (!gdiDeviceName.empty()) {
@@ -125,82 +118,65 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes(JN
 }
 
 /**
- * Gets the orientation of each visible display, aligned index-for-index with queryVisibleDisplayIds so a display's
- * rotation matches its ID at the same index.
+ * Gets the device path, friendly name, output, Windows Display Settings number, and orientation of each visible display
+ * from a single query, so they always describe the same displays.
  *
  * @param env
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
  *
- * @return An int[] of orientation values (1 = Landscape, 2 = Portrait, etc.), in queryVisibleDisplayIds order
+ * @return An Object[] of a String[] of device paths, a String[] of names, an int[] of outputs, an int[] of numbers,
+ *         and an int[] of orientations (1 = Landscape, 2 = Portrait, etc.), in number order, or null on failure
  */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayOrientations(JNIEnv *env, jobject obj) {
+JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplays(JNIEnv *env, jobject obj) {
     (void) obj;
+    vector<wstring> devicePaths;
+    vector<wstring> displayNames;
+    vector<int> outputs;
+    vector<int> numbers;
+    vector<int> orientations;
 
-    return newJavaIntArray(env, queryVisibleDisplayOrientations());
-}
+    for (const VisibleDisplay &display : queryVisibleDisplays()) {
+        const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo = display.path.targetInfo;
 
-/**
- * Gets the stabilized IDs for visible displays.
- *
- * @param env
- *            - The JNI environment pointer
- * @param obj
- *            - The calling object instance
- *
- * @return A String[] of stable display IDs for visible displays
- */
-JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayIds(JNIEnv *env, jobject obj) {
-    (void) obj;
-    vector<string> visibleIds = queryVisibleDisplayIds();
-    jclass stringClass = env->FindClass("java/lang/String");
+        devicePaths.push_back(display.targetName.monitorDevicePath);
+        displayNames.push_back(display.targetName.monitorFriendlyDeviceName);
+        numbers.push_back(display.number);
+        orientations.push_back((int) targetInfo.rotation);
 
-    if (stringClass == nullptr) {
+        // An output is identified by its adapter's LUID and its target ID on that adapter
+        outputs.push_back((int) targetInfo.adapterId.LowPart);
+        outputs.push_back((int) targetInfo.adapterId.HighPart);
+        outputs.push_back((int) targetInfo.id);
+    }
+
+    jobjectArray javaDevicePaths = newJavaStringArray(env, devicePaths);
+    jobjectArray javaDisplayNames = newJavaStringArray(env, displayNames);
+
+    if (javaDevicePaths == nullptr || javaDisplayNames == nullptr) {
         return nullptr;
     }
 
-    jobjectArray displayIds = env->NewObjectArray((jsize) visibleIds.size(), stringClass, nullptr);
-    env->DeleteLocalRef(stringClass);
+    jclass objectClass = env->FindClass("java/lang/Object");
 
-    if (displayIds == nullptr) {
+    if (objectClass == nullptr) {
         return nullptr;
     }
 
-    for (jsize idIndex = 0; idIndex < (jsize) visibleIds.size(); idIndex++) {
-        jstring visibleId = env->NewStringUTF(visibleIds[idIndex].c_str());
+    jobjectArray visibleDisplays = env->NewObjectArray(5, objectClass, nullptr);
 
-        if (visibleId == nullptr) {
-            env->DeleteLocalRef(displayIds);
-            return nullptr;
-        }
-
-        env->SetObjectArrayElement(displayIds, idIndex, visibleId);
-        env->DeleteLocalRef(visibleId);
+    if (visibleDisplays == nullptr) {
+        return nullptr;
     }
 
-    return displayIds;
-}
+    env->SetObjectArrayElement(visibleDisplays, 0, javaDevicePaths);
+    env->SetObjectArrayElement(visibleDisplays, 1, javaDisplayNames);
+    env->SetObjectArrayElement(visibleDisplays, 2, newJavaIntArray(env, outputs));
+    env->SetObjectArrayElement(visibleDisplays, 3, newJavaIntArray(env, numbers));
+    env->SetObjectArrayElement(visibleDisplays, 4, newJavaIntArray(env, orientations));
 
-/**
- * Gets the Windows Display Settings number of each given visible display, index-for-index with the provided IDs. Taking
- * the IDs the caller already holds avoids re-querying them, and the numbers carry the gaps Windows leaves for
- * disconnected displays.
- *
- * @param env
- *            - The JNI environment pointer
- * @param obj
- *            - The calling object instance
- * @param visibleIds
- *            - The visible display IDs to number, typically from queryVisibleDisplayIds
- *
- * @return An int[] of Windows display numbers, index-for-index with visibleIds
- */
-JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayNumbers(JNIEnv *env, jobject obj,
-                                                                                       jobjectArray visibleIds) {
-    (void) obj;
-
-    return newJavaIntArray(env, queryVisibleDisplayNumbers(copyUtf8Strings(env, visibleIds)));
+    return visibleDisplays;
 }
 
 /**
@@ -255,22 +231,22 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiSca
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
- * @param displayIds
- *            - The stable IDs of the displays to read the active settings of
+ * @param devicePaths
+ *            - The device paths of the displays to read the active settings of
  *
  * @return An int[] of one active display settings record per given display, in the given order, or null on failure
  */
 JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySettings(JNIEnv *env, jobject obj,
-                                                                                       jobjectArray displayIds) {
+                                                                                       jobjectArray devicePaths) {
     (void) obj;
-    vector<string> ids = copyUtf8Strings(env, displayIds);
+    vector<wstring> requestedPaths = copyWideStrings(env, devicePaths);
 
     // A display without a visible active path keeps the all-zero settings each entry starts with
-    vector<ActiveDisplaySettings> activeSettings(ids.size());
+    vector<ActiveDisplaySettings> activeSettings(requestedPaths.size());
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
-    if (!ids.empty() && queryActiveDisplayConfig(paths, modes)) {
+    if (!requestedPaths.empty() && queryActiveDisplayConfig(paths, modes)) {
         // The persisted configuration holds the scaling mode that was set, which the active paths do not report
         DisplayConfig databaseConfig = queryDatabaseDisplayConfig();
 
@@ -281,16 +257,12 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
                 continue;
             }
 
-            // Resolve each visible path's ID once and match it to the requested IDs, avoiding a lookup per ID
-            string stableId = readStableId(path.targetInfo);
+            // Read each visible path's device path once and match it to the requested ones, avoiding a read per request
+            wstring visiblePath = readTargetName(path.targetInfo).monitorDevicePath;
 
-            if (stableId.empty()) {
-                continue;
-            }
-
-            for (size_t idIndex = 0; idIndex < ids.size(); idIndex++) {
-                if (ids[idIndex] == stableId) {
-                    activeSettings[idIndex] = readActiveDisplaySettings(path, *sourceMode, modes, databaseConfig);
+            for (size_t i = 0; i < requestedPaths.size(); i++) {
+                if (requestedPaths[i] == visiblePath) {
+                    activeSettings[i] = readActiveDisplaySettings(path, *sourceMode, modes, databaseConfig);
                 }
             }
         }
@@ -320,21 +292,42 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
 }
 
 /**
- * Finds the GDI device name (\\.\DISPLAYn) of the display with the given stable ID among the active paths, then in the
- * persisted configuration, and last among the GDI devices, so a display that is not on an active path is still found.
+ * Copies a string out of the virtual machine.
  *
- * @param stableId
- *            - The stable display ID to match
+ * @param env
+ *            - The JNI environment pointer
+ * @param javaString
+ *            - The string to copy
+ *
+ * @return The copied string, or an empty string when it is null
+ */
+static wstring copyWideString(JNIEnv *env, jstring javaString) {
+    if (javaString == nullptr) {
+        return wstring();
+    }
+
+    wstring copiedString((size_t) env->GetStringLength(javaString), L'\0');
+    env->GetStringRegion(javaString, 0, (jsize) copiedString.size(), reinterpret_cast<jchar *>(copiedString.data()));
+
+    return copiedString;
+}
+
+/**
+ * Finds the GDI device name (\\.\DISPLAYn) of a display among the active paths, then in the persisted configuration,
+ * and last among the GDI devices, so a display that is not on an active path is still found.
+ *
+ * @param devicePath
+ *            - The device path to match
  *
  * @return The display's GDI device name, or an empty string when the display is not found
  */
-static wstring findGdiDeviceName(const string &stableId) {
+static wstring findGdiDeviceName(const wstring &devicePath) {
     wstring gdiDeviceName;
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
     if (queryActiveDisplayConfig(paths, modes)) {
-        int pathIndex = findActivePathForDisplay(paths, stableId);
+        int pathIndex = findActivePathForDisplay(paths, devicePath);
 
         if (pathIndex >= 0) {
             gdiDeviceName = readGdiDeviceName(paths[pathIndex].sourceInfo);
@@ -346,7 +339,7 @@ static wstring findGdiDeviceName(const string &stableId) {
     }
 
     DisplayConfig databaseConfig = queryDatabaseDisplayConfig();
-    int databasePathIndex = findPathForDisplay(databaseConfig, stableId);
+    int databasePathIndex = findPathForDisplay(databaseConfig, devicePath);
 
     if (databasePathIndex >= 0) {
         gdiDeviceName = readGdiDeviceName(databaseConfig.pathInfoArray[databasePathIndex].sourceInfo);
@@ -359,7 +352,7 @@ static wstring findGdiDeviceName(const string &stableId) {
     DISPLAY_DEVICEW displayDevice = {};
     displayDevice.cb = sizeof(displayDevice);
 
-    if (EnumDisplayDevicesW(NULL, findEnumDisplayDevicesIndex(stableId), &displayDevice, 0) &&
+    if (EnumDisplayDevicesW(NULL, findEnumDisplayDevicesIndex(devicePath), &displayDevice, 0) &&
         (displayDevice.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) {
         gdiDeviceName = displayDevice.DeviceName;
     }
@@ -368,56 +361,29 @@ static wstring findGdiDeviceName(const string &stableId) {
 }
 
 /**
- * Gets the index of the given stable ID in the EnumDisplayDevices ID list.
+ * Finds the index EnumDisplayDevices lists the GDI device of the display with the given device path at.
  *
- * @param stableId
- *            - The stable display ID to locate
+ * @param devicePath
+ *            - The device path to match
  *
- * @return The index, or 0 if not found
+ * @return The index of the device, or 0 when the display is not found
  */
-static int findEnumDisplayDevicesIndex(const string &stableId) {
-    vector<string> displayIds = queryEnumDisplayDevicesIds();
+static int findEnumDisplayDevicesIndex(const wstring &devicePath) {
+    DISPLAY_DEVICEW adapterDevice = {};
+    adapterDevice.cb = sizeof(adapterDevice);
 
-    for (int idIndex = 0; idIndex < (int) displayIds.size(); idIndex++) {
-        const string &coreId = displayIds[idIndex];
+    for (int deviceIndex = 0; EnumDisplayDevicesW(NULL, deviceIndex, &adapterDevice, 0); deviceIndex++) {
+        DISPLAY_DEVICEW displayDevice = {};
+        displayDevice.cb = sizeof(displayDevice);
 
-        // EnumDisplayDevices IDs carry no friendly-name suffix, so match the core that precedes it
-        if (stableId.rfind(coreId, 0) == 0 && (stableId.size() == coreId.size() || stableId[coreId.size()] == '#')) {
-            return idIndex;
+        if ((adapterDevice.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) &&
+            EnumDisplayDevicesW(adapterDevice.DeviceName, 0, &displayDevice, EDD_GET_DEVICE_INTERFACE_NAME) &&
+            devicePath == displayDevice.DeviceID) {
+            return deviceIndex;
         }
     }
 
     return 0;
-}
-
-/**
- * Gets stable IDs for desktop-attached devices via EnumDisplayDevices.
- *
- * @return Stable display IDs for devices attached to the desktop
- */
-static vector<string> queryEnumDisplayDevicesIds() {
-    DISPLAY_DEVICE displayDevice;
-    SecureZeroMemory(&displayDevice, sizeof(DISPLAY_DEVICE));
-    displayDevice.cb = sizeof(displayDevice);
-
-    vector<string> displayIds;
-    UINT32 index = 0;
-
-    while (EnumDisplayDevices(NULL, index, &displayDevice, 0)) {
-        if (displayDevice.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) {
-            // The second call overwrites the structure that holds the device name, so pass it a copy
-            WCHAR deviceName[32];
-            lstrcpyW(deviceName, displayDevice.DeviceName);
-
-            EnumDisplayDevices(deviceName, 0, &displayDevice, EDD_GET_DEVICE_INTERFACE_NAME);
-
-            displayIds.push_back(buildStableDisplayId(displayDevice.DeviceID));
-        }
-
-        index++;
-    }
-
-    return displayIds;
 }
 
 /**
@@ -668,8 +634,48 @@ static jintArray newJavaIntArray(JNIEnv *env, const vector<int> &values) {
 }
 
 /**
- * Copies an array of strings from the virtual machine into UTF-8 strings, keeping a null element as an empty string so
- * every copied string stays at the same index as its source.
+ * Copies strings into a new String array for the virtual machine.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param strings
+ *            - The strings to copy
+ *
+ * @return The new String array, or null if it could not be allocated
+ */
+static jobjectArray newJavaStringArray(JNIEnv *env, const vector<wstring> &strings) {
+    jclass stringClass = env->FindClass("java/lang/String");
+
+    if (stringClass == nullptr) {
+        return nullptr;
+    }
+
+    jobjectArray javaStringArray = env->NewObjectArray((jsize) strings.size(), stringClass, nullptr);
+    env->DeleteLocalRef(stringClass);
+
+    if (javaStringArray == nullptr) {
+        return nullptr;
+    }
+
+    for (jsize i = 0; i < (jsize) strings.size(); i++) {
+        jstring javaString =
+            env->NewString(reinterpret_cast<const jchar *>(strings[i].c_str()), (jsize) strings[i].size());
+
+        if (javaString == nullptr) {
+            env->DeleteLocalRef(javaStringArray);
+            return nullptr;
+        }
+
+        env->SetObjectArrayElement(javaStringArray, i, javaString);
+        env->DeleteLocalRef(javaString);
+    }
+
+    return javaStringArray;
+}
+
+/**
+ * Copies an array of strings from the virtual machine, keeping a null element as an empty string so every copied string
+ * stays at the same index as its source.
  *
  * @param env
  *            - The JNI environment pointer
@@ -678,27 +684,18 @@ static jintArray newJavaIntArray(JNIEnv *env, const vector<int> &values) {
  *
  * @return The copied strings, or an empty list when there is nothing to copy
  */
-static vector<string> copyUtf8Strings(JNIEnv *env, jobjectArray strings) {
-    vector<string> copiedStrings;
+static vector<wstring> copyWideStrings(JNIEnv *env, jobjectArray strings) {
+    vector<wstring> copiedStrings;
     jsize stringCount = strings != nullptr ? env->GetArrayLength(strings) : 0;
     copiedStrings.reserve((size_t) stringCount);
 
     for (jsize i = 0; i < stringCount; i++) {
         jstring element = (jstring) env->GetObjectArrayElement(strings, i);
+        copiedStrings.push_back(copyWideString(env, element));
 
-        if (element == nullptr) {
-            copiedStrings.push_back("");
-            continue;
+        if (element != nullptr) {
+            env->DeleteLocalRef(element);
         }
-
-        const char *chars = env->GetStringUTFChars(element, nullptr);
-        copiedStrings.push_back(chars != nullptr ? chars : "");
-
-        if (chars != nullptr) {
-            env->ReleaseStringUTFChars(element, chars);
-        }
-
-        env->DeleteLocalRef(element);
     }
 
     return copiedStrings;

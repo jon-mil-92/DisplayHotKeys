@@ -19,8 +19,8 @@ import java.util.Objects;
 /**
  * The settings to apply to one display through {@link SetDisplay}, as one slot holds them.
  *
- * @param displayId
- *            - The stable ID of the display to apply the settings to
+ * @param devicePath
+ *            - The device path of the display to apply the settings to
  * @param width
  *            - The horizontal resolution to apply
  * @param height
@@ -39,12 +39,12 @@ import java.util.Objects;
  *
  * @author Jonathan R. Miller
  */
-public record DisplaySettingsRequest(String displayId, int width, int height, int refreshNumerator,
+public record DisplaySettingsRequest(String devicePath, int width, int height, int refreshNumerator,
         int refreshDenominator, int dpiScalePercentage, int scalingMode, int orientationMode) {
 
     @Override
     public boolean equals(Object object) {
-        return object instanceof DisplaySettingsRequest other && Objects.equals(displayId, other.displayId)
+        return object instanceof DisplaySettingsRequest other && Objects.equals(devicePath, other.devicePath)
                 && width == other.width && height == other.height && refreshNumerator == other.refreshNumerator
                 && refreshDenominator == other.refreshDenominator && dpiScalePercentage == other.dpiScalePercentage
                 && scalingMode == other.scalingMode && orientationMode == other.orientationMode;
@@ -52,7 +52,7 @@ public record DisplaySettingsRequest(String displayId, int width, int height, in
 
     @Override
     public int hashCode() {
-        int combinedHash = 31 + Objects.hashCode(displayId);
+        int combinedHash = 31 + Objects.hashCode(devicePath);
         combinedHash = 31 * combinedHash + width;
         combinedHash = 31 * combinedHash + height;
         combinedHash = 31 * combinedHash + refreshNumerator;

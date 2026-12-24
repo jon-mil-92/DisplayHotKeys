@@ -74,6 +74,13 @@ public class DisplayEventNotifier {
     }
 
     /**
+     * Defines a JNI function to record the visible displays that the notifier compares against once it starts.
+     *
+     * @return True if any display is visible, otherwise false
+     */
+    private static native boolean nativeRecordDisplays();
+
+    /**
      * Defines a JNI function to start the native display event notifier.
      */
     private native void nativeStart();
@@ -84,7 +91,17 @@ public class DisplayEventNotifier {
     private native void nativeStop();
 
     /**
-     * Start native display event notifications. Must be called after registering a listener.
+     * Records the visible displays that notifications started next compare against. Must be called right before the
+     * displays are read, so a display that connects after that read is noticed even before the notifications start.
+     *
+     * @return True if any display is visible, otherwise false
+     */
+    public static boolean recordDisplays() {
+        return nativeRecordDisplays();
+    }
+
+    /**
+     * Start native display event notifications. Must be called after recording the displays and registering a listener.
      */
     public void start() {
         nativeStart();

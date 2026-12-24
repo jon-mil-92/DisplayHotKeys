@@ -20,8 +20,8 @@ $manifest = Join-Path $distDir 'DisplayHotKeys.manifest'
 $icon = Join-Path $distDir 'dhk.ico'
 $resourceDir = Join-Path $distDir 'jpackage-resources'
 $launcherProperties = Join-Path $resourceDir 'DisplayHotKeys.properties'
-$dllNames = @('SetDisplay.dll', 'GetDisplay.dll', 'DisplayEventNotifier.dll', 'SystemTrayIcon.dll',
-    'NativeInputHook.dll', 'DisplayInfoOverlay.dll', 'WindowPlacement.dll')
+$dllNames = @('DisplayEventNotifier.dll', 'DisplayInfoOverlay.dll', 'GetDisplay.dll', 'NativeInputHook.dll',
+    'SetDisplay.dll', 'StableDisplayId.dll', 'SystemTrayIcon.dll', 'WindowPlacement.dll')
 $startLauncherName = 'DisplayHotKeysLauncher.exe'
 $startLauncher = Join-Path $distDir $startLauncherName
 $uninstallScript = Join-Path $distDir 'uninstall.bat'

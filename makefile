@@ -38,6 +38,7 @@ LAUNCHER_LDFLAGS = -static -mwindows -municode -s -Wl,--gc-sections
 clean:
 	rm -f jni/com_dhk_display_GetDisplay.h
 	rm -f jni/com_dhk_display_SetDisplay.h
+	rm -f jni/com_dhk_display_StableDisplayId.h
 	rm -f jni/com_dhk_display_DisplayEventNotifier.h
 	rm -f jni/com_dhk_tray_SystemTrayIcon.h
 	rm -f jni/com_dhk_input_NativeInputHook.h
@@ -47,6 +48,7 @@ clean:
 	rm -f *.dll
 	rm -f distribution/GetDisplay.dll
 	rm -f distribution/SetDisplay.dll
+	rm -f distribution/StableDisplayId.dll
 	rm -f distribution/DisplayEventNotifier.dll
 	rm -f distribution/SystemTrayIcon.dll
 	rm -f distribution/NativeInputHook.dll
@@ -65,6 +67,9 @@ header:
 	$(JAVAC) -h jni $(DISPLAY_DIR)/DisplaySettingsRequest.java $(DISPLAY_DIR)/SetDisplay.java
 	rm -f $(DISPLAY_DIR)/DisplaySettingsRequest.class
 	rm -f $(DISPLAY_DIR)/SetDisplay.class
+
+	$(JAVAC) -h jni $(DISPLAY_DIR)/StableDisplayId.java
+	rm -f $(DISPLAY_DIR)/StableDisplayId.class
 
 	# The notifier also reports shell restarts and working area changes, whose listeners live with the window code
 	$(JAVAC) -h jni $(DISPLAY_DIR)/DisplayChangeListener.java $(WINDOW_DIR)/ShellRestartListener.java \
@@ -102,6 +107,10 @@ dll:
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_SetDisplay.cpp jni/DisplayConfig.cpp jni/ArrangeDisplay.cpp \
 		SetDisplay.res.o -o SetDisplay.dll
 
+	$(WINDRES) $(RCFLAGS) jni/StableDisplayId.rc StableDisplayId.res.o
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_StableDisplayId.cpp jni/DisplayConfig.cpp \
+		StableDisplayId.res.o -o StableDisplayId.dll
+
 	$(WINDRES) $(RCFLAGS) jni/DisplayEventNotifier.rc DisplayEventNotifier.res.o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) jni/com_dhk_display_DisplayEventNotifier.cpp jni/DisplayConfig.cpp \
 		DisplayEventNotifier.res.o -o DisplayEventNotifier.dll
@@ -124,12 +133,12 @@ dll:
 		-L"$(JAVA_HOME)\lib" -ljawt -lshcore -o WindowPlacement.dll
 
 	# The resources are linked in by now, so drop the intermediates instead of leaving them in the project root
-	rm -f GetDisplay.res.o SetDisplay.res.o DisplayEventNotifier.res.o SystemTrayIcon.res.o NativeInputHook.res.o \
-		DisplayInfoOverlay.res.o WindowPlacement.res.o
+	rm -f GetDisplay.res.o SetDisplay.res.o StableDisplayId.res.o DisplayEventNotifier.res.o SystemTrayIcon.res.o \
+		NativeInputHook.res.o DisplayInfoOverlay.res.o WindowPlacement.res.o
 
 	mkdir -p distribution
-	cp -f GetDisplay.dll SetDisplay.dll DisplayEventNotifier.dll SystemTrayIcon.dll NativeInputHook.dll \
-		DisplayInfoOverlay.dll WindowPlacement.dll distribution/
+	cp -f GetDisplay.dll SetDisplay.dll StableDisplayId.dll DisplayEventNotifier.dll SystemTrayIcon.dll \
+		NativeInputHook.dll DisplayInfoOverlay.dll WindowPlacement.dll distribution/
 
 # Build the unelevated launcher that starts the elevated app through its scheduled task. The resource script embeds
 # the asInvoker manifest, so the launcher itself never triggers elevation

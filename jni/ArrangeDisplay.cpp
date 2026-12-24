@@ -15,7 +15,6 @@
 #include "ArrangeDisplay.h"
 #include "DisplayConfig.h"
 
-#include <string>
 #include <vector>
 #include <windows.h>
 
@@ -49,10 +48,10 @@ static const LONG ALIGNMENT_TOLERANCE_PX = 80;
 static const LONG GAP_TOLERANCE_PX = 20;
 
 /**
- * Captures the desktop rectangle (position and source size) of every active display, keyed by stable ID. Call before a
- * resolution or orientation change so the arrangement can be rebuilt around it.
+ * Captures the desktop rectangle (position and source size) of every active display, keyed by path target. Call before
+ * a resolution or orientation change so the arrangement can be rebuilt around it.
  *
- * @return The stable ID, source-mode position, and source-mode size of each active display
+ * @return The path target, source-mode position, and source-mode size of each active display
  */
 vector<DisplayRect> captureDisplayRects() {
     vector<DisplayRect> rects;
@@ -72,12 +71,6 @@ vector<DisplayRect> captureDisplayRects() {
             continue;
         }
 
-        string stableId = readStableId(path.targetInfo);
-
-        if (stableId.empty()) {
-            continue;
-        }
-
         const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIndex].sourceMode;
 
         // The source mode is always the unrotated native size, so swap by rotation to get the on-desktop footprint
@@ -85,7 +78,7 @@ vector<DisplayRect> captureDisplayRects() {
         LONG height = (LONG) source.height;
         toDesktopFootprint(path.targetInfo.rotation, width, height);
 
-        rects.push_back({stableId, source.position, (UINT32) width, (UINT32) height});
+        rects.push_back({path.targetInfo, source.position, (UINT32) width, (UINT32) height});
     }
 
     return rects;
@@ -204,7 +197,7 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
         const DisplayRect &savedRect = savedRects[displayIndex];
         ReflowRect &rect = layout[displayIndex];
 
-        rect.stableId = savedRect.stableId;
+        rect.targetInfo = savedRect.targetInfo;
         rect.oldLeft = savedRect.position.x;
         rect.oldTop = savedRect.position.y;
         rect.oldWidth = (LONG) savedRect.width;
@@ -218,7 +211,7 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
         rect.placed = false;
     }
 
-    // One pass over active paths: resolve each stable ID once, recording the matching display's new size and mode
+    // One pass over active paths: record the new size and mode of the display on each path's target
     for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
         int sourceModeIndex = findSourceModeIndex(path, modes);
 
@@ -226,7 +219,6 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
             continue;
         }
 
-        string stableId = readStableId(path.targetInfo);
         const DISPLAYCONFIG_SOURCE_MODE &source = modes[sourceModeIndex].sourceMode;
 
         // Compare footprints, not raw source sizes, so an orientation flip (which does not resize the source) registers
@@ -235,7 +227,7 @@ bool updateDisplayArrangement(const vector<DisplayRect> &savedRects, const vecto
         toDesktopFootprint(path.targetInfo.rotation, newWidth, newHeight);
 
         for (ReflowRect &rect : layout) {
-            if (rect.stableId != stableId) {
+            if (!isSameTarget(rect.targetInfo, path.targetInfo)) {
                 continue;
             }
 

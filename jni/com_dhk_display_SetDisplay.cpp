@@ -24,10 +24,10 @@
 
 using namespace std;
 
-static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, jobjectArray displayIds,
+static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, jobjectArray devicePaths,
                                                                   jintArray displaySettings);
-static string copyStableId(JNIEnv *env, jstring displayId);
-static int resolveDisplayIndex(const string &stableId);
+static wstring copyDevicePath(JNIEnv *env, jstring devicePath);
+static int resolveDisplayIndex(const wstring &devicePath);
 static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests,
                                        const vector<DisplayRect> &savedRects);
 static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation);
@@ -108,19 +108,19 @@ static const UINT32 SDC_SUPPLIED_APPLY_FLAGS = SDC_APPLY | SDC_USE_SUPPLIED_DISP
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
- * @param displayIds
- *            - The stable display IDs of the displays to modify
+ * @param devicePaths
+ *            - The device paths of the displays to modify
  * @param displaySettings
- *            - The settings of each display, DISPLAY_SETTING_COUNT values per display in displayIds order
+ *            - The settings of each display, DISPLAY_SETTING_COUNT values per display in devicePaths order
  */
-JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, jobject obj, jobjectArray displayIds,
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, jobject obj, jobjectArray devicePaths,
                                                                    jintArray displaySettings) {
     (void) obj;
 
     // Capture the arrangement before any change, so it can be reflowed around every display's new size
     vector<DisplayRect> savedRects = captureDisplayRects();
 
-    vector<DisplaySettingsRequest> requests = copyDisplaySettingsRequests(env, displayIds, displaySettings);
+    vector<DisplaySettingsRequest> requests = copyDisplaySettingsRequests(env, devicePaths, displaySettings);
 
     bool settingsMerged = applyMergedDisplaySettings(requests, savedRects);
 
@@ -161,24 +161,24 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, 
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
- * @param displayId
- *            - The stable display ID of the display to modify
+ * @param devicePath
+ *            - The device path of the display to modify
  * @param enableHdr
  *            - Whether to turn HDR on
  */
-JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setHdr(JNIEnv *env, jobject obj, jstring displayId,
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setHdr(JNIEnv *env, jobject obj, jstring devicePath,
                                                               jboolean enableHdr) {
     (void) obj;
-    string stableId = copyStableId(env, displayId);
+    wstring displayDevicePath = copyDevicePath(env, devicePath);
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
     // HDR belongs to the target an active path drives, so the display is found among the active paths
-    if (stableId.empty() || !queryActiveDisplayConfig(paths, modes)) {
+    if (displayDevicePath.empty() || !queryActiveDisplayConfig(paths, modes)) {
         return;
     }
 
-    int pathIndex = findActivePathForDisplay(paths, stableId);
+    int pathIndex = findActivePathForDisplay(paths, displayDevicePath);
 
     // A display that disappeared since the caller checked is skipped, never resolved to another display
     if (pathIndex < 0) {
@@ -195,21 +195,21 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setHdr(JNIEnv *env, jobje
  *            - The JNI environment pointer
  * @param obj
  *            - The calling object instance
- * @param displayId
- *            - The stable display ID of the display to modify
+ * @param devicePath
+ *            - The device path of the display to modify
  * @param dpiScalePercentage
  *            - The DPI scale percentage to apply
  */
-JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDpiScale(JNIEnv *env, jobject obj, jstring displayId,
+JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDpiScale(JNIEnv *env, jobject obj, jstring devicePath,
                                                                    jint dpiScalePercentage) {
     (void) obj;
-    string stableId = copyStableId(env, displayId);
+    wstring displayDevicePath = copyDevicePath(env, devicePath);
 
-    if (stableId.empty()) {
+    if (displayDevicePath.empty()) {
         return;
     }
 
-    int displayIndex = resolveDisplayIndex(stableId);
+    int displayIndex = resolveDisplayIndex(displayDevicePath);
 
     // A display that disappeared since the caller checked is skipped, never resolved to another display
     if (displayIndex < 0) {
@@ -220,27 +220,27 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDpiScale(JNIEnv *env, 
 }
 
 /**
- * Reads the requested settings of each display from the display IDs and their flat settings records, skipping a display
- * that is no longer in the persisted configuration.
+ * Reads the requested settings of each display from the device paths and their flat settings records, skipping a
+ * display that is no longer in the persisted configuration.
  *
  * @param env
  *            - The JNI environment pointer
- * @param displayIds
- *            - The stable display IDs of the displays to modify
+ * @param devicePaths
+ *            - The device paths of the displays to modify
  * @param displaySettings
- *            - The settings of each display, DISPLAY_SETTING_COUNT values per display in displayIds order
+ *            - The settings of each display, DISPLAY_SETTING_COUNT values per display in devicePaths order
  *
- * @return The requested settings of each display that can be modified, in displayIds order
+ * @return The requested settings of each display that can be modified, in devicePaths order
  */
-static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, jobjectArray displayIds,
+static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, jobjectArray devicePaths,
                                                                   jintArray displaySettings) {
     vector<DisplaySettingsRequest> requests;
 
-    if (displayIds == nullptr || displaySettings == nullptr) {
+    if (devicePaths == nullptr || displaySettings == nullptr) {
         return requests;
     }
 
-    jsize displayCount = env->GetArrayLength(displayIds);
+    jsize displayCount = env->GetArrayLength(devicePaths);
 
     if (env->GetArrayLength(displaySettings) != displayCount * DISPLAY_SETTING_COUNT) {
         return requests;
@@ -250,18 +250,18 @@ static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, j
     env->GetIntArrayRegion(displaySettings, 0, (jsize) settings.size(), settings.data());
 
     for (jsize requestIndex = 0; requestIndex < displayCount; requestIndex++) {
-        jstring displayId = (jstring) env->GetObjectArrayElement(displayIds, requestIndex);
-        string stableId = copyStableId(env, displayId);
+        jstring javaDevicePath = (jstring) env->GetObjectArrayElement(devicePaths, requestIndex);
+        wstring devicePath = copyDevicePath(env, javaDevicePath);
 
-        if (displayId != nullptr) {
-            env->DeleteLocalRef(displayId);
+        if (javaDevicePath != nullptr) {
+            env->DeleteLocalRef(javaDevicePath);
         }
 
-        if (stableId.empty()) {
+        if (devicePath.empty()) {
             continue;
         }
 
-        int displayIndex = resolveDisplayIndex(stableId);
+        int displayIndex = resolveDisplayIndex(devicePath);
 
         // A display that disappeared since the caller checked is skipped, never resolved to another display
         if (displayIndex < 0) {
@@ -271,7 +271,7 @@ static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, j
         const jint *record = settings.data() + (size_t) requestIndex * DISPLAY_SETTING_COUNT;
 
         DisplaySettingsRequest request = {};
-        request.stableId = stableId;
+        request.devicePath = devicePath;
         request.displayIndex = (UINT32) displayIndex;
         request.width = (UINT32) record[DISPLAY_SETTING_WIDTH];
         request.height = (UINT32) record[DISPLAY_SETTING_HEIGHT];
@@ -288,43 +288,37 @@ static vector<DisplaySettingsRequest> copyDisplaySettingsRequests(JNIEnv *env, j
 }
 
 /**
- * Copies a stable display ID out of the virtual machine, releasing the string's characters before returning.
+ * Copies a device path out of the virtual machine.
  *
  * @param env
  *            - The JNI environment pointer
- * @param displayId
- *            - The stable display ID to copy
+ * @param devicePath
+ *            - The device path to copy
  *
- * @return The stable display ID, or an empty string when the ID is null or its characters cannot be read
+ * @return The device path, or an empty string when it is null
  */
-static string copyStableId(JNIEnv *env, jstring displayId) {
-    if (displayId == nullptr) {
-        return "";
+static wstring copyDevicePath(JNIEnv *env, jstring devicePath) {
+    if (devicePath == nullptr) {
+        return wstring();
     }
 
-    const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
+    wstring copiedPath((size_t) env->GetStringLength(devicePath), L'\0');
+    env->GetStringRegion(devicePath, 0, (jsize) copiedPath.size(), reinterpret_cast<jchar *>(copiedPath.data()));
 
-    if (displayIdChars == nullptr) {
-        return "";
-    }
-
-    string stableId = displayIdChars;
-    env->ReleaseStringUTFChars(displayId, displayIdChars);
-
-    return stableId;
+    return copiedPath;
 }
 
 /**
- * Resolves a stable display ID to the index of its path in the persisted configuration (QDC_DATABASE_CURRENT), which
- * the orientation, settle wait, scaling, and DPI steps index into.
+ * Resolves a device path to the index of its display's path in the persisted configuration (QDC_DATABASE_CURRENT),
+ * which the orientation, settle wait, scaling, and DPI steps index into.
  *
- * @param stableId
- *            - The stable display ID to resolve
+ * @param devicePath
+ *            - The device path to resolve
  *
  * @return The path index, or -1 if the display is not in the persisted configuration
  */
-static int resolveDisplayIndex(const string &stableId) {
-    return findPathForDisplay(queryDatabaseDisplayConfig(), stableId);
+static int resolveDisplayIndex(const wstring &devicePath) {
+    return findPathForDisplay(queryDatabaseDisplayConfig(), devicePath);
 }
 
 /**
@@ -354,7 +348,7 @@ static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &req
     vector<UINT32> requestedSourceModeIndices;
 
     for (const DisplaySettingsRequest &request : requests) {
-        int pathIndex = findActivePathForDisplay(paths, request.stableId);
+        int pathIndex = findActivePathForDisplay(paths, request.devicePath);
 
         if (pathIndex < 0) {
             return false;
@@ -598,7 +592,7 @@ static bool applyCcdSourceMode(const DisplaySettingsRequest &request) {
         return false;
     }
 
-    int pathIndex = findActivePathForDisplay(paths, request.stableId);
+    int pathIndex = findActivePathForDisplay(paths, request.devicePath);
 
     if (pathIndex < 0) {
         return false;

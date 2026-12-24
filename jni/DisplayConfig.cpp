@@ -15,7 +15,6 @@
 #include "DisplayConfig.h"
 
 #include <algorithm>
-#include <cctype>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,23 +22,20 @@
 
 using namespace std;
 
-static vector<VisibleDisplay> queryOrderedVisibleDisplays();
-static vector<VisibleDisplay> queryVisibleDisplays();
 static vector<VisibleDisplay> queryVisibleDisplaysWithFlags(UINT32 flags);
 static bool queryPathsAndModes(UINT32 flags, vector<DISPLAYCONFIG_PATH_INFO> &paths,
                                vector<DISPLAYCONFIG_MODE_INFO> &modes);
+static vector<AdapterTargets> queryAdapterTargets();
 static long long toAdapterKey(const LUID &adapterId);
-static vector<DISPLAYCONFIG_PATH_INFO> queryAllPaths();
+static bool isInternalOutput(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology);
+static void sortTargetPaths(vector<DISPLAYCONFIG_PATH_INFO> &targetPaths, size_t startIndex, size_t pathCount);
 static bool isNumberedBefore(const DISPLAYCONFIG_PATH_TARGET_INFO &firstTarget,
-                             const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget,
-                             const vector<DISPLAYCONFIG_PATH_INFO> &allPaths);
-static bool hasInternalOutput(long long adapterKey, const vector<DISPLAYCONFIG_PATH_INFO> &allPaths);
+                             const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget);
 static int toOutputPriority(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology);
-static vector<DISPLAYCONFIG_PATH_TARGET_INFO> queryNumberedTargets();
-static bool isSameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &firstTarget,
-                         const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget);
-static string buildDisplaySignature(const VisibleDisplay &display, const DisplayConfig &databaseConfig,
-                                    const vector<DISPLAYCONFIG_PATH_TARGET_INFO> &numberedTargets);
+static UINT32 toConnectorType(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology);
+static int findTargetNumber(const vector<DISPLAYCONFIG_PATH_TARGET_INFO> &numberedTargets,
+                            const DISPLAYCONFIG_PATH_TARGET_INFO &target);
+static string buildDisplaySignature(const VisibleDisplay &display, const DisplayConfig &databaseConfig);
 
 /**
  * Number of connector types that have their own entry in OUTPUT_PRIORITIES.
@@ -54,7 +50,7 @@ static constexpr int OUTPUT_PRIORITIES[OUTPUT_PRIORITY_COUNT] = {9, 12, 15, 10, 
 
 /**
  * Rank Windows Display Settings gives a connector type whose value is past the end of OUTPUT_PRIORITIES. Wireless, USB,
- * and virtual displays all share it, so the target ID decides the order among them.
+ * and virtual displays all share it, so the order among them also depends on how Windows sorts.
  */
 static constexpr int DEFAULT_OUTPUT_PRIORITY = 11;
 
@@ -98,55 +94,40 @@ DisplayConfig queryDatabaseDisplayConfig() {
 }
 
 /**
- * Gets stable IDs for the currently visible displays via QDC_ONLY_ACTIVE_PATHS, falling back to QDC_DATABASE_CURRENT.
- * Displays are ordered the way Windows Display Settings numbers them.
+ * Queries the visible displays with their Windows Display Settings numbers, which rank every connected display whether
+ * or not it is turned on. The visible displays are numbered from 1 without gaps when Windows leaves one unranked.
  *
- * @return Stable display IDs for the currently visible displays
+ * @return The currently visible displays, in Windows number order
  */
-vector<string> queryVisibleDisplayIds() {
-    vector<string> displayIds;
-
-    for (const VisibleDisplay &display : queryOrderedVisibleDisplays()) {
-        displayIds.push_back(display.stableId);
-    }
-
-    return displayIds;
-}
-
-/**
- * Queries the visible displays in the order Windows Display Settings numbers them.
- *
- * @return The visible displays, in Windows number order
- */
-static vector<VisibleDisplay> queryOrderedVisibleDisplays() {
-    vector<VisibleDisplay> displays = queryVisibleDisplays();
-    vector<DISPLAYCONFIG_PATH_INFO> allPaths;
-
-    // Only comparing displays on different adapters needs every path, so a single adapter skips that slower query
-    for (const VisibleDisplay &display : displays) {
-        if (toAdapterKey(display.path.targetInfo.adapterId) != toAdapterKey(displays[0].path.targetInfo.adapterId)) {
-            allPaths = queryAllPaths();
-            break;
-        }
-    }
-
-    sort(displays.begin(), displays.end(), [&allPaths](const VisibleDisplay &first, const VisibleDisplay &second) {
-        return isNumberedBefore(first.path.targetInfo, second.path.targetInfo, allPaths);
-    });
-
-    return displays;
-}
-
-/**
- * Queries the visible displays via QDC_ONLY_ACTIVE_PATHS, falling back to QDC_DATABASE_CURRENT when none are found.
- *
- * @return The visible displays, in no particular order
- */
-static vector<VisibleDisplay> queryVisibleDisplays() {
+vector<VisibleDisplay> queryVisibleDisplays() {
     vector<VisibleDisplay> displays = queryVisibleDisplaysWithFlags(QDC_ONLY_ACTIVE_PATHS);
 
     if (displays.empty()) {
         displays = queryVisibleDisplaysWithFlags(QDC_DATABASE_CURRENT);
+    }
+
+    vector<DISPLAYCONFIG_PATH_TARGET_INFO> numberedTargets = queryNumberedTargets();
+    bool everyDisplayNumbered = true;
+
+    for (VisibleDisplay &display : displays) {
+        display.number = findTargetNumber(numberedTargets, display.path.targetInfo);
+        everyDisplayNumbered &= display.number != 0;
+    }
+
+    if (everyDisplayNumbered) {
+        sort(displays.begin(), displays.end(),
+             [](const VisibleDisplay &first, const VisibleDisplay &second) { return first.number < second.number; });
+
+        return displays;
+    }
+
+    // Without a complete ranking, the displays can only be compared with each other
+    stable_sort(displays.begin(), displays.end(), [](const VisibleDisplay &first, const VisibleDisplay &second) {
+        return isNumberedBefore(first.path.targetInfo, second.path.targetInfo);
+    });
+
+    for (size_t displayIndex = 0; displayIndex < displays.size(); displayIndex++) {
+        displays[displayIndex].number = (int) displayIndex + 1;
     }
 
     return displays;
@@ -176,12 +157,15 @@ static vector<VisibleDisplay> queryVisibleDisplaysWithFlags(UINT32 flags) {
             continue;
         }
 
-        string stableId = readStableId(path.targetInfo);
+        DISPLAYCONFIG_TARGET_DEVICE_NAME targetName = readTargetName(path.targetInfo);
 
-        if (!stableId.empty()) {
-            DISPLAYCONFIG_RATIONAL refreshRate = readRefreshRate(path, modes.data(), (UINT32) modes.size());
-            displays.push_back({path, *sourceMode, refreshRate, stableId});
+        // A display that Windows reports neither a device path nor a name for cannot be told apart from any other
+        if (targetName.monitorDevicePath[0] == L'\0' && targetName.monitorFriendlyDeviceName[0] == L'\0') {
+            continue;
         }
+
+        DISPLAYCONFIG_RATIONAL refreshRate = readRefreshRate(path, modes.data(), (UINT32) modes.size());
+        displays.push_back({path, *sourceMode, refreshRate, targetName, 0});
     }
 
     return displays;
@@ -230,6 +214,73 @@ static bool queryPathsAndModes(UINT32 flags, vector<DISPLAYCONFIG_PATH_INFO> &pa
 }
 
 /**
+ * Queries the targets that Windows Display Settings numbers, which are those with a connected display whether or not it
+ * is turned on. A target's 1-based position is the number shown for its display.
+ *
+ * @return The target of each connected display, in Windows number order
+ */
+vector<DISPLAYCONFIG_PATH_TARGET_INFO> queryNumberedTargets() {
+    vector<DISPLAYCONFIG_PATH_TARGET_INFO> numberedTargets;
+
+    for (AdapterTargets &adapter : queryAdapterTargets()) {
+        // Targets with nothing connected are sorted too, since they can affect the order of the others
+        sortTargetPaths(adapter.targetPaths, 0, adapter.targetPaths.size());
+
+        for (const DISPLAYCONFIG_PATH_INFO &path : adapter.targetPaths) {
+            if (path.targetInfo.targetAvailable || (path.flags & DISPLAYCONFIG_PATH_ACTIVE) != 0) {
+                numberedTargets.push_back(path.targetInfo);
+            }
+        }
+    }
+
+    return numberedTargets;
+}
+
+/**
+ * Queries every target of every adapter (QDC_ALL_PATHS). Adapters with an output for a built-in display come first,
+ * then adapters go by LUID, which is the order Windows Display Settings numbers them in.
+ *
+ * @return The targets of each adapter in the order Windows reports them, or an empty list on failure
+ */
+static vector<AdapterTargets> queryAdapterTargets() {
+    vector<AdapterTargets> adapters;
+    vector<DISPLAYCONFIG_PATH_INFO> paths;
+    vector<DISPLAYCONFIG_MODE_INFO> modes;
+
+    if (!queryPathsAndModes(QDC_ALL_PATHS, paths, modes)) {
+        return adapters;
+    }
+
+    for (const DISPLAYCONFIG_PATH_INFO &path : paths) {
+        const DISPLAYCONFIG_PATH_TARGET_INFO &target = path.targetInfo;
+        long long adapterKey = toAdapterKey(target.adapterId);
+        auto adapter = find_if(adapters.begin(), adapters.end(),
+                               [adapterKey](const AdapterTargets &added) { return added.adapterKey == adapterKey; });
+
+        if (adapter == adapters.end()) {
+            adapter = adapters.insert(adapters.end(), {adapterKey, false, {}});
+        }
+
+        // Every source has its own path to a target, so keep only the first path to each one
+        bool alreadyAdded =
+            any_of(adapter->targetPaths.begin(), adapter->targetPaths.end(),
+                   [&target](const DISPLAYCONFIG_PATH_INFO &added) { return added.targetInfo.id == target.id; });
+
+        if (!alreadyAdded) {
+            adapter->targetPaths.push_back(path);
+            adapter->internalOutputFound |= isInternalOutput(target.outputTechnology);
+        }
+    }
+
+    sort(adapters.begin(), adapters.end(), [](const AdapterTargets &first, const AdapterTargets &second) {
+        return first.internalOutputFound != second.internalOutputFound ? first.internalOutputFound
+                                                                       : first.adapterKey < second.adapterKey;
+    });
+
+    return adapters;
+}
+
+/**
  * Packs an adapter LUID into one integer that compares in the order Windows sorts adapter LUIDs.
  *
  * @param adapterId
@@ -242,79 +293,77 @@ static long long toAdapterKey(const LUID &adapterId) {
 }
 
 /**
- * Queries every possible display path (QDC_ALL_PATHS), including those of connected displays that are turned off and of
- * outputs with nothing connected.
+ * Checks whether an output is one that Windows Display Settings counts as built in, which leaves out LVDS.
  *
- * @return Every possible display path, or an empty list on failure
+ * @param outputTechnology
+ *            - The output technology to check
+ *
+ * @return Whether the output is for a built-in display
  */
-static vector<DISPLAYCONFIG_PATH_INFO> queryAllPaths() {
-    vector<DISPLAYCONFIG_PATH_INFO> paths;
-    vector<DISPLAYCONFIG_MODE_INFO> modes;
-
-    if (!queryPathsAndModes(QDC_ALL_PATHS, paths, modes)) {
-        return {};
-    }
-
-    return paths;
+static bool isInternalOutput(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology) {
+    return outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL ||
+           outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED ||
+           outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
 }
 
 /**
- * Checks whether Windows Display Settings numbers one target before another. An adapter with an output for a built-in
- * display comes first, then adapters go by LUID, and the targets of one adapter go by connector type, then by ID.
+ * Sorts a range of one adapter's targets with the same merge sort as Windows Display Settings. The steps must match,
+ * because different connector types that share a rank compare inconsistently and end up wherever the steps leave them.
+ *
+ * @param targetPaths
+ *            - The paths to the adapter's targets, sorted in place
+ * @param startIndex
+ *            - The index of the first path to sort
+ * @param pathCount
+ *            - The number of paths to sort
+ */
+static void sortTargetPaths(vector<DISPLAYCONFIG_PATH_INFO> &targetPaths, size_t startIndex, size_t pathCount) {
+    if (pathCount < 2) {
+        return;
+    }
+
+    // An odd path goes to the right half
+    size_t leftCount = pathCount / 2;
+    size_t rightIndex = startIndex + leftCount;
+    size_t endIndex = startIndex + pathCount;
+
+    sortTargetPaths(targetPaths, startIndex, leftCount);
+    sortTargetPaths(targetPaths, rightIndex, pathCount - leftCount);
+
+    vector<DISPLAYCONFIG_PATH_INFO> leftPaths(targetPaths.begin() + startIndex, targetPaths.begin() + rightIndex);
+    size_t mergedIndex = startIndex;
+
+    // The right path goes first unless the left one compares as before it, and leftover right paths are in place
+    for (size_t leftIndex = 0; leftIndex < leftCount; mergedIndex++) {
+        if (rightIndex == endIndex ||
+            isNumberedBefore(leftPaths[leftIndex].targetInfo, targetPaths[rightIndex].targetInfo)) {
+            targetPaths[mergedIndex] = leftPaths[leftIndex];
+            leftIndex++;
+        } else {
+            targetPaths[mergedIndex] = targetPaths[rightIndex];
+            rightIndex++;
+        }
+    }
+}
+
+/**
+ * Compares two targets of one adapter the way Windows Display Settings does, by connector rank and then by ID. Two
+ * different connector types that share a rank are never before each other, so only sortTargetPaths may order those.
  *
  * @param firstTarget
  *            - The target to check
  * @param secondTarget
  *            - The target to compare it with
- * @param allPaths
- *            - Every possible display path, which is only read when the targets are on different adapters
  *
- * @return Whether the first target is numbered before the second
+ * @return Whether the first target compares as numbered before the second
  */
 static bool isNumberedBefore(const DISPLAYCONFIG_PATH_TARGET_INFO &firstTarget,
-                             const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget,
-                             const vector<DISPLAYCONFIG_PATH_INFO> &allPaths) {
-    long long firstAdapterKey = toAdapterKey(firstTarget.adapterId);
-    long long secondAdapterKey = toAdapterKey(secondTarget.adapterId);
-
-    if (firstAdapterKey != secondAdapterKey) {
-        bool firstInternal = hasInternalOutput(firstAdapterKey, allPaths);
-        bool secondInternal = hasInternalOutput(secondAdapterKey, allPaths);
-
-        return firstInternal != secondInternal ? firstInternal : firstAdapterKey < secondAdapterKey;
+                             const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget) {
+    if (firstTarget.outputTechnology == secondTarget.outputTechnology) {
+        return firstTarget.id < secondTarget.id;
     }
 
-    int firstPriority = toOutputPriority(firstTarget.outputTechnology);
-    int secondPriority = toOutputPriority(secondTarget.outputTechnology);
-
-    return firstPriority != secondPriority ? firstPriority < secondPriority : firstTarget.id < secondTarget.id;
-}
-
-/**
- * Checks whether an adapter has an output for a built-in display, whether or not that display is turned on.
- *
- * @param adapterKey
- *            - The packed LUID of the adapter, from toAdapterKey
- * @param allPaths
- *            - Every possible display path, from queryAllPaths
- *
- * @return Whether the adapter has an output for a built-in display
- */
-static bool hasInternalOutput(long long adapterKey, const vector<DISPLAYCONFIG_PATH_INFO> &allPaths) {
-    for (const DISPLAYCONFIG_PATH_INFO &path : allPaths) {
-        DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology = path.targetInfo.outputTechnology;
-
-        // These are the only connector types Windows Display Settings counts as built in, which leaves out LVDS
-        bool internalOutput = outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL ||
-                              outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED ||
-                              outputTechnology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
-
-        if (internalOutput && toAdapterKey(path.targetInfo.adapterId) == adapterKey) {
-            return true;
-        }
-    }
-
-    return false;
+    return toOutputPriority(firstTarget.outputTechnology) < toOutputPriority(secondTarget.outputTechnology);
 }
 
 /**
@@ -326,100 +375,44 @@ static bool hasInternalOutput(long long adapterKey, const vector<DISPLAYCONFIG_P
  * @return The rank of the connector type, where a lower rank is numbered first
  */
 static int toOutputPriority(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology) {
-    // The internal flag is the top bit, and the connector type is held in the bits that remain
-    UINT32 internalFlag = (UINT32) DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL;
-    UINT32 connectorType = (UINT32) outputTechnology & ~internalFlag;
-    bool external = ((UINT32) outputTechnology & internalFlag) == 0;
+    UINT32 connectorType = toConnectorType(outputTechnology);
+    bool external = connectorType == (UINT32) outputTechnology;
     int priority = connectorType < OUTPUT_PRIORITY_COUNT ? OUTPUT_PRIORITIES[connectorType] : DEFAULT_OUTPUT_PRIORITY;
 
     return external ? priority + EXTERNAL_OUTPUT_PRIORITY_OFFSET : priority;
 }
 
 /**
- * Gets each visible display's orientation, in the same order and with the same visibility filtering as
- * queryVisibleDisplayIds, so the returned rotation at a given index belongs to that same visible display.
+ * Converts an output technology to its connector type, which is the value without the internal flag in its top bit.
  *
- * @return The rotation of each visible display, aligned index-for-index with queryVisibleDisplayIds
+ * @param outputTechnology
+ *            - The output technology to convert
+ *
+ * @return The connector type
  */
-vector<int> queryVisibleDisplayOrientations() {
-    vector<int> rotations;
-
-    for (const VisibleDisplay &display : queryOrderedVisibleDisplays()) {
-        rotations.push_back((int) display.path.targetInfo.rotation);
-    }
-
-    return rotations;
+static UINT32 toConnectorType(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY outputTechnology) {
+    return (UINT32) outputTechnology & ~(UINT32) DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL;
 }
 
 /**
- * Gets the Windows Display Settings number of each given visible display, which is its rank among the connected
- * displays whether or not they are turned on. The caller passes the visible IDs so they are not queried again. Falls
- * back to a compact 1..N whenever a visible display is missing from the ranking.
+ * Finds the number Windows Display Settings shows for the display on the given target.
  *
- * @param visibleIds
- *            - The visible display IDs to number, typically from queryVisibleDisplayIds
+ * @param numberedTargets
+ *            - The target of each connected display in Windows number order, from queryNumberedTargets
+ * @param target
+ *            - The target to find
  *
- * @return The Windows display number of each given visible display, index-for-index with visibleIds
+ * @return The 1-based display number, or 0 when the target has none
  */
-vector<int> queryVisibleDisplayNumbers(const vector<string> &visibleIds) {
-    vector<DISPLAYCONFIG_PATH_TARGET_INFO> numberedTargets = queryNumberedTargets();
-    vector<int> numbers(visibleIds.size(), 0);
-    size_t numberedCount = 0;
-
-    // Stop as soon as every display has its number, so the remaining targets cost no ID lookup
-    for (size_t rank = 0; rank < numberedTargets.size() && numberedCount < visibleIds.size(); rank++) {
-        string stableId = readStableId(numberedTargets[rank]);
-
-        for (size_t displayIndex = 0; displayIndex < visibleIds.size(); displayIndex++) {
-            if (numbers[displayIndex] == 0 && visibleIds[displayIndex] == stableId) {
-                numbers[displayIndex] = (int) rank + 1;
-                numberedCount++;
-            }
+static int findTargetNumber(const vector<DISPLAYCONFIG_PATH_TARGET_INFO> &numberedTargets,
+                            const DISPLAYCONFIG_PATH_TARGET_INFO &target) {
+    for (size_t rank = 0; rank < numberedTargets.size(); rank++) {
+        if (isSameTarget(numberedTargets[rank], target)) {
+            return (int) rank + 1;
         }
     }
 
-    if (numberedCount < visibleIds.size()) {
-        for (size_t displayIndex = 0; displayIndex < numbers.size(); displayIndex++) {
-            numbers[displayIndex] = (int) displayIndex + 1;
-        }
-    }
-
-    return numbers;
-}
-
-/**
- * Queries the targets that Windows Display Settings numbers, which are those with a connected display whether or not it
- * is turned on. A target's 1-based position is the number shown for its display.
- *
- * @return The target of each connected display, in Windows number order
- */
-static vector<DISPLAYCONFIG_PATH_TARGET_INFO> queryNumberedTargets() {
-    vector<DISPLAYCONFIG_PATH_INFO> allPaths = queryAllPaths();
-    vector<DISPLAYCONFIG_PATH_TARGET_INFO> numberedTargets;
-
-    for (const DISPLAYCONFIG_PATH_INFO &path : allPaths) {
-        const DISPLAYCONFIG_PATH_TARGET_INFO &target = path.targetInfo;
-
-        if (!target.targetAvailable && (path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0) {
-            continue;
-        }
-
-        // Every source has its own path to a target, so keep each target only once
-        bool alreadyAdded =
-            any_of(numberedTargets.begin(), numberedTargets.end(),
-                   [&target](const DISPLAYCONFIG_PATH_TARGET_INFO &added) { return isSameTarget(added, target); });
-
-        if (!alreadyAdded) {
-            numberedTargets.push_back(target);
-        }
-    }
-
-    sort(numberedTargets.begin(), numberedTargets.end(),
-         [&allPaths](const DISPLAYCONFIG_PATH_TARGET_INFO &first, const DISPLAYCONFIG_PATH_TARGET_INFO &second) {
-             return isNumberedBefore(first, second, allPaths);
-         });
-
-    return numberedTargets;
+    return 0;
 }
 
 /**
@@ -432,52 +425,48 @@ static vector<DISPLAYCONFIG_PATH_TARGET_INFO> queryNumberedTargets() {
  *
  * @return Whether both are the same output
  */
-static bool isSameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &firstTarget,
-                         const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget) {
+bool isSameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &firstTarget,
+                  const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget) {
     return firstTarget.id == secondTarget.id &&
            toAdapterKey(firstTarget.adapterId) == toAdapterKey(secondTarget.adapterId);
 }
 
 /**
- * Gets a per-display signature (stable ID plus source resolution, refresh rate, DPI scale index, persisted scaling
- * mode, rotation, position, and Windows display number) for each visible display, so a change to any of them is
+ * Gets a per-display signature (device path and name plus source resolution, refresh rate, DPI scale index, persisted
+ * scaling mode, rotation, position, and Windows display number) for each visible display, so a change to any of them is
  * detectable even when the visible set is unchanged.
  *
  * @return Signatures for the currently visible displays, in no particular order
  */
 vector<string> queryVisibleDisplaySignatures() {
-    vector<VisibleDisplay> displays = queryVisibleDisplays();
     DisplayConfig databaseConfig = queryDatabaseDisplayConfig();
-    vector<DISPLAYCONFIG_PATH_TARGET_INFO> numberedTargets = queryNumberedTargets();
     vector<string> signatures;
 
-    for (const VisibleDisplay &display : displays) {
-        signatures.push_back(buildDisplaySignature(display, databaseConfig, numberedTargets));
+    for (const VisibleDisplay &display : queryVisibleDisplays()) {
+        signatures.push_back(buildDisplaySignature(display, databaseConfig));
     }
 
     return signatures;
 }
 
 /**
- * Builds the signature of a visible display, which starts with its stable ID and differs whenever one of its settings,
- * its position, or its Windows display number does.
+ * Builds the signature of a visible display, which starts with its device path and name and differs whenever one of
+ * its settings, its position, or its Windows display number does.
  *
  * @param display
  *            - The visible display to describe
  * @param databaseConfig
  *            - The persisted display configuration, which holds the scaling mode that was set
- * @param numberedTargets
- *            - The target of each connected display in Windows number order, from queryNumberedTargets
  *
  * @return The signature of the display
  */
-static string buildDisplaySignature(const VisibleDisplay &display, const DisplayConfig &databaseConfig,
-                                    const vector<DISPLAYCONFIG_PATH_TARGET_INFO> &numberedTargets) {
+static string buildDisplaySignature(const VisibleDisplay &display, const DisplayConfig &databaseConfig) {
     const DISPLAYCONFIG_PATH_SOURCE_INFO &source = display.path.sourceInfo;
     const DISPLAYCONFIG_PATH_TARGET_INFO &target = display.path.targetInfo;
     const DISPLAYCONFIG_SOURCE_MODE &sourceMode = display.sourceMode;
 
-    string signature = display.stableId;
+    string signature = toUtf8String(display.targetName.monitorDevicePath);
+    signature += "|" + toUtf8String(display.targetName.monitorFriendlyDeviceName);
     signature += "|" + to_string(sourceMode.width) + "x" + to_string(sourceMode.height);
     signature += "|f" + to_string(display.refreshRate.Numerator) + "/" + to_string(display.refreshRate.Denominator);
 
@@ -496,13 +485,7 @@ static string buildDisplaySignature(const VisibleDisplay &display, const Display
     signature += "|" + to_string(sourceMode.position.x) + "," + to_string(sourceMode.position.y);
 
     // Connecting or unplugging a display that is turned off can renumber this one without changing anything else
-    size_t rank = 0;
-
-    while (rank < numberedTargets.size() && !isSameTarget(numberedTargets[rank], target)) {
-        rank++;
-    }
-
-    signature += "|n" + to_string(rank < numberedTargets.size() ? rank + 1 : 0);
+    signature += "|n" + to_string(display.number);
 
     return signature;
 }
@@ -539,19 +522,19 @@ const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_
 }
 
 /**
- * Finds the path that drives the display with the given stable ID in a queried display configuration, so the index is
+ * Finds the path that drives the display with the given device path in a queried display configuration, so the index is
  * valid for that configuration's own path array.
  *
  * @param displayConfig
  *            - The display configuration to search
- * @param stableId
- *            - The stable display ID to match
+ * @param devicePath
+ *            - The device path to match
  *
  * @return The index of the first matching path, or -1 if no path drives the display
  */
-int findPathForDisplay(const DisplayConfig &displayConfig, const string &stableId) {
+int findPathForDisplay(const DisplayConfig &displayConfig, const wstring &devicePath) {
     for (UINT32 i = 0; i < displayConfig.numPathInfoArrayElements; i++) {
-        if (readStableId(displayConfig.pathInfoArray[i].targetInfo) == stableId) {
+        if (devicePath == readTargetName(displayConfig.pathInfoArray[i].targetInfo).monitorDevicePath) {
             return (int) i;
         }
     }
@@ -560,76 +543,25 @@ int findPathForDisplay(const DisplayConfig &displayConfig, const string &stableI
 }
 
 /**
- * Builds a compact, stable display ID from a display's device path and its friendly name. Strips the constant
- * device-interface boilerplate, the volatile connection UID, and the trailing GUID so the ID survives instance
- * changes, then appends the sanitized friendly name so displays sharing a device-path prefix stay distinct.
+ * Reads the device path and the friendly name of the display on a path target.
  *
- * @param monitorDevicePath
- *            - The raw device path from DisplayConfigGetDeviceInfo
- * @param friendlyName
- *            - The display/client name from DISPLAYCONFIG_TARGET_DEVICE_NAME, or empty when unavailable
+ * @param targetInfo
+ *            - The path target to read
  *
- * @return A normalized, stable display ID
+ * @return The target's device name, whose device path and friendly name are empty when they could not be read
  */
-string buildStableDisplayId(const wstring &monitorDevicePath, const wstring &friendlyName) {
-    string path = toUtf8String(monitorDevicePath);
+DISPLAYCONFIG_TARGET_DEVICE_NAME readTargetName(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
+    DISPLAYCONFIG_TARGET_DEVICE_NAME targetName = {};
+    targetName.header.adapterId = targetInfo.adapterId;
+    targetName.header.id = targetInfo.id;
+    targetName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+    targetName.header.size = sizeof(targetName);
 
-    // Drop the constant \\?\DISPLAY# boilerplate so the ID keeps only distinguishing parts and stays readable
-    if (path.rfind("\\\\?\\", 0) == 0) {
-        size_t branchEnd = path.find('#');
-
-        if (branchEnd != string::npos) {
-            path.erase(0, branchEnd + 1);
-        }
+    if (DisplayConfigGetDeviceInfo(&targetName.header) != ERROR_SUCCESS) {
+        return {};
     }
 
-    // Strip trailing GUID (#{...})
-    size_t guidPos = path.find("#{");
-
-    if (guidPos != string::npos) {
-        path.erase(guidPos);
-    }
-
-    // Remove the volatile &UID#### segment so a display re-created with a new connection UID keeps the same ID
-    size_t uidPos = path.find("&UID");
-
-    if (uidPos != string::npos) {
-        size_t endPos = uidPos + 4;
-
-        while (endPos < path.size() && isdigit(static_cast<unsigned char>(path[endPos]))) {
-            endPos++;
-        }
-
-        path.erase(uidPos, endPos - uidPos);
-    }
-
-    // Trim whitespace
-    while (!path.empty() && isspace(static_cast<unsigned char>(path.front()))) {
-        path.erase(path.begin());
-    }
-
-    while (!path.empty() && isspace(static_cast<unsigned char>(path.back()))) {
-        path.pop_back();
-    }
-
-    // Normalize case
-    transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
-
-    // Append the sanitized friendly name ([a-z0-9]) so clients sharing one device-path prefix stay distinct
-    string nameToken;
-    nameToken.reserve(friendlyName.size());
-
-    for (wchar_t wc : friendlyName) {
-        if (wc < 128 && isalnum((unsigned char) wc)) {
-            nameToken.push_back((char) tolower((unsigned char) wc));
-        }
-    }
-
-    if (!nameToken.empty()) {
-        path += "#" + nameToken;
-    }
-
-    return path;
+    return targetName;
 }
 
 /**
@@ -655,29 +587,6 @@ string toUtf8String(const wstring &wideString) {
     WideCharToMultiByte(CP_UTF8, 0, wideString.c_str(), -1, &result[0], sizeNeeded, NULL, NULL);
 
     return result;
-}
-
-/**
- * Resolves a path target's device path to a stable display ID, centralizing the
- * DisplayConfigGetDeviceInfo(GET_TARGET_NAME) then buildStableDisplayId sequence.
- *
- * @param targetInfo
- *            - The path target to resolve
- *
- * @return The stable display ID, or empty if it could not be resolved
- */
-string readStableId(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo) {
-    DISPLAYCONFIG_TARGET_DEVICE_NAME target = {};
-    target.header.adapterId = targetInfo.adapterId;
-    target.header.id = targetInfo.id;
-    target.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
-    target.header.size = sizeof(target);
-
-    if (DisplayConfigGetDeviceInfo(&target.header) != ERROR_SUCCESS) {
-        return string();
-    }
-
-    return buildStableDisplayId(target.monitorDevicePath, target.monitorFriendlyDeviceName);
 }
 
 /**
@@ -794,16 +703,16 @@ bool queryActiveDisplayConfig(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DIS
 }
 
 /**
- * Finds the active path index that drives the display with the given stable ID.
+ * Finds the active path index that drives the display with the given device path.
  *
  * @param paths
  *            - The active path array to search
- * @param stableId
- *            - The stable display ID to match
+ * @param devicePath
+ *            - The device path to match
  *
  * @return The matching path index, or -1 if not found
  */
-int findActivePathForDisplay(const vector<DISPLAYCONFIG_PATH_INFO> &paths, const string &stableId) {
+int findActivePathForDisplay(const vector<DISPLAYCONFIG_PATH_INFO> &paths, const wstring &devicePath) {
     for (size_t i = 0; i < paths.size(); i++) {
         const DISPLAYCONFIG_PATH_INFO &path = paths[i];
 
@@ -811,7 +720,7 @@ int findActivePathForDisplay(const vector<DISPLAYCONFIG_PATH_INFO> &paths, const
             continue;
         }
 
-        if (readStableId(path.targetInfo) == stableId) {
+        if (devicePath == readTargetName(path.targetInfo).monitorDevicePath) {
             return (int) i;
         }
     }

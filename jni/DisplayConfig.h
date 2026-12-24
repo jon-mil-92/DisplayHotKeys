@@ -145,9 +145,34 @@ struct VisibleDisplay {
     DISPLAYCONFIG_RATIONAL refreshRate;
 
     /**
-     * The stable display ID.
+     * The device name of the path's target, which holds the display's device path and friendly name.
      */
-    std::string stableId;
+    DISPLAYCONFIG_TARGET_DEVICE_NAME targetName;
+
+    /**
+     * The number Windows Display Settings shows for the display.
+     */
+    int number;
+};
+
+/**
+ * The outputs of one display adapter, collected to number their displays the way Windows Display Settings does.
+ */
+struct AdapterTargets {
+    /**
+     * The adapter's LUID, packed so it compares in the order Windows sorts adapter LUIDs.
+     */
+    long long adapterKey;
+
+    /**
+     * Whether the adapter has an output for a built-in display, whether or not that display is turned on.
+     */
+    bool internalOutputFound;
+
+    /**
+     * The first path to each of the adapter's targets, including targets with nothing connected.
+     */
+    std::vector<DISPLAYCONFIG_PATH_INFO> targetPaths;
 };
 
 /**
@@ -241,9 +266,9 @@ struct TrayMenuDefinition {
  */
 struct DisplaySettingsRequest {
     /**
-     * The stable display ID of the display to modify.
+     * The device path of the display to modify.
      */
-    std::string stableId;
+    std::wstring devicePath;
 
     /**
      * The index of the display's path in the persisted configuration (QDC_DATABASE_CURRENT).
@@ -289,36 +314,37 @@ struct DisplaySettingsRequest {
 DisplayConfig queryDatabaseDisplayConfig();
 
 /**
- * Gets stable IDs for currently visible displays (active path, non-zero source resolution, on-screen position),
- * ordered the way Windows Display Settings numbers displays.
+ * Queries the visible displays with their Windows Display Settings numbers, which rank every connected display whether
+ * or not it is turned on. The visible displays are numbered from 1 without gaps when Windows leaves one unranked.
  *
- * @return Stable display IDs for the currently visible displays
+ * @return The currently visible displays, in Windows number order
  */
-std::vector<std::string> queryVisibleDisplayIds();
+std::vector<VisibleDisplay> queryVisibleDisplays();
 
 /**
- * Gets each visible display's orientation, aligned index-for-index with queryVisibleDisplayIds so callers can map a
- * visible display to its rotation without an index-space mismatch.
+ * Queries the targets that Windows Display Settings numbers, which are those with a connected display whether or not it
+ * is turned on. A target's 1-based position is the number shown for its display.
  *
- * @return The rotation of each visible display, in queryVisibleDisplayIds order
+ * @return The target of each connected display, in Windows number order
  */
-std::vector<int> queryVisibleDisplayOrientations();
+std::vector<DISPLAYCONFIG_PATH_TARGET_INFO> queryNumberedTargets();
 
 /**
- * Gets the Windows Display Settings number of each given visible display, which is its rank among the connected
- * displays whether or not they are turned on. The caller passes the visible IDs so they are not queried again. Falls
- * back to a compact 1..N whenever a visible display is missing from the ranking.
+ * Checks whether two targets are the same output, which is identified by its adapter and its ID on that adapter.
  *
- * @param visibleIds
- *            - The visible display IDs to number, typically from queryVisibleDisplayIds
+ * @param firstTarget
+ *            - The target to check
+ * @param secondTarget
+ *            - The target to compare it with
  *
- * @return The Windows display number of each given visible display, index-for-index with visibleIds
+ * @return Whether both are the same output
  */
-std::vector<int> queryVisibleDisplayNumbers(const std::vector<std::string> &visibleIds);
+bool isSameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO &firstTarget,
+                  const DISPLAYCONFIG_PATH_TARGET_INFO &secondTarget);
 
 /**
- * Gets a per-display signature (stable ID plus source resolution, refresh rate, DPI scale index, persisted scaling
- * mode, rotation, position, and Windows display number) for each visible display, so a change to any of them is
+ * Gets a per-display signature (device path and name plus source resolution, refresh rate, DPI scale index, persisted
+ * scaling mode, rotation, position, and Windows display number) for each visible display, so a change to any of them is
  * detectable even when the visible set is unchanged.
  *
  * @return Signatures for the currently visible displays, in no particular order
@@ -340,31 +366,27 @@ const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_
                                                        const std::vector<DISPLAYCONFIG_MODE_INFO> &modes);
 
 /**
- * Finds the path that drives the display with the given stable ID in a queried display configuration, so the index is
+ * Finds the path that drives the display with the given device path in a queried display configuration, so the index is
  * valid for that configuration's own path array.
  *
  * @param displayConfig
  *            - The display configuration to search
- * @param stableId
- *            - The stable display ID to match
+ * @param devicePath
+ *            - The device path to match
  *
  * @return The index of the first matching path, or -1 if no path drives the display
  */
-int findPathForDisplay(const DisplayConfig &displayConfig, const std::string &stableId);
+int findPathForDisplay(const DisplayConfig &displayConfig, const std::wstring &devicePath);
 
 /**
- * Builds a compact, stable display ID from a display's device path and its friendly name. Strips the constant
- * device-interface boilerplate, the volatile connection UID, and the trailing GUID so the ID survives instance
- * changes, then appends the sanitized friendly name so displays sharing a device-path prefix stay distinct.
+ * Reads the device path and the friendly name of the display on a path target.
  *
- * @param monitorDevicePath
- *            - The raw device path from DisplayConfigGetDeviceInfo
- * @param friendlyName
- *            - The display/client name from DISPLAYCONFIG_TARGET_DEVICE_NAME, or empty when unavailable
+ * @param targetInfo
+ *            - The path target to read
  *
- * @return A normalized, stable display ID
+ * @return The target's device name, whose device path and friendly name are empty when they could not be read
  */
-std::string buildStableDisplayId(const std::wstring &monitorDevicePath, const std::wstring &friendlyName = L"");
+DISPLAYCONFIG_TARGET_DEVICE_NAME readTargetName(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
 
 /**
  * Converts a UTF-16 wide string to UTF-8.
@@ -375,17 +397,6 @@ std::string buildStableDisplayId(const std::wstring &monitorDevicePath, const st
  * @return The UTF-8 string, or empty on failure
  */
 std::string toUtf8String(const std::wstring &wideString);
-
-/**
- * Resolves a path target's device path to a stable display ID, centralizing the
- * DisplayConfigGetDeviceInfo(GET_TARGET_NAME) then buildStableDisplayId sequence.
- *
- * @param targetInfo
- *            - The path target to resolve
- *
- * @return The stable display ID, or empty if it could not be resolved
- */
-std::string readStableId(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo);
 
 /**
  * Resolves a path source to its GDI device name (e.g. \\.\DISPLAY1) for the legacy EnumDisplaySettings/
@@ -453,13 +464,13 @@ bool restorePersistedScaling(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const 
 bool queryActiveDisplayConfig(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::vector<DISPLAYCONFIG_MODE_INFO> &modes);
 
 /**
- * Finds the active path index that drives the display with the given stable ID.
+ * Finds the active path index that drives the display with the given device path.
  *
  * @param paths
  *            - The active path array to search
- * @param stableId
- *            - The stable display ID to match
+ * @param devicePath
+ *            - The device path to match
  *
  * @return The matching path index, or -1 if not found
  */
-int findActivePathForDisplay(const std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const std::string &stableId);
+int findActivePathForDisplay(const std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const std::wstring &devicePath);

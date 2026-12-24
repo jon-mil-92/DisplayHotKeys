@@ -26,8 +26,8 @@ import java.util.Map;
 import com.dhk.display.DisplayConfig;
 import com.dhk.input.KeyText;
 import com.dhk.localization.Language;
-import com.dhk.model.DisplayMode;
 import com.dhk.model.DisplayAction;
+import com.dhk.model.DisplayMode;
 import com.dhk.model.HotKey;
 import com.dhk.model.Key;
 
@@ -211,6 +211,12 @@ public class SettingsManager {
     private static final String NUM_OF_SLOTS_PROPERTY_PREFIX = "numOfSlotsFor--";
 
     /**
+     * Section for the device path each display was last seen on, by the display's ID. It tells displays apart that
+     * report the same model, name, and serial number.
+     */
+    private static final String DISPLAYS_SECTION = "Displays";
+
+    /**
      * Text between a display's ID and a slot's number in the name of that slot's section.
      */
     private static final String SLOT_SECTION_INFIX = "--Slot";
@@ -297,11 +303,13 @@ public class SettingsManager {
     }
 
     /**
-     * Initializes the displays and settings file for the settings manager.
+     * Loads the settings file, initializes the displays, and validates the settings.
      */
     public void initSettingsManager() {
+        // The file holds the list that identifies the displays, and validating the settings needs the displays
+        loadSettings();
         initDisplays();
-        initSettingsFile();
+        validateSettings();
     }
 
     /**
@@ -1157,11 +1165,37 @@ public class SettingsManager {
     }
 
     /**
+     * Updates the connected displays on the shared display configuration, and saves the device path of each one that is
+     * new or was last seen on another port, so it is recognized the next time.
+     */
+    public void updateConnectedDisplays() {
+        Map<String, String> savedDevicePaths = ini.getSection(DISPLAYS_SECTION);
+        displayConfig.updateConnectedDisplays(savedDevicePaths != null ? savedDevicePaths : Map.of());
+
+        boolean devicePathChanged = false;
+
+        for (String displayId : displayConfig.getDisplayIds()) {
+            String devicePath = displayConfig.getDevicePath(displayId);
+
+            // A display that Windows reports no device path for has nothing to be recognized by
+            if (!devicePath.isEmpty() && !devicePath.equals(ini.get(DISPLAYS_SECTION, displayId))) {
+                ini.put(DISPLAYS_SECTION, displayId, devicePath);
+                devicePathChanged = true;
+            }
+        }
+
+        if (devicePathChanged) {
+            updateSettingsFile();
+        }
+    }
+
+    /**
      * Refreshes the connected displays and their supported display modes on the shared display configuration, then
      * caches the landscape and portrait display modes for each connected display by its ID.
      */
     private void initDisplays() {
-        displayConfig.updateDisplayConfig();
+        updateConnectedDisplays();
+        displayConfig.updateDisplayModes();
         numOfConnectedDisplays = displayConfig.getNumOfConnectedDisplays();
         displayIds = displayConfig.getDisplayIds();
         displayNumbers = displayConfig.getDisplayNumbers();
@@ -1186,11 +1220,9 @@ public class SettingsManager {
     }
 
     /**
-     * Initializes the settings file.
+     * Validates every setting, which repairs an invalid or missing one.
      */
-    private void initSettingsFile() {
-        loadSettings();
-
+    private void validateSettings() {
         SettingsValidator validator = new SettingsValidator(this);
         boolean repaired = validator.validateAllProperties();
 

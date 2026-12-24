@@ -273,7 +273,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
 
         model.setInfoOverlayPosition(infoOverlayPosition);
         settingsMgr.saveIniInfoOverlayPosition(infoOverlayPosition);
-        controller.getDisplayInfoOverlayView().show(model);
+        controller.showDisplayInfoOverlay();
 
         dialog.getDefaultFocusComponent().requestFocusInWindow();
     }
@@ -289,7 +289,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         int infoOverlayScale = dialog.getInfoOverlayScale();
 
         model.setInfoOverlayScale(infoOverlayScale);
-        controller.getDisplayInfoOverlayView().show(model);
+        controller.showDisplayInfoOverlay();
 
         if (!dialog.getInfoOverlayScaleSlider().getValueIsAdjusting()) {
             settingsMgr.saveIniInfoOverlayScale(infoOverlayScale);
@@ -307,7 +307,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         int infoOverlayOpacity = dialog.getInfoOverlayOpacity();
 
         model.setInfoOverlayOpacity(infoOverlayOpacity);
-        controller.getDisplayInfoOverlayView().show(model);
+        controller.showDisplayInfoOverlay();
 
         if (!dialog.getInfoOverlayOpacitySlider().getValueIsAdjusting()) {
             settingsMgr.saveIniInfoOverlayOpacity(infoOverlayOpacity);
@@ -325,7 +325,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         int infoOverlayDuration = dialog.getInfoOverlayDurationSlider().getValue();
 
         model.setInfoOverlayDuration(infoOverlayDuration);
-        controller.getDisplayInfoOverlayView().show(model);
+        controller.showDisplayInfoOverlay();
 
         if (!dialog.getInfoOverlayDurationSlider().getValueIsAdjusting()) {
             settingsMgr.saveIniInfoOverlayDuration(infoOverlayDuration);
