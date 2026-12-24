@@ -29,11 +29,13 @@
 using namespace std;
 
 static void runNotifierThread();
-LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void invokeCallback(jmethodID methodId);
-static bool processPotentialDisplayChange();
+static void processPotentialDisplayChange();
+static vector<string> queryNormalizedSignatures();
 static vector<string> normalizeSignatures(const vector<string> &rawSignatures);
 static chrono::steady_clock::time_point findNextCheckTime();
+static void stopNotifierThread(JNIEnv *env);
 
 /**
  * Registered window class name for the hidden message window.
@@ -99,14 +101,14 @@ static jmethodID onWorkingAreaChangeMethodId = nullptr;
 static thread notifierThread;
 
 /**
- * Hidden message window used to receive broadcasts such as WM_DEVICECHANGE, WM_DISPLAYCHANGE, and WM_SETTINGCHANGE.
- */
-static HWND notifierWindow = NULL;
-
-/**
  * Whether the window class was registered, so it can be unregistered at shutdown.
  */
 static atomic_bool notifierClassRegistered(false);
+
+/**
+ * Hidden message window used to receive broadcasts such as WM_DEVICECHANGE, WM_DISPLAYCHANGE, and WM_SETTINGCHANGE.
+ */
+static HWND notifierWindow = NULL;
 
 /**
  * Handle returned by RegisterDeviceNotification for monitor device interface notifications.
@@ -129,13 +131,8 @@ static chrono::steady_clock::time_point lastNotifyTime;
 static chrono::steady_clock::time_point lastPollTime;
 
 /**
- * Last-known visible display signatures (stable ID plus resolution, refresh rate, DPI scale, scaling mode, rotation,
- * position, and display number) used to detect real configuration changes, even when the visible set is unchanged.
- */
-static vector<string> lastVisibleSignatures;
-
-/**
- * Cached normalized version of lastVisibleSignatures to avoid re-normalizing repeatedly.
+ * Last-known visible display signatures, normalized so they compare regardless of order. A signature covers the
+ * settings as well as the stable ID, so a real configuration change is detected even when the visible set is unchanged.
  */
 static vector<string> lastNormalizedSignatures;
 
@@ -242,58 +239,24 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_display_DisplayEventNotifier_nati
         return;
     }
 
-    notifierRunning.store(false);
-
-    if (notifierWindow) {
-        PostMessage(notifierWindow, WM_QUIT, 0, 0);
-    }
-
-    if (notifierThread.joinable()) {
-        notifierThread.join();
-    }
-
-    if (displayEventNotifierGlobalRef) {
-        env->DeleteGlobalRef(displayEventNotifierGlobalRef);
-        displayEventNotifierGlobalRef = NULL;
-    }
-
-    onNativeNotifyMethodId = nullptr;
-    onShellRestartMethodId = nullptr;
-    onWorkingAreaChangeMethodId = nullptr;
+    stopNotifierThread(env);
 }
 
 /**
- * Called when the native library is unloaded. Releases global references and clears the JVM pointer to avoid leaks.
+ * Called when the native library is unloaded. Stops the notifications and releases the global reference.
+ *
+ * @param vm
+ *            - The JavaVM pointer
+ * @param reserved
+ *            - Reserved for future use
  */
 extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
-    (void) vm;
     (void) reserved;
+    JNIEnv *env = nullptr;
 
-    // Ensure the notifier is stopped and resources are released
-    notifierRunning.store(false);
-
-    if (notifierWindow) {
-        PostMessage(notifierWindow, WM_QUIT, 0, 0);
-    }
-
-    if (notifierThread.joinable()) {
-        notifierThread.join();
-    }
-
-    // Delete global ref if present
-    if (displayEventNotifierGlobalRef && jvm) {
-        JNIEnv *env = nullptr;
-
-        if (jvm->GetEnv((void **) &env, JNI_VERSION_1_6) == JNI_OK && env) {
-            env->DeleteGlobalRef(displayEventNotifierGlobalRef);
-        }
-
-        displayEventNotifierGlobalRef = NULL;
-    }
-
-    onNativeNotifyMethodId = nullptr;
-    onShellRestartMethodId = nullptr;
-    onWorkingAreaChangeMethodId = nullptr;
+    // With no environment the reference is only forgotten, which is safe since the virtual machine is shutting down
+    vm->GetEnv((void **) &env, JNI_VERSION_1_6);
+    stopNotifierThread(env);
     jvm = nullptr;
 }
 
@@ -352,14 +315,8 @@ static void runNotifierThread() {
     lastNotifyTime = chrono::steady_clock::now() - chrono::milliseconds(DEBOUNCE_MS);
     lastPollTime = chrono::steady_clock::now() - chrono::milliseconds(POLL_INTERVAL_MS);
 
-    try {
-        lastVisibleSignatures = queryVisibleDisplaySignatures();
-    } catch (...) {
-        lastVisibleSignatures.clear();
-    }
-
     // Cache normalized initial state and avoid notifying on startup
-    lastNormalizedSignatures = normalizeSignatures(lastVisibleSignatures);
+    lastNormalizedSignatures = queryNormalizedSignatures();
     notificationPending = false;
 
     lastStateChangeTime = chrono::steady_clock::now();
@@ -432,7 +389,7 @@ static void runNotifierThread() {
  *
  * @return The result of message processing
  */
-LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+static LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     // The registered TaskbarCreated id is resolved at runtime, so it cannot be a switch case
     if (taskbarCreatedMessage != 0 && message == taskbarCreatedMessage) {
         invokeCallback(onShellRestartMethodId);
@@ -525,57 +482,42 @@ static void invokeCallback(jmethodID methodId) {
 }
 
 /**
- * Runs the common stabilization, debounce, query, and compare logic shared by event-driven notifications
- * (WM_DEVICECHANGE, WM_DISPLAYCHANGE) and periodic polling. It compares the current visible display signatures to the
- * last-known set, records the new state and timestamp without notifying when they differ, checks that an unchanged set
- * has stayed stable for STABILIZATION_MS, and fires the callback exactly once per real change when stable and
- * debounced.
- *
- * @return Whether a real display configuration change was detected and the callback was fired
+ * Compares the visible display signatures to the last-known ones and fires the callback once per real change, after the
+ * configuration has stayed the same for STABILIZATION_MS and DEBOUNCE_MS has passed since the last notification. Shared
+ * by the window's display messages and the periodic poll.
  */
-static bool processPotentialDisplayChange() {
+static void processPotentialDisplayChange() {
     auto now = chrono::steady_clock::now();
-    vector<string> currentVisibleSignatures;
-
-    try {
-        currentVisibleSignatures = queryVisibleDisplaySignatures();
-    } catch (...) {
-        currentVisibleSignatures.clear();
-    }
-
-    // Normalize once and reuse
-    auto normalizedCurrent = normalizeSignatures(currentVisibleSignatures);
+    vector<string> normalizedCurrent = queryNormalizedSignatures();
 
     // If normalized differs from lastNormalizedSignatures, update state and reset stabilization timer
     if (normalizedCurrent != lastNormalizedSignatures) {
-        // Neither local is read after this branch returns, so move instead of copying into the cache fields
-        lastVisibleSignatures = std::move(currentVisibleSignatures);
         lastNormalizedSignatures = std::move(normalizedCurrent);
         lastStateChangeTime = now;
 
         // Mark the change so the settle notifies even when the configuration lands back on the last-notified state
         notificationPending = true;
 
-        return false;
+        return;
     }
 
     // At this point normalizedCurrent == lastNormalizedSignatures, so check stabilization
     auto elapsedSinceStateChange = chrono::duration_cast<chrono::milliseconds>(now - lastStateChangeTime).count();
 
     if (elapsedSinceStateChange < STABILIZATION_MS) {
-        return false;
+        return;
     }
 
     // Debounce check to ensure we don't notify too frequently
     auto elapsedSinceLastNotify = chrono::duration_cast<chrono::milliseconds>(now - lastNotifyTime).count();
 
     if (elapsedSinceLastNotify < DEBOUNCE_MS) {
-        return false;
+        return;
     }
 
     // Suppress re-notifying a stable configuration the callback already reported
     if (!notificationPending) {
-        return false;
+        return;
     }
 
     /*
@@ -586,8 +528,19 @@ static bool processPotentialDisplayChange() {
     invokeCallback(onNativeNotifyMethodId);
 
     notificationPending = false;
+}
 
-    return true;
+/**
+ * Queries the visible display signatures in their normalized form.
+ *
+ * @return The normalized signatures, or an empty list when they could not be queried
+ */
+static vector<string> queryNormalizedSignatures() {
+    try {
+        return normalizeSignatures(queryVisibleDisplaySignatures());
+    } catch (...) {
+        return {};
+    }
 }
 
 /**
@@ -600,28 +553,28 @@ static bool processPotentialDisplayChange() {
  * @return A new vector of the trimmed, sorted signatures
  */
 static vector<string> normalizeSignatures(const vector<string> &rawSignatures) {
-    vector<string> normalizedIds;
-    normalizedIds.reserve(rawSignatures.size());
+    vector<string> normalizedSignatures;
+    normalizedSignatures.reserve(rawSignatures.size());
 
-    for (const auto &id : rawSignatures) {
+    for (const string &signature : rawSignatures) {
         // Compute the trim bounds and build each result once, avoiding a full copy plus front-erase shifting
         size_t begin = 0;
-        size_t end = id.size();
+        size_t end = signature.size();
 
-        while (begin < end && isspace((unsigned char) id[begin])) {
+        while (begin < end && isspace((unsigned char) signature[begin])) {
             begin++;
         }
 
-        while (end > begin && isspace((unsigned char) id[end - 1])) {
+        while (end > begin && isspace((unsigned char) signature[end - 1])) {
             end--;
         }
 
-        normalizedIds.emplace_back(id, begin, end - begin);
+        normalizedSignatures.emplace_back(signature, begin, end - begin);
     }
 
-    sort(normalizedIds.begin(), normalizedIds.end());
+    sort(normalizedSignatures.begin(), normalizedSignatures.end());
 
-    return normalizedIds;
+    return normalizedSignatures;
 }
 
 /**
@@ -641,4 +594,33 @@ static chrono::steady_clock::time_point findNextCheckTime() {
                           lastNotifyTime + chrono::milliseconds(DEBOUNCE_MS));
 
     return min(nextPollTime, settleTime);
+}
+
+/**
+ * Stops the message loop thread, waits for it to finish, and forgets the callbacks, so nothing native keeps the
+ * registered instance reachable.
+ *
+ * @param env
+ *            - The JNI environment pointer, or null when none is available and the reference can only be forgotten
+ */
+static void stopNotifierThread(JNIEnv *env) {
+    notifierRunning.store(false);
+
+    if (notifierWindow) {
+        PostMessage(notifierWindow, WM_QUIT, 0, 0);
+    }
+
+    // Joined before the reference is deleted, so the thread is never calling through it
+    if (notifierThread.joinable()) {
+        notifierThread.join();
+    }
+
+    if (displayEventNotifierGlobalRef && env) {
+        env->DeleteGlobalRef(displayEventNotifierGlobalRef);
+    }
+
+    displayEventNotifierGlobalRef = nullptr;
+    onNativeNotifyMethodId = nullptr;
+    onShellRestartMethodId = nullptr;
+    onWorkingAreaChangeMethodId = nullptr;
 }

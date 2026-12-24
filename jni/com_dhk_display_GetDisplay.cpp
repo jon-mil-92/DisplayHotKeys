@@ -27,13 +27,17 @@
 
 using namespace std;
 
+static wstring findGdiDeviceName(const string &stableId);
+static int findEnumDisplayDevicesIndex(const string &stableId);
+static vector<string> queryEnumDisplayDevicesIds();
 static vector<ModeInfo> queryOutputModes(const wstring &gdiDeviceName);
 static void collectOutputModes(IDXGIOutput *output, vector<ModeInfo> &modes);
 static void addCustomResolutionRefreshRates(vector<ModeInfo> &modes, map<long long, pair<int, int>> &canonicalRates);
 static long long buildRateKey(int refreshNumerator, int refreshDenominator);
+static vector<ModeInfo> buildUniqueModes(const vector<ModeInfo> &modes,
+                                         const map<long long, pair<int, int>> &canonicalRates);
+static jintArray newJavaIntArray(JNIEnv *env, const vector<int> &values);
 static vector<string> copyUtf8Strings(JNIEnv *env, jobjectArray strings);
-static const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
-                                                              const vector<DISPLAYCONFIG_MODE_INFO> &modes);
 static ActiveDisplaySettings readActiveDisplaySettings(const DISPLAYCONFIG_PATH_INFO &path,
                                                        const DISPLAYCONFIG_SOURCE_MODE &sourceMode,
                                                        const vector<DISPLAYCONFIG_MODE_INFO> &modes,
@@ -56,9 +60,10 @@ static const jsize MODE_FIELD_COUNT = 4;
 static const jsize ACTIVE_DISPLAY_FIELD_COUNT = 10;
 
 /**
- * Desktop coordinate at or below which a source counts as parked offscreen rather than visible.
+ * Number of modes a display's mode list is first read with room for, which is about twice what a display with many
+ * custom resolutions reports. A longer list is still read in full.
  */
-static constexpr LONG OFFSCREEN_POSITION = -30000;
+static constexpr UINT INITIAL_MODE_CAPACITY = 2048;
 
 /**
  * Enumerates the supported display modes for the given display, reading each mode's exact rational refresh rate from
@@ -83,123 +88,40 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes(JN
         return nullptr;
     }
 
-    jboolean isCopy = JNI_FALSE;
-    const char *displayIdChars = env->GetStringUTFChars(displayId, &isCopy);
+    const char *displayIdChars = env->GetStringUTFChars(displayId, nullptr);
 
     if (displayIdChars == nullptr) {
         return nullptr;
     }
 
-    string stableDisplayId = displayIdChars;
+    string stableId = displayIdChars;
     env->ReleaseStringUTFChars(displayId, displayIdChars);
 
-    // Resolve the display's GDI device name (\\.\DISPLAYn) so the matching DXGI output can be found by its DeviceName
-    wstring gdiDeviceName;
-    vector<DISPLAYCONFIG_PATH_INFO> paths;
-    vector<DISPLAYCONFIG_MODE_INFO> ccdModes;
-
-    if (queryActiveDisplayConfig(paths, ccdModes)) {
-        int activePathIndex = findActivePathForDisplay(paths, stableDisplayId);
-
-        if (activePathIndex >= 0) {
-            gdiDeviceName = readGdiDeviceName(paths[activePathIndex].sourceInfo);
-        }
-    }
-
-    // Fall back to the persisted DB config so a display not on an active path is still found
-    if (gdiDeviceName.empty()) {
-        DisplayConfig displayConfig = queryDatabaseDisplayConfig();
-
-        for (UINT32 i = 0; i < displayConfig.numPathInfoArrayElements; i++) {
-            if (readStableId(displayConfig.pathInfoArray[i].targetInfo) == stableDisplayId) {
-                gdiDeviceName = readGdiDeviceName(displayConfig.pathInfoArray[i].sourceInfo);
-                break;
-            }
-        }
-    }
-
-    // Last resort: locate the display by its EnumDisplayDevices index to read its GDI device name
-    if (gdiDeviceName.empty()) {
-        DISPLAY_DEVICEW displayDeviceW;
-        SecureZeroMemory(&displayDeviceW, sizeof(DISPLAY_DEVICEW));
-        displayDeviceW.cb = sizeof(displayDeviceW);
-
-        int enumDisplayIndex = findEnumDisplayDevicesIndex(stableDisplayId);
-
-        if (EnumDisplayDevicesW(NULL, enumDisplayIndex, &displayDeviceW, 0) &&
-            (displayDeviceW.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) {
-            gdiDeviceName = displayDeviceW.DeviceName;
-        }
-    }
-
-    vector<ModeInfo> modeList;
+    wstring gdiDeviceName = findGdiDeviceName(stableId);
+    vector<ModeInfo> modes;
 
     if (!gdiDeviceName.empty()) {
-        modeList = queryOutputModes(gdiDeviceName);
+        modes = queryOutputModes(gdiDeviceName);
     }
 
     // Fill GPU-scaled custom resolutions with the panel rates DXGI omits, capturing the canonical rational per rate
     map<long long, pair<int, int>> canonicalRates;
-    addCustomResolutionRefreshRates(modeList, canonicalRates);
+    addCustomResolutionRefreshRates(modes, canonicalRates);
 
-    // De-duplicate in first-seen order, since a resolution/rate can repeat across the output's scaling variants
-    unordered_set<uint64_t> seenModes;
-    seenModes.reserve(modeList.size());
-    vector<ModeInfo> uniqueModes;
-    uniqueModes.reserve(modeList.size());
+    vector<ModeInfo> uniqueModes = buildUniqueModes(modes, canonicalRates);
 
-    for (const ModeInfo &mode : modeList) {
-        long long modeRateKey = buildRateKey(mode.refreshNumerator, mode.refreshDenominator);
+    // Marshal the modes as one flat int array of records, so the JNI boundary stays primitive and each rate exact
+    vector<int> records;
+    records.reserve(uniqueModes.size() * MODE_FIELD_COUNT);
 
-        // Pack width, height, and the rounded rate key so representation-variant rationals of one rate collapse
-        uint64_t modeKey = (static_cast<uint64_t>(static_cast<uint32_t>(mode.width)) << 48) |
-                           (static_cast<uint64_t>(static_cast<uint32_t>(mode.height)) << 32) |
-                           static_cast<uint64_t>(modeRateKey);
-
-        if (!seenModes.insert(modeKey).second) {
-            continue;
-        }
-
-        ModeInfo uniqueMode = mode;
-
-        // Rewrite the rate to its canonical rational so one rate reads identically across every resolution
-        auto canonicalRate = canonicalRates.find(modeRateKey);
-
-        if (canonicalRate != canonicalRates.end()) {
-            uniqueMode.refreshNumerator = canonicalRate->second.first;
-            uniqueMode.refreshDenominator = canonicalRate->second.second;
-        }
-
-        uniqueModes.push_back(uniqueMode);
+    for (const ModeInfo &mode : uniqueModes) {
+        records.push_back(mode.width);
+        records.push_back(mode.height);
+        records.push_back(mode.refreshNumerator);
+        records.push_back(mode.refreshDenominator);
     }
 
-    modeList = std::move(uniqueModes);
-
-    /*
-     * Marshal the modes as one flat int array of {width, height, refreshNumerator, refreshDenominator} records,
-     * keeping the JNI boundary primitive; the calling object instance rebuilds the display-mode objects from these
-     * fields, so the exact rational refresh rate survives without a custom cross-boundary type
-     */
-    jsize modeCount = static_cast<jsize>(modeList.size());
-    jintArray resultArray = env->NewIntArray(modeCount * MODE_FIELD_COUNT);
-
-    if (resultArray == nullptr) {
-        return nullptr;
-    }
-
-    vector<jint> flat;
-    flat.reserve(static_cast<size_t>(modeCount) * MODE_FIELD_COUNT);
-
-    for (const ModeInfo &modeInfo : modeList) {
-        flat.push_back(modeInfo.width);
-        flat.push_back(modeInfo.height);
-        flat.push_back(modeInfo.refreshNumerator);
-        flat.push_back(modeInfo.refreshDenominator);
-    }
-
-    env->SetIntArrayRegion(resultArray, 0, modeCount * MODE_FIELD_COUNT, flat.data());
-
-    return resultArray;
+    return newJavaIntArray(env, records);
 }
 
 /**
@@ -215,19 +137,8 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryDisplayModes(JN
  */
 JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayOrientations(JNIEnv *env, jobject obj) {
     (void) obj;
-    vector<int> rotations = queryVisibleDisplayOrientations();
-    jsize count = (jsize) rotations.size();
-    jintArray orientations = env->NewIntArray(count);
 
-    if (orientations == nullptr) {
-        return nullptr;
-    }
-
-    if (count > 0) {
-        env->SetIntArrayRegion(orientations, 0, count, reinterpret_cast<const jint *>(rotations.data()));
-    }
-
-    return orientations;
+    return newJavaIntArray(env, queryVisibleDisplayOrientations());
 }
 
 /**
@@ -243,12 +154,28 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayO
 JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayIds(JNIEnv *env, jobject obj) {
     (void) obj;
     vector<string> visibleIds = queryVisibleDisplayIds();
-    jclass strClass = env->FindClass("java/lang/String");
-    jobjectArray displayIds = env->NewObjectArray(visibleIds.size(), strClass, NULL);
+    jclass stringClass = env->FindClass("java/lang/String");
 
-    for (int i = 0; i < (int) visibleIds.size(); i++) {
-        jstring visibleId = env->NewStringUTF(visibleIds[i].c_str());
-        env->SetObjectArrayElement(displayIds, i, visibleId);
+    if (stringClass == nullptr) {
+        return nullptr;
+    }
+
+    jobjectArray displayIds = env->NewObjectArray((jsize) visibleIds.size(), stringClass, nullptr);
+    env->DeleteLocalRef(stringClass);
+
+    if (displayIds == nullptr) {
+        return nullptr;
+    }
+
+    for (jsize idIndex = 0; idIndex < (jsize) visibleIds.size(); idIndex++) {
+        jstring visibleId = env->NewStringUTF(visibleIds[idIndex].c_str());
+
+        if (visibleId == nullptr) {
+            env->DeleteLocalRef(displayIds);
+            return nullptr;
+        }
+
+        env->SetObjectArrayElement(displayIds, idIndex, visibleId);
         env->DeleteLocalRef(visibleId);
     }
 
@@ -272,20 +199,8 @@ JNIEXPORT jobjectArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDispl
 JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryVisibleDisplayNumbers(JNIEnv *env, jobject obj,
                                                                                        jobjectArray visibleIds) {
     (void) obj;
-    vector<string> ids = copyUtf8Strings(env, visibleIds);
-    vector<int> displayNumbers = queryVisibleDisplayNumbers(ids);
-    jsize count = (jsize) displayNumbers.size();
-    jintArray numbers = env->NewIntArray(count);
 
-    if (numbers == nullptr) {
-        return nullptr;
-    }
-
-    if (count > 0) {
-        env->SetIntArrayRegion(numbers, 0, count, reinterpret_cast<const jint *>(displayNumbers.data()));
-    }
-
-    return numbers;
+    return newJavaIntArray(env, queryVisibleDisplayNumbers(copyUtf8Strings(env, visibleIds)));
 }
 
 /**
@@ -312,11 +227,11 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiSca
     int32_t longEdge = (width >= height) ? width : height;
     int32_t shortEdge = (width >= height) ? height : width;
 
-    vector<int32_t> supported;
+    vector<int> supported;
     supported.reserve(DPI_SCALE_PERCENTAGE_COUNT);
 
     for (int32_t i = 0; i < DPI_SCALE_PERCENTAGE_COUNT; i++) {
-        int32_t percentage = DPI_SCALE_PERCENTAGES.at(i);
+        int32_t percentage = DPI_SCALE_PERCENTAGES[i];
         int32_t effectiveLong = longEdge * 100 / percentage;
         int32_t effectiveShort = shortEdge * 100 / percentage;
 
@@ -328,16 +243,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_querySupportedDpiSca
         }
     }
 
-    jsize count = static_cast<jsize>(supported.size());
-    jintArray supportedArray = env->NewIntArray(count);
-
-    if (supportedArray == nullptr) {
-        return nullptr;
-    }
-
-    env->SetIntArrayRegion(supportedArray, 0, count, reinterpret_cast<const jint *>(supported.data()));
-
-    return supportedArray;
+    return newJavaIntArray(env, supported);
 }
 
 /**
@@ -394,7 +300,7 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
      * Marshal the settings as one flat int array of records so the JNI boundary stays primitive, and the calling object
      * instance rebuilds the settings objects from these fields in this order
      */
-    vector<jint> records;
+    vector<int> records;
     records.reserve(activeSettings.size() * ACTIVE_DISPLAY_FIELD_COUNT);
 
     for (const ActiveDisplaySettings &settings : activeSettings) {
@@ -410,18 +316,108 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_display_GetDisplay_queryActiveDisplaySe
         records.push_back(settings.hdrState);
     }
 
-    jsize count = (jsize) records.size();
-    jintArray settingsRecords = env->NewIntArray(count);
+    return newJavaIntArray(env, records);
+}
 
-    if (settingsRecords == nullptr) {
-        return nullptr;
+/**
+ * Finds the GDI device name (\\.\DISPLAYn) of the display with the given stable ID among the active paths, then in the
+ * persisted configuration, and last among the GDI devices, so a display that is not on an active path is still found.
+ *
+ * @param stableId
+ *            - The stable display ID to match
+ *
+ * @return The display's GDI device name, or an empty string when the display is not found
+ */
+static wstring findGdiDeviceName(const string &stableId) {
+    wstring gdiDeviceName;
+    vector<DISPLAYCONFIG_PATH_INFO> paths;
+    vector<DISPLAYCONFIG_MODE_INFO> modes;
+
+    if (queryActiveDisplayConfig(paths, modes)) {
+        int pathIndex = findActivePathForDisplay(paths, stableId);
+
+        if (pathIndex >= 0) {
+            gdiDeviceName = readGdiDeviceName(paths[pathIndex].sourceInfo);
+        }
     }
 
-    if (count > 0) {
-        env->SetIntArrayRegion(settingsRecords, 0, count, records.data());
+    if (!gdiDeviceName.empty()) {
+        return gdiDeviceName;
     }
 
-    return settingsRecords;
+    DisplayConfig databaseConfig = queryDatabaseDisplayConfig();
+    int databasePathIndex = findPathForDisplay(databaseConfig, stableId);
+
+    if (databasePathIndex >= 0) {
+        gdiDeviceName = readGdiDeviceName(databaseConfig.pathInfoArray[databasePathIndex].sourceInfo);
+    }
+
+    if (!gdiDeviceName.empty()) {
+        return gdiDeviceName;
+    }
+
+    DISPLAY_DEVICEW displayDevice = {};
+    displayDevice.cb = sizeof(displayDevice);
+
+    if (EnumDisplayDevicesW(NULL, findEnumDisplayDevicesIndex(stableId), &displayDevice, 0) &&
+        (displayDevice.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) {
+        gdiDeviceName = displayDevice.DeviceName;
+    }
+
+    return gdiDeviceName;
+}
+
+/**
+ * Gets the index of the given stable ID in the EnumDisplayDevices ID list.
+ *
+ * @param stableId
+ *            - The stable display ID to locate
+ *
+ * @return The index, or 0 if not found
+ */
+static int findEnumDisplayDevicesIndex(const string &stableId) {
+    vector<string> displayIds = queryEnumDisplayDevicesIds();
+
+    for (int idIndex = 0; idIndex < (int) displayIds.size(); idIndex++) {
+        const string &coreId = displayIds[idIndex];
+
+        // EnumDisplayDevices IDs carry no friendly-name suffix, so match the core that precedes it
+        if (stableId.rfind(coreId, 0) == 0 && (stableId.size() == coreId.size() || stableId[coreId.size()] == '#')) {
+            return idIndex;
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * Gets stable IDs for desktop-attached devices via EnumDisplayDevices.
+ *
+ * @return Stable display IDs for devices attached to the desktop
+ */
+static vector<string> queryEnumDisplayDevicesIds() {
+    DISPLAY_DEVICE displayDevice;
+    SecureZeroMemory(&displayDevice, sizeof(DISPLAY_DEVICE));
+    displayDevice.cb = sizeof(displayDevice);
+
+    vector<string> displayIds;
+    UINT32 index = 0;
+
+    while (EnumDisplayDevices(NULL, index, &displayDevice, 0)) {
+        if (displayDevice.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) {
+            // The second call overwrites the structure that holds the device name, so pass it a copy
+            WCHAR deviceName[32];
+            lstrcpyW(deviceName, displayDevice.DeviceName);
+
+            EnumDisplayDevices(deviceName, 0, &displayDevice, EDD_GET_DEVICE_INTERFACE_NAME);
+
+            displayIds.push_back(buildStableDisplayId(displayDevice.DeviceID));
+        }
+
+        index++;
+    }
+
+    return displayIds;
 }
 
 /**
@@ -487,15 +483,24 @@ static void collectOutputModes(IDXGIOutput *output, vector<ModeInfo> &modes) {
     const DXGI_FORMAT format = DXGI_FORMAT_B8G8R8A8_UNORM;
     const UINT flags = DXGI_ENUM_MODES_SCALING;
 
-    UINT numModes = 0;
+    // Every call makes Windows build the whole list, so it is read straight into a roomy buffer without asking its size
+    vector<DXGI_MODE_DESC> dxgiModes(INITIAL_MODE_CAPACITY);
+    UINT numModes = INITIAL_MODE_CAPACITY;
+    HRESULT readResult = output->GetDisplayModeList(format, flags, &numModes, dxgiModes.data());
 
-    if (FAILED(output->GetDisplayModeList(format, flags, &numModes, nullptr)) || numModes == 0) {
-        return;
+    // A list that did not fit is read again at its exact size
+    if (FAILED(readResult)) {
+        numModes = 0;
+
+        if (FAILED(output->GetDisplayModeList(format, flags, &numModes, nullptr)) || numModes == 0) {
+            return;
+        }
+
+        dxgiModes.resize(numModes);
+        readResult = output->GetDisplayModeList(format, flags, &numModes, dxgiModes.data());
     }
 
-    vector<DXGI_MODE_DESC> dxgiModes(numModes);
-
-    if (FAILED(output->GetDisplayModeList(format, flags, &numModes, dxgiModes.data()))) {
+    if (FAILED(readResult)) {
         return;
     }
 
@@ -598,6 +603,71 @@ static long long buildRateKey(int refreshNumerator, int refreshDenominator) {
 }
 
 /**
+ * Builds the list of distinct modes in first-seen order, since a resolution and rate can repeat across an output's
+ * scaling variants. Each rate is rewritten to its canonical rational, so one rate reads the same at every resolution.
+ *
+ * @param modes
+ *            - The modes to remove the duplicates of
+ * @param canonicalRates
+ *            - The canonical rational (value) for each rounded rate key (key)
+ *
+ * @return The distinct modes, in first-seen order
+ */
+static vector<ModeInfo> buildUniqueModes(const vector<ModeInfo> &modes,
+                                         const map<long long, pair<int, int>> &canonicalRates) {
+    unordered_set<uint64_t> seenModes;
+    seenModes.reserve(modes.size());
+    vector<ModeInfo> uniqueModes;
+    uniqueModes.reserve(modes.size());
+
+    for (const ModeInfo &mode : modes) {
+        long long rateKey = buildRateKey(mode.refreshNumerator, mode.refreshDenominator);
+
+        // Pack width, height, and the rounded rate key so representation-variant rationals of one rate collapse
+        uint64_t modeKey = (static_cast<uint64_t>(static_cast<uint32_t>(mode.width)) << 48) |
+                           (static_cast<uint64_t>(static_cast<uint32_t>(mode.height)) << 32) |
+                           static_cast<uint64_t>(rateKey);
+
+        if (!seenModes.insert(modeKey).second) {
+            continue;
+        }
+
+        ModeInfo uniqueMode = mode;
+        auto canonicalRate = canonicalRates.find(rateKey);
+
+        if (canonicalRate != canonicalRates.end()) {
+            uniqueMode.refreshNumerator = canonicalRate->second.first;
+            uniqueMode.refreshDenominator = canonicalRate->second.second;
+        }
+
+        uniqueModes.push_back(uniqueMode);
+    }
+
+    return uniqueModes;
+}
+
+/**
+ * Copies values into a new int array for the virtual machine.
+ *
+ * @param env
+ *            - The JNI environment pointer
+ * @param values
+ *            - The values to copy
+ *
+ * @return The new int array, or null if it could not be allocated
+ */
+static jintArray newJavaIntArray(JNIEnv *env, const vector<int> &values) {
+    jsize valueCount = (jsize) values.size();
+    jintArray javaIntArray = env->NewIntArray(valueCount);
+
+    if (javaIntArray != nullptr && valueCount > 0) {
+        env->SetIntArrayRegion(javaIntArray, 0, valueCount, reinterpret_cast<const jint *>(values.data()));
+    }
+
+    return javaIntArray;
+}
+
+/**
  * Copies an array of strings from the virtual machine into UTF-8 strings, keeping a null element as an empty string so
  * every copied string stays at the same index as its source.
  *
@@ -632,37 +702,6 @@ static vector<string> copyUtf8Strings(JNIEnv *env, jobjectArray strings) {
     }
 
     return copiedStrings;
-}
-
-/**
- * Gets the source mode of a path when the path drives a visible display, applying the same filter as
- * queryVisibleDisplayIds (active, a valid source mode, a non-zero size, and an on-screen position).
- *
- * @param path
- *            - The path to check
- * @param modes
- *            - The mode array the path indexes into
- *
- * @return The path's source mode, or null when the path does not drive a visible display
- */
-static const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
-                                                              const vector<DISPLAYCONFIG_MODE_INFO> &modes) {
-    UINT32 sourceModeIndex = path.sourceInfo.modeInfoIdx;
-
-    if ((path.flags & DISPLAYCONFIG_PATH_ACTIVE) == 0 || sourceModeIndex == DISPLAYCONFIG_PATH_MODE_IDX_INVALID ||
-        sourceModeIndex >= modes.size() || modes[sourceModeIndex].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
-        return nullptr;
-    }
-
-    const DISPLAYCONFIG_SOURCE_MODE &sourceMode = modes[sourceModeIndex].sourceMode;
-
-    // Treat a zero-size or offscreen source as not visible
-    if (sourceMode.width == 0 || sourceMode.height == 0 || sourceMode.position.x <= OFFSCREEN_POSITION ||
-        sourceMode.position.y <= OFFSCREEN_POSITION) {
-        return nullptr;
-    }
-
-    return &sourceMode;
 }
 
 /**
@@ -742,7 +781,7 @@ static jint readDpiScalePercentage(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceI
         currentAbsoluteIndex = DPI_SCALE_PERCENTAGE_COUNT - 1;
     }
 
-    return DPI_SCALE_PERCENTAGES.at(currentAbsoluteIndex);
+    return DPI_SCALE_PERCENTAGES[currentAbsoluteIndex];
 }
 
 /**

@@ -20,14 +20,15 @@
 #include <vector>
 
 /**
- * Supported DPI scale percentages, in ascending order, that Windows can apply.
- */
-static const std::vector<int32_t> DPI_SCALE_PERCENTAGES = {100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500};
-
-/**
  * Number of entries in DPI_SCALE_PERCENTAGES.
  */
-static const int32_t DPI_SCALE_PERCENTAGE_COUNT = 12;
+static constexpr int32_t DPI_SCALE_PERCENTAGE_COUNT = 12;
+
+/**
+ * Supported DPI scale percentages, in ascending order, that Windows can apply.
+ */
+static constexpr int32_t DPI_SCALE_PERCENTAGES[DPI_SCALE_PERCENTAGE_COUNT] = {100, 125, 150, 175, 200, 225,
+                                                                              250, 300, 350, 400, 450, 500};
 
 /**
  * DisplayConfigGetDeviceInfo type value for reading the relative DPI scale indices. Undocumented but identical and
@@ -124,26 +125,29 @@ struct DisplayConfig {
 };
 
 /**
- * A single visible display collected during enumeration, carrying its GDI device number so the list can be ordered to
- * match how Windows Display Settings numbers displays before the descriptor is emitted.
+ * A display that is turned on and shows part of the desktop, with the parts of its configuration that identify it,
+ * place it in the Windows display order, and make up its signature.
  */
 struct VisibleDisplay {
     /**
-     * The GDI device number (the trailing integer of \\.\DISPLAYn). Windows Display Settings orders and numbers
-     * displays by this value across all adapters, so it is the correct ordering key even when a virtual-display
-     * adapter hands out target ids that do not follow the on-screen order.
+     * The path that drives the display.
      */
-    UINT32 gdiNumber;
+    DISPLAYCONFIG_PATH_INFO path;
 
     /**
-     * The stable display ID, or the geometry signature when geometry is included.
+     * The path's source mode, which holds the unrotated resolution and the desktop position.
      */
-    std::string descriptor;
+    DISPLAYCONFIG_SOURCE_MODE sourceMode;
 
     /**
-     * The display's rotation, emitted in lockstep with the descriptor when the caller requests rotations.
+     * The exact refresh rate the path drives the display at.
      */
-    int rotation;
+    DISPLAYCONFIG_RATIONAL refreshRate;
+
+    /**
+     * The stable display ID.
+     */
+    std::string stableId;
 };
 
 /**
@@ -285,15 +289,8 @@ struct DisplaySettingsRequest {
 DisplayConfig queryDatabaseDisplayConfig();
 
 /**
- * Gets stable display IDs for all desktop-attached devices via EnumDisplayDevices.
- *
- * @return Stable display IDs for devices attached to the desktop
- */
-std::vector<std::string> queryEnumDisplayDevicesIds();
-
-/**
  * Gets stable IDs for currently visible displays (active path, non-zero source resolution, on-screen position),
- * ordered by ascending GDI device number, matching the order Windows Display Settings numbers displays in.
+ * ordered the way Windows Display Settings numbers displays.
  *
  * @return Stable display IDs for the currently visible displays
  */
@@ -308,9 +305,9 @@ std::vector<std::string> queryVisibleDisplayIds();
 std::vector<int> queryVisibleDisplayOrientations();
 
 /**
- * Gets the Windows Display Settings number of each given visible display. The number is the display's rank by ascending
- * target id among the displays Windows still knows (active or retained after a disconnect). Taking the visible IDs as
- * input avoids re-querying them and keeps the result aligned with the caller's list.
+ * Gets the Windows Display Settings number of each given visible display, which is its rank among the connected
+ * displays whether or not they are turned on. The caller passes the visible IDs so they are not queried again. Falls
+ * back to a compact 1..N whenever a visible display is missing from the ranking.
  *
  * @param visibleIds
  *            - The visible display IDs to number, typically from queryVisibleDisplayIds
@@ -324,19 +321,23 @@ std::vector<int> queryVisibleDisplayNumbers(const std::vector<std::string> &visi
  * mode, rotation, position, and Windows display number) for each visible display, so a change to any of them is
  * detectable even when the visible set is unchanged.
  *
- * @return Signatures for the currently visible displays
+ * @return Signatures for the currently visible displays, in no particular order
  */
 std::vector<std::string> queryVisibleDisplaySignatures();
 
 /**
- * Gets the index of the given stable ID in the EnumDisplayDevices ID list.
+ * Gets the source mode of a path when the path drives a visible display, which takes an active path with a valid source
+ * mode, a non-zero size, and an on-screen position.
  *
- * @param displayId
- *            - The stable display ID to locate
+ * @param path
+ *            - The path to check
+ * @param modes
+ *            - The mode array the path indexes into
  *
- * @return The index, or 0 if not found
+ * @return The path's source mode, or null when the path does not drive a visible display
  */
-int findEnumDisplayDevicesIndex(const std::string &displayId);
+const DISPLAYCONFIG_SOURCE_MODE *findVisibleSourceMode(const DISPLAYCONFIG_PATH_INFO &path,
+                                                       const std::vector<DISPLAYCONFIG_MODE_INFO> &modes);
 
 /**
  * Finds the path that drives the display with the given stable ID in a queried display configuration, so the index is
@@ -440,12 +441,6 @@ DISPLAYCONFIG_SCALING readPersistedScaling(const DisplayConfig &databaseConfig,
 bool restorePersistedScaling(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const DisplayConfig &databaseConfig);
 
 /**
- * Shared CCD (Connecting and Configuring Displays) helpers that query the active configuration and submit a supplied
- * source-mode config to SetDisplayConfig, decoupling desktop resolution from refresh rate via GPU scaling the way
- * Windows Advanced Display Settings does. GetDisplay uses them to validate modes and SetDisplay to apply them.
- */
-
-/**
  * Queries the active display configuration (QDC_ONLY_ACTIVE_PATHS) into the given vectors.
  *
  * @param paths
@@ -468,50 +463,3 @@ bool queryActiveDisplayConfig(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::
  * @return The matching path index, or -1 if not found
  */
 int findActivePathForDisplay(const std::vector<DISPLAYCONFIG_PATH_INFO> &paths, const std::string &stableId);
-
-/**
- * Sets the source resolution and target refresh rate on the chosen path of the given arrays, clearing the target mode
- * so Windows recomputes the target timing for the new mode. The resolution is given as the display shows it in the
- * path's rotation.
- *
- * @param paths
- *            - The path array to update
- * @param modes
- *            - The mode array to update
- * @param pathIndex
- *            - Index of the path to reconfigure
- * @param width
- *            - Horizontal resolution to set, as the display shows it in the path's rotation
- * @param height
- *            - Vertical resolution to set, as the display shows it in the path's rotation
- * @param refreshRate
- *            - Target refresh rate (rational) to set
- *
- * @return Whether the path has a valid source mode to set
- */
-bool updateCcdSourceMode(std::vector<DISPLAYCONFIG_PATH_INFO> &paths, std::vector<DISPLAYCONFIG_MODE_INFO> &modes,
-                         int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate);
-
-/**
- * Sets the source resolution and target refresh rate on the chosen path of copies of the base arrays, then submits them
- * to SetDisplayConfig with the given flags. Taking the arrays by value keeps the caller's base config reusable.
- *
- * @param paths
- *            - A copy of the active path array (modified locally)
- * @param modes
- *            - A copy of the active mode array (modified locally)
- * @param pathIndex
- *            - Index of the path to reconfigure
- * @param width
- *            - Horizontal resolution to set, as the display shows it in the path's rotation
- * @param height
- *            - Vertical resolution to set, as the display shows it in the path's rotation
- * @param refreshRate
- *            - Target refresh rate (rational) to set
- * @param flags
- *            - SetDisplayConfig flags (e.g. SDC_VALIDATE or SDC_APPLY variants)
- *
- * @return The SetDisplayConfig result code
- */
-LONG submitCcdSourceMode(std::vector<DISPLAYCONFIG_PATH_INFO> paths, std::vector<DISPLAYCONFIG_MODE_INFO> modes,
-                         int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate, UINT32 flags);

@@ -27,7 +27,7 @@ using namespace std;
 static bool startInputThread(JNIEnv *env, jobject obj);
 static bool joinThreadWithTimeout(thread &targetThread, DWORD timeoutMs);
 static void runInputThread(jobject ownedRef, shared_ptr<promise<bool>> startupResult);
-LRESULT CALLBACK handleRawInputEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
+static LRESULT CALLBACK handleRawInputEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void reportRawInput(HRAWINPUT rawInputHandle);
 static void reportKeyboardInput(const RAWKEYBOARD &keyboardInput);
 static int resolveRawSideKeyCode(const RAWKEYBOARD &keyboardInput);
@@ -392,7 +392,7 @@ static void runInputThread(jobject ownedRef, shared_ptr<promise<bool>> startupRe
  *
  * @return The result of handling the message
  */
-LRESULT CALLBACK handleRawInputEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
+static LRESULT CALLBACK handleRawInputEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     if (message == WM_INPUT) {
         reportRawInput((HRAWINPUT) eventData);
     }

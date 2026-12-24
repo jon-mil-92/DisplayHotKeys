@@ -15,7 +15,12 @@
 #include "com_dhk_display_SetDisplay.h"
 #include "ArrangeDisplay.h"
 #include "DisplayConfig.h"
+
+#include <algorithm>
 #include <jni.h>
+#include <string>
+#include <vector>
+#include <windows.h>
 
 using namespace std;
 
@@ -26,17 +31,25 @@ static int resolveDisplayIndex(const string &stableId);
 static bool applyMergedDisplaySettings(const vector<DisplaySettingsRequest> &requests,
                                        const vector<DisplayRect> &savedRects);
 static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation);
+static bool updateCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONFIG_MODE_INFO> &modes,
+                                int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate);
 static DISPLAYCONFIG_SCALING toScalingValue(UINT32 scalingMode);
 static void setDisplayOrientation(UINT32 displayIndex, UINT32 orientation);
 static LONG submitDisplayConfig(const DisplayConfig &config);
-static bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 width, UINT32 height,
-                           UINT32 refreshNumerator, UINT32 refreshDenominator);
-static bool applyCcdSourceMode(const string &stableId, UINT32 width, UINT32 height, UINT32 refreshNumerator,
-                               UINT32 refreshDenominator);
+static bool setDisplayMode(const DisplaySettingsRequest &request);
+static bool applyCcdSourceMode(const DisplaySettingsRequest &request);
+static LONG submitCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> paths, vector<DISPLAYCONFIG_MODE_INFO> modes,
+                                int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate,
+                                UINT32 flags);
 static bool applyLargestSelectableMode(const WCHAR *gdiDeviceName, UINT32 excludeWidth, UINT32 excludeHeight);
 static void waitForCcdSourceModeResolution(UINT32 displayIndex, UINT32 width, UINT32 height);
+static bool hasSourceModeResolution(const DisplayConfig &config, UINT32 displayIndex, UINT32 width, UINT32 height);
 static void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode);
 static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage);
+static int32_t findDpiScaleIndex(int32_t dpiScalePercentage);
+static bool readDpiScaleIndices(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo,
+                                DISPLAYCONFIG_GET_DPI_SCALE_INDICES &scaleIndices);
+static bool setRelativeDpiScaleIndex(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo, int32_t relativeDpiScaleIndex);
 static void setHdrState(const DISPLAYCONFIG_PATH_TARGET_INFO &targetInfo, bool enableHdr);
 
 /**
@@ -120,9 +133,7 @@ JNIEXPORT void JNICALL Java_com_dhk_display_SetDisplay_setDisplays(JNIEnv *env, 
 
     for (const DisplaySettingsRequest &request : requests) {
         // Without a merged apply, each display's mode is applied on its own
-        bool modeApplied =
-            settingsMerged || setDisplayMode(request.stableId, request.displayIndex, request.width, request.height,
-                                             request.refreshRate.Numerator, request.refreshRate.Denominator);
+        bool modeApplied = settingsMerged || setDisplayMode(request);
 
         // Settle, so the scaling re-apply does not revert the resolution with a stale source mode
         if (modeApplied) {
@@ -413,6 +424,50 @@ static DISPLAYCONFIG_ROTATION toRotationValue(UINT32 orientation) {
 }
 
 /**
+ * Sets the source resolution and target refresh rate on the chosen path of the given arrays, clearing the target mode
+ * so Windows recomputes the target timing for the new mode. The resolution is given as the display shows it in the
+ * path's rotation.
+ *
+ * @param paths
+ *            - The path array to update
+ * @param modes
+ *            - The mode array to update
+ * @param pathIndex
+ *            - Index of the path to reconfigure
+ * @param width
+ *            - Horizontal resolution to set, as the display shows it in the path's rotation
+ * @param height
+ *            - Vertical resolution to set, as the display shows it in the path's rotation
+ * @param refreshRate
+ *            - Target refresh rate (rational) to set
+ *
+ * @return Whether the path has a valid source mode to set
+ */
+static bool updateCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> &paths, vector<DISPLAYCONFIG_MODE_INFO> &modes,
+                                int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate) {
+    DISPLAYCONFIG_PATH_INFO &path = paths[pathIndex];
+    UINT32 sourceModeIdx = path.sourceInfo.modeInfoIdx;
+
+    if (sourceModeIdx == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || sourceModeIdx >= modes.size() ||
+        modes[sourceModeIdx].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
+        return false;
+    }
+
+    // The source mode holds the unrotated size, so a display turned to portrait takes the resolution's sides swapped
+    DISPLAYCONFIG_ROTATION rotation = path.targetInfo.rotation;
+    bool rotated = rotation == DISPLAYCONFIG_ROTATION_ROTATE90 || rotation == DISPLAYCONFIG_ROTATION_ROTATE270;
+    modes[sourceModeIdx].sourceMode.width = rotated ? height : width;
+    modes[sourceModeIdx].sourceMode.height = rotated ? width : height;
+
+    // Request the refresh rate and clear the target mode index so Windows recomputes the target timing
+    path.targetInfo.refreshRate = refreshRate;
+    path.targetInfo.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
+    path.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+
+    return true;
+}
+
+/**
  * Maps an app scaling mode to its DISPLAYCONFIG_SCALING value.
  *
  * @param scalingMode
@@ -474,98 +529,68 @@ static LONG submitDisplayConfig(const DisplayConfig &config) {
 }
 
 /**
- * Sets the display mode (resolution and exact refresh rate) for the given display through the CCD API the way Advanced
- * Display Settings does, so an existing mode is selected and Windows never creates a new one. If the first apply fails,
- * it steps through the largest selectable mode (letting driver-virtualized DSR/VSR resolutions be selected from a small
- * current mode, e.g. 5760x3240 from 800x600) then retries, restoring the original mode if that retry also fails.
+ * Sets a display's resolution and exact refresh rate through the CCD API, so an existing mode is selected and Windows
+ * never creates one. A driver-virtualized (DSR/VSR) resolution can need a larger current mode to be selectable, so a
+ * failed apply is retried from the largest one, and the original mode is restored if the retry fails too.
  *
- * @param stableId
- *            - The stable display ID of the display to modify
- * @param displayIndex
- *            - The QueryDisplayConfig index of the display to modify
- * @param resWidth
- *            - The horizontal resolution to apply
- * @param resHeight
- *            - The vertical resolution to apply
- * @param refreshNumerator
- *            - The numerator of the exact refresh rate to apply (Hz = numerator / denominator)
- * @param refreshDenominator
- *            - The denominator of the exact refresh rate to apply (Hz = numerator / denominator)
+ * @param request
+ *            - The requested settings of the display to modify
  *
  * @return Whether the resolution was applied
  */
-static bool setDisplayMode(const string &stableId, UINT32 displayIndex, UINT32 resWidth, UINT32 resHeight,
-                           UINT32 refreshNumerator, UINT32 refreshDenominator) {
-    if (stableId.empty()) {
-        return false;
-    }
-
-    // Apply through the CCD API with the exact rational so an existing mode is selected and Windows never creates one
-    if (applyCcdSourceMode(stableId, resWidth, resHeight, refreshNumerator, refreshDenominator)) {
+static bool setDisplayMode(const DisplaySettingsRequest &request) {
+    if (applyCcdSourceMode(request)) {
         return true;
     }
 
     DisplayConfig displayConfig = queryDatabaseDisplayConfig();
 
-    if (displayIndex >= displayConfig.numPathInfoArrayElements) {
+    if (request.displayIndex >= displayConfig.numPathInfoArrayElements) {
         return false;
     }
 
-    wstring gdiDeviceName = readGdiDeviceName(displayConfig.pathInfoArray[displayIndex].sourceInfo);
+    wstring gdiDeviceName = readGdiDeviceName(displayConfig.pathInfoArray[request.displayIndex].sourceInfo);
 
     if (gdiDeviceName.empty()) {
         return false;
     }
 
-    const WCHAR *gdi = gdiDeviceName.c_str();
-
     // Capture the current (still original) mode before stepping so it can be restored if the retry also fails
     DEVMODEW originalMode = {};
     originalMode.dmSize = sizeof(originalMode);
-    bool haveOriginal = EnumDisplaySettingsW(gdi, ENUM_CURRENT_SETTINGS, &originalMode);
+    bool originalModeRead = EnumDisplaySettingsW(gdiDeviceName.c_str(), ENUM_CURRENT_SETTINGS, &originalMode);
 
-    // A driver-virtualized (DSR/VSR) target is only offered from a larger current mode, so step up first then retry
-    if (applyLargestSelectableMode(gdi, resWidth, resHeight)) {
-        // Let the driver re-enumerate the resolutions available from the intermediate mode before retrying
-        Sleep(100);
+    if (!applyLargestSelectableMode(gdiDeviceName.c_str(), request.width, request.height)) {
+        return false;
+    }
 
-        if (applyCcdSourceMode(stableId, resWidth, resHeight, refreshNumerator, refreshDenominator)) {
-            return true;
-        }
+    // Let the driver re-enumerate the resolutions available from the intermediate mode before retrying
+    Sleep(100);
 
-        // The target still would not apply, so restore the original mode rather than leaving the intermediate one
-        if (haveOriginal) {
-            originalMode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
-            ChangeDisplaySettingsExW(gdi, &originalMode, NULL, CDS_UPDATEREGISTRY, NULL);
-        }
+    if (applyCcdSourceMode(request)) {
+        return true;
+    }
+
+    // The target still would not apply, so restore the original mode rather than leaving the intermediate one
+    if (originalModeRead) {
+        originalMode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
+        ChangeDisplaySettingsExW(gdiDeviceName.c_str(), &originalMode, NULL, CDS_UPDATEREGISTRY, NULL);
     }
 
     return false;
 }
 
 /**
- * Applies the given desktop (source) resolution and exact target refresh rate through the CCD API (SetDisplayConfig),
- * the way Windows Advanced Display Settings does. This can apply resolution/refresh-rate combinations the legacy API
- * rejects with DISP_CHANGE_BADMODE (e.g. a GPU-scaled custom resolution at an alternate rate). The active config is
- * queried once, then the exact rational is applied strictly and finally with SDC_ALLOW_CHANGES so Windows may adjust
- * the rest of the configuration around the requested mode. Only the exact rational is submitted, so an existing mode is
- * selected and no new mode is created.
+ * Applies a display's requested resolution and exact refresh rate to the active configuration the way Windows Advanced
+ * Display Settings does, which accepts combinations the legacy API rejects, such as a GPU-scaled custom resolution at
+ * an alternate rate.
  *
- * @param stableId
- *            - The stable display ID of the display to modify
- * @param width
- *            - The horizontal (source) resolution to apply
- * @param height
- *            - The vertical (source) resolution to apply
- * @param refreshNumerator
- *            - The numerator of the exact refresh rate to apply (Hz = numerator / denominator)
- * @param refreshDenominator
- *            - The denominator of the exact refresh rate to apply (Hz = numerator / denominator)
+ * @param request
+ *            - The requested settings of the display to modify
  *
  * @return Whether the mode was applied
  */
-static bool applyCcdSourceMode(const string &stableId, UINT32 width, UINT32 height, UINT32 refreshNumerator,
-                               UINT32 refreshDenominator) {
+static bool applyCcdSourceMode(const DisplaySettingsRequest &request) {
     vector<DISPLAYCONFIG_PATH_INFO> paths;
     vector<DISPLAYCONFIG_MODE_INFO> modes;
 
@@ -573,25 +598,52 @@ static bool applyCcdSourceMode(const string &stableId, UINT32 width, UINT32 heig
         return false;
     }
 
-    int pathIndex = findActivePathForDisplay(paths, stableId);
+    int pathIndex = findActivePathForDisplay(paths, request.stableId);
 
     if (pathIndex < 0) {
         return false;
     }
 
-    DISPLAYCONFIG_RATIONAL rational = {};
-    rational.Numerator = refreshNumerator;
-    rational.Denominator = refreshDenominator;
-
     // Strict apply first, so an existing mode is selected without disturbing the rest of the configuration
-    if (submitCcdSourceMode(paths, modes, pathIndex, width, height, rational, SDC_SUPPLIED_APPLY_FLAGS) ==
-        ERROR_SUCCESS) {
+    if (submitCcdSourceMode(paths, modes, pathIndex, request.width, request.height, request.refreshRate,
+                            SDC_SUPPLIED_APPLY_FLAGS) == ERROR_SUCCESS) {
         return true;
     }
 
     // Then retry letting Windows adjust the remainder of the configuration around the requested mode
-    return submitCcdSourceMode(paths, modes, pathIndex, width, height, rational,
+    return submitCcdSourceMode(paths, modes, pathIndex, request.width, request.height, request.refreshRate,
                                SDC_SUPPLIED_APPLY_FLAGS | SDC_ALLOW_CHANGES) == ERROR_SUCCESS;
+}
+
+/**
+ * Sets the source resolution and refresh rate on the chosen path of copies of the base arrays, then submits them to
+ * SetDisplayConfig with the given flags. Taking the arrays by value keeps the caller's base config reusable.
+ *
+ * @param paths
+ *            - A copy of the active path array (modified locally)
+ * @param modes
+ *            - A copy of the active mode array (modified locally)
+ * @param pathIndex
+ *            - Index of the path to reconfigure
+ * @param width
+ *            - Horizontal resolution to set, as the display shows it in the path's rotation
+ * @param height
+ *            - Vertical resolution to set, as the display shows it in the path's rotation
+ * @param refreshRate
+ *            - Target refresh rate (rational) to set
+ * @param flags
+ *            - SetDisplayConfig flags (e.g. SDC_VALIDATE or SDC_APPLY variants)
+ *
+ * @return The SetDisplayConfig result code
+ */
+static LONG submitCcdSourceMode(vector<DISPLAYCONFIG_PATH_INFO> paths, vector<DISPLAYCONFIG_MODE_INFO> modes,
+                                int pathIndex, UINT32 width, UINT32 height, DISPLAYCONFIG_RATIONAL refreshRate,
+                                UINT32 flags) {
+    if (!updateCcdSourceMode(paths, modes, pathIndex, width, height, refreshRate)) {
+        return ERROR_INVALID_PARAMETER;
+    }
+
+    return SetDisplayConfig((UINT32) paths.size(), paths.data(), (UINT32) modes.size(), modes.data(), flags);
 }
 
 /**
@@ -609,105 +661,105 @@ static bool applyCcdSourceMode(const string &stableId, UINT32 width, UINT32 heig
  * @return Whether an intermediate mode was applied
  */
 static bool applyLargestSelectableMode(const WCHAR *gdiDeviceName, UINT32 excludeWidth, UINT32 excludeHeight) {
-    DWORD bestWidth = 0;
-    DWORD bestHeight = 0;
-    DWORD bestPixels = 0;
+    vector<SIZE> resolutions;
 
-    for (DWORD i = 0;; i++) {
+    for (DWORD modeIndex = 0;; modeIndex++) {
         DEVMODEW mode = {};
         mode.dmSize = sizeof(mode);
 
-        if (!EnumDisplaySettingsW(gdiDeviceName, i, &mode)) {
+        if (!EnumDisplaySettingsW(gdiDeviceName, modeIndex, &mode)) {
             break;
         }
 
-        if (mode.dmPelsWidth == excludeWidth && mode.dmPelsHeight == excludeHeight) {
-            continue;
+        bool excluded = mode.dmPelsWidth == excludeWidth && mode.dmPelsHeight == excludeHeight;
+
+        if (!excluded && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0) {
+            resolutions.push_back({(LONG) mode.dmPelsWidth, (LONG) mode.dmPelsHeight});
         }
+    }
 
-        DWORD pixels = (DWORD) mode.dmPelsWidth * (DWORD) mode.dmPelsHeight;
+    // Each test is slow, so the largest resolutions come first and the first one the display accepts ends the search
+    stable_sort(resolutions.begin(), resolutions.end(), [](const SIZE &first, const SIZE &second) {
+        return (long long) first.cx * first.cy > (long long) second.cx * second.cy;
+    });
 
-        if (pixels <= bestPixels) {
-            continue;
-        }
-
+    for (const SIZE &resolution : resolutions) {
         DEVMODEW candidate = {};
         candidate.dmSize = sizeof(candidate);
-        candidate.dmPelsWidth = mode.dmPelsWidth;
-        candidate.dmPelsHeight = mode.dmPelsHeight;
+        candidate.dmPelsWidth = (DWORD) resolution.cx;
+        candidate.dmPelsHeight = (DWORD) resolution.cy;
         candidate.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
 
-        // Keep the largest mode that the display will actually accept right now as the stepping stone
         if (ChangeDisplaySettingsExW(gdiDeviceName, &candidate, NULL, CDS_TEST, NULL) == DISP_CHANGE_SUCCESSFUL) {
-            bestWidth = mode.dmPelsWidth;
-            bestHeight = mode.dmPelsHeight;
-            bestPixels = pixels;
+            return ChangeDisplaySettingsExW(gdiDeviceName, &candidate, NULL, CDS_UPDATEREGISTRY, NULL) ==
+                   DISP_CHANGE_SUCCESSFUL;
         }
     }
 
-    if (bestPixels == 0) {
-        return false;
-    }
-
-    DEVMODEW best = {};
-    best.dmSize = sizeof(best);
-    best.dmPelsWidth = bestWidth;
-    best.dmPelsHeight = bestHeight;
-    best.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
-
-    return ChangeDisplaySettingsExW(gdiDeviceName, &best, NULL, CDS_UPDATEREGISTRY, NULL) == DISP_CHANGE_SUCCESSFUL;
+    return false;
 }
 
 /**
- * Waits until the CCD database reports the given source-mode resolution for the display. setDisplayMode applies the
- * resolution via ChangeDisplaySettingsExW, but the full-path SetDisplayConfig re-apply in setDisplayScalingMode reads
- * the CCD database, which can lag behind a large change; re-applying a stale config would revert the resolution, so
- * this lets the database catch up first, giving up after a bounded wait.
+ * Waits a bounded time until the CCD database reports the given resolution for the display. The database can lag behind
+ * a large change, and setDisplayScalingMode submits the configuration it reads from there, so submitting a stale one
+ * would revert the resolution.
  *
  * @param displayIndex
  *            - The QueryDisplayConfig index of the display to check
  * @param width
- *            - The horizontal source-mode resolution to wait for
+ *            - The horizontal resolution to wait for, as the display shows it in its rotation
  * @param height
- *            - The vertical source-mode resolution to wait for
+ *            - The vertical resolution to wait for, as the display shows it in its rotation
  */
 static void waitForCcdSourceModeResolution(UINT32 displayIndex, UINT32 width, UINT32 height) {
     const int MAX_ATTEMPTS = 20;
     const DWORD RETRY_DELAY_MS = 50;
 
     for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        DisplayConfig config = queryDatabaseDisplayConfig();
-        bool matched = false;
-
-        if (displayIndex < config.numPathInfoArrayElements) {
-            UINT32 modeIdx = config.pathInfoArray[displayIndex].sourceInfo.modeInfoIdx;
-
-            if (modeIdx != DISPLAYCONFIG_PATH_MODE_IDX_INVALID && modeIdx < config.numModeInfoArrayElements) {
-                const DISPLAYCONFIG_MODE_INFO &mode = config.modeInfoArray[modeIdx];
-
-                /*
-                 * The source mode is always the unrotated native size, so swap it by the target rotation before
-                 * comparing; otherwise a rotated display never matches
-                 */
-                DISPLAYCONFIG_ROTATION rotation = config.pathInfoArray[displayIndex].targetInfo.rotation;
-                bool rotated =
-                    rotation == DISPLAYCONFIG_ROTATION_ROTATE90 || rotation == DISPLAYCONFIG_ROTATION_ROTATE270;
-                UINT32 footprintWidth = rotated ? mode.sourceMode.height : mode.sourceMode.width;
-                UINT32 footprintHeight = rotated ? mode.sourceMode.width : mode.sourceMode.height;
-
-                // The legacy mode change has propagated once the source-mode footprint reports the requested resolution
-                matched = mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE && footprintWidth == width &&
-                          footprintHeight == height;
-            }
-        }
-
-        // The DisplayConfig destructor frees the queried arrays when the local leaves scope each iteration
-        if (matched) {
+        if (hasSourceModeResolution(queryDatabaseDisplayConfig(), displayIndex, width, height)) {
             return;
         }
 
         Sleep(RETRY_DELAY_MS);
     }
+}
+
+/**
+ * Reports whether the given configuration holds the given resolution for a display.
+ *
+ * @param config
+ *            - The display configuration to check
+ * @param displayIndex
+ *            - The index of the display's path in the configuration
+ * @param width
+ *            - The horizontal resolution to match, as the display shows it in its rotation
+ * @param height
+ *            - The vertical resolution to match, as the display shows it in its rotation
+ *
+ * @return Whether the display's source mode has the resolution
+ */
+static bool hasSourceModeResolution(const DisplayConfig &config, UINT32 displayIndex, UINT32 width, UINT32 height) {
+    if (displayIndex >= config.numPathInfoArrayElements) {
+        return false;
+    }
+
+    const DISPLAYCONFIG_PATH_INFO &path = config.pathInfoArray[displayIndex];
+    UINT32 sourceModeIndex = path.sourceInfo.modeInfoIdx;
+
+    if (sourceModeIndex == DISPLAYCONFIG_PATH_MODE_IDX_INVALID || sourceModeIndex >= config.numModeInfoArrayElements ||
+        config.modeInfoArray[sourceModeIndex].infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
+        return false;
+    }
+
+    const DISPLAYCONFIG_SOURCE_MODE &sourceMode = config.modeInfoArray[sourceModeIndex].sourceMode;
+    DISPLAYCONFIG_ROTATION rotation = path.targetInfo.rotation;
+
+    // The source mode holds the unrotated size, so its sides are swapped to match what a rotated display shows
+    if (rotation == DISPLAYCONFIG_ROTATION_ROTATE90 || rotation == DISPLAYCONFIG_ROTATION_ROTATE270) {
+        return sourceMode.height == width && sourceMode.width == height;
+    }
+
+    return sourceMode.width == width && sourceMode.height == height;
 }
 
 /**
@@ -746,15 +798,7 @@ static void setDisplayScalingMode(UINT32 displayIndex, UINT32 scalingMode) {
  *            - The DPI scale percentage to apply (e.g. 100, 125, 150)
  */
 static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentage) {
-    // Map the requested percentage to its absolute index in the supported list
-    int32_t targetAbsoluteIndex = -1;
-
-    for (int32_t i = 0; i < DPI_SCALE_PERCENTAGE_COUNT; i++) {
-        if (dpiScalePercentage == DPI_SCALE_PERCENTAGES.at(i)) {
-            targetAbsoluteIndex = i;
-            break;
-        }
-    }
+    int32_t targetAbsoluteIndex = findDpiScaleIndex(dpiScalePercentage);
 
     // Ignore unsupported percentages rather than applying a wrong value
     if (targetAbsoluteIndex < 0) {
@@ -777,17 +821,11 @@ static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentag
             return;
         }
 
-        LUID adapterId = displayConfig.pathInfoArray[displayIndex].sourceInfo.adapterId;
-        UINT32 sourceId = displayConfig.pathInfoArray[displayIndex].sourceInfo.id;
-
-        DISPLAYCONFIG_GET_DPI_SCALE_INDICES getIndices = {};
-        getIndices.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_GET_DPI_TYPE;
-        getIndices.header.size = sizeof(getIndices);
-        getIndices.header.adapterId = adapterId;
-        getIndices.header.id = sourceId;
+        const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo = displayConfig.pathInfoArray[displayIndex].sourceInfo;
+        DISPLAYCONFIG_GET_DPI_SCALE_INDICES scaleIndices = {};
 
         // Acting on a zeroed baseline would apply a wrong value, so wait briefly and retry on failure
-        if (DisplayConfigGetDeviceInfo(&getIndices.header) != ERROR_SUCCESS) {
+        if (!readDpiScaleIndices(sourceInfo, scaleIndices)) {
             Sleep(RETRY_DELAY_MS);
             continue;
         }
@@ -797,9 +835,9 @@ static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentag
          * relative minimum (absolute index 0 is the global minimum). Work in absolute indices so the math does not
          * depend on which scale is currently recommended
          */
-        int32_t recommendedAbsoluteIndex = abs(getIndices.relativeMinimumDpiScaleIndex);
-        int32_t maxAbsoluteIndex = recommendedAbsoluteIndex + getIndices.relativeMaximumDpiScaleIndex;
-        int32_t currentAbsoluteIndex = recommendedAbsoluteIndex + getIndices.relativeCurrentDpiScaleIndex;
+        int32_t recommendedAbsoluteIndex = abs(scaleIndices.relativeMinimumDpiScaleIndex);
+        int32_t maxAbsoluteIndex = recommendedAbsoluteIndex + scaleIndices.relativeMaximumDpiScaleIndex;
+        int32_t currentAbsoluteIndex = recommendedAbsoluteIndex + scaleIndices.relativeCurrentDpiScaleIndex;
 
         /*
          * On the first apply of a new resolution the reported maximum can be too low to include the target, so commit a
@@ -809,15 +847,7 @@ static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentag
         if (targetAbsoluteIndex > maxAbsoluteIndex && attempt < MAX_ATTEMPTS - 1) {
             if (!primed) {
                 int32_t primeAbsoluteIndex = (currentAbsoluteIndex == maxAbsoluteIndex) ? 0 : maxAbsoluteIndex;
-
-                DISPLAYCONFIG_SET_DPI_SCALE_INDEX primeIndex = {};
-                primeIndex.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_SET_DPI_TYPE;
-                primeIndex.header.size = sizeof(primeIndex);
-                primeIndex.header.adapterId = adapterId;
-                primeIndex.header.id = sourceId;
-                primeIndex.relativeDpiScaleIndex = primeAbsoluteIndex - recommendedAbsoluteIndex;
-
-                DisplayConfigSetDeviceInfo(&primeIndex.header);
+                setRelativeDpiScaleIndex(sourceInfo, primeAbsoluteIndex - recommendedAbsoluteIndex);
                 primed = true;
             }
 
@@ -834,15 +864,8 @@ static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentag
             return;
         }
 
-        DISPLAYCONFIG_SET_DPI_SCALE_INDEX setIndex = {};
-        setIndex.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_SET_DPI_TYPE;
-        setIndex.header.size = sizeof(setIndex);
-        setIndex.header.adapterId = adapterId;
-        setIndex.header.id = sourceId;
-        setIndex.relativeDpiScaleIndex = desiredAbsoluteIndex - recommendedAbsoluteIndex;
-
         // On failure, wait briefly and retry against a freshly queried configuration
-        if (DisplayConfigSetDeviceInfo(&setIndex.header) != ERROR_SUCCESS) {
+        if (!setRelativeDpiScaleIndex(sourceInfo, desiredAbsoluteIndex - recommendedAbsoluteIndex)) {
             Sleep(RETRY_DELAY_MS);
             continue;
         }
@@ -852,17 +875,13 @@ static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentag
          * computed the relative index, the applied absolute scale will not match, so re-query (which also lets the
          * reconfiguration settle) and try again
          */
-        DISPLAYCONFIG_GET_DPI_SCALE_INDICES verifyIndices = {};
-        verifyIndices.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_GET_DPI_TYPE;
-        verifyIndices.header.size = sizeof(verifyIndices);
-        verifyIndices.header.adapterId = adapterId;
-        verifyIndices.header.id = sourceId;
+        DISPLAYCONFIG_GET_DPI_SCALE_INDICES appliedIndices = {};
 
-        if (DisplayConfigGetDeviceInfo(&verifyIndices.header) == ERROR_SUCCESS) {
-            int32_t verifyRecommended = abs(verifyIndices.relativeMinimumDpiScaleIndex);
-            int32_t verifyCurrentAbsolute = verifyRecommended + verifyIndices.relativeCurrentDpiScaleIndex;
+        if (readDpiScaleIndices(sourceInfo, appliedIndices)) {
+            int32_t appliedAbsoluteIndex =
+                abs(appliedIndices.relativeMinimumDpiScaleIndex) + appliedIndices.relativeCurrentDpiScaleIndex;
 
-            if (verifyCurrentAbsolute == desiredAbsoluteIndex) {
+            if (appliedAbsoluteIndex == desiredAbsoluteIndex) {
                 return;
             }
         }
@@ -870,6 +889,65 @@ static void setDpiScalePercentage(UINT32 displayIndex, int32_t dpiScalePercentag
         // Not yet applied; let the reconfiguration settle and try again
         Sleep(RETRY_DELAY_MS);
     }
+}
+
+/**
+ * Finds the absolute index of a DPI scale percentage among the scales Windows can apply.
+ *
+ * @param dpiScalePercentage
+ *            - The DPI scale percentage to find (e.g. 100, 125, 150)
+ *
+ * @return The index into DPI_SCALE_PERCENTAGES, or -1 when Windows has no such scale
+ */
+static int32_t findDpiScaleIndex(int32_t dpiScalePercentage) {
+    for (int32_t scaleIndex = 0; scaleIndex < DPI_SCALE_PERCENTAGE_COUNT; scaleIndex++) {
+        if (DPI_SCALE_PERCENTAGES[scaleIndex] == dpiScalePercentage) {
+            return scaleIndex;
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * Reads the DPI scale indices of the display on the given path source, relative to its recommended scale.
+ *
+ * @param sourceInfo
+ *            - The path source of the display to read
+ * @param scaleIndices
+ *            - Receives the relative minimum, current, and maximum DPI scale indices
+ *
+ * @return Whether the indices were read
+ */
+static bool readDpiScaleIndices(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo,
+                                DISPLAYCONFIG_GET_DPI_SCALE_INDICES &scaleIndices) {
+    scaleIndices.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_GET_DPI_TYPE;
+    scaleIndices.header.size = sizeof(scaleIndices);
+    scaleIndices.header.adapterId = sourceInfo.adapterId;
+    scaleIndices.header.id = sourceInfo.id;
+
+    return DisplayConfigGetDeviceInfo(&scaleIndices.header) == ERROR_SUCCESS;
+}
+
+/**
+ * Sets the DPI scale of the display on the given path source.
+ *
+ * @param sourceInfo
+ *            - The path source of the display to modify
+ * @param relativeDpiScaleIndex
+ *            - The DPI scale index to apply, relative to the display's recommended scale
+ *
+ * @return Whether Windows accepted the scale
+ */
+static bool setRelativeDpiScaleIndex(const DISPLAYCONFIG_PATH_SOURCE_INFO &sourceInfo, int32_t relativeDpiScaleIndex) {
+    DISPLAYCONFIG_SET_DPI_SCALE_INDEX scaleIndex = {};
+    scaleIndex.header.type = (DISPLAYCONFIG_DEVICE_INFO_TYPE) DISPLAYCONFIG_DEVICE_INFO_HEADER_SET_DPI_TYPE;
+    scaleIndex.header.size = sizeof(scaleIndex);
+    scaleIndex.header.adapterId = sourceInfo.adapterId;
+    scaleIndex.header.id = sourceInfo.id;
+    scaleIndex.relativeDpiScaleIndex = relativeDpiScaleIndex;
+
+    return DisplayConfigSetDeviceInfo(&scaleIndex.header) == ERROR_SUCCESS;
 }
 
 /**

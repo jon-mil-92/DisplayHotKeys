@@ -161,6 +161,11 @@ static const wchar_t PANEL_CLASS_NAME[] = L"DHK_DisplayInfoOverlay_PanelWindow";
 static constexpr UINT_PTR HIDE_TIMER_ID = 1;
 
 /**
+ * Unscaled thickness of a panel's border and of the line separating its header line from its setting lines.
+ */
+static constexpr int LINE_THICKNESS = 1;
+
+/**
  * Halves of the free space left of the panels at each position, so 0 aligns them left, 1 centers them, and 2 aligns
  * them right. The positions are in the order top left, top right, center, bottom left, and bottom right.
  */
@@ -178,11 +183,6 @@ static constexpr int VERTICAL_ALIGNMENTS[OVERLAY_POSITION_COUNT] = {0, 0, 1, 2, 
  */
 static constexpr DWORD PANEL_EXTENDED_STYLE =
     WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
-
-/**
- * Unscaled thickness of a panel's border and of the line separating its header line from its setting lines.
- */
-static constexpr int LINE_THICKNESS = 1;
 
 /**
  * Unscaled radius of a panel's rounded corners, which matches the corners Windows 11 gives its windows.
@@ -981,8 +981,19 @@ static void shapePanel(BYTE *pixels, const DisplayInfoPanel &panel, COLORREF bor
     BYTE borderChannels[] = {GetBValue(borderColor), GetGValue(borderColor), GetRValue(borderColor)};
     BYTE *pixel = pixels;
 
+    // A pixel at least this far from every edge lies wholly inside the border, which is thinner than the corner radius
+    LONG edgeDepth = (LONG) cornerRadius + 1;
+
     for (LONG y = 0; y < panel.size.cy; y++) {
+        bool insideRow = y >= edgeDepth && y < panel.size.cy - edgeDepth;
+
         for (LONG x = 0; x < panel.size.cx; x++, pixel += 4) {
+            // Most pixels are inside, where the painted color is kept and only the coverage has to be set
+            if (insideRow && x >= edgeDepth && x < panel.size.cx - edgeDepth) {
+                pixel[3] = 255;
+                continue;
+            }
+
             // How far the pixel's center lies past the center of the nearest corner's arc along each axis
             float cornerOffsetX = fabsf(x + 0.5f - halfWidth) - (halfWidth - cornerRadius);
             float cornerOffsetY = fabsf(y + 0.5f - halfHeight) - (halfHeight - cornerRadius);
