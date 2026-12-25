@@ -79,8 +79,7 @@ public class DisplayModeController implements IController {
 
     /**
      * Reacts to a new resolution selection by refreshing the rates and DPI scale percentages it supports, then saving
-     * the recombined display mode. Repopulating the rates does not reliably fire the refresh rate listener, so the save
-     * is performed here rather than relied upon as a side effect.
+     * the resulting selections.
      *
      * @param displayIndex
      *            - The index of the display the slot resides in
@@ -96,8 +95,12 @@ public class DisplayModeController implements IController {
         // Each combo box is as wide as its items, so the new rates and percentages can change the width of the window
         WindowUtil.refitWindow(view.getFrame());
 
-        // Persist the recombined display mode, since repopulating the rate combo box may not fire its listener
+        /*
+         * If the new resolution does not support the slot's refresh rate or DPI scale, the combo box switches to the
+         * first supported value without firing its listener. Save both here so the slot applies the values it shows
+         */
         saveSlotDisplayMode(displayIndex, slotIndex);
+        saveSlotDpiScalePercentage(displayIndex, slotIndex);
     }
 
     /**
@@ -127,6 +130,25 @@ public class DisplayModeController implements IController {
 
         model.getSlot(displayIndex, slotIndex).setDisplayMode(selectedDisplayMode);
         settingsMgr.saveIniSlotDisplayMode(displayId, slotId, selectedDisplayMode);
+    }
+
+    /**
+     * Updates the model's DPI scale percentage for the specified slot with the percentage the view selected for a new
+     * resolution.
+     *
+     * @param displayIndex
+     *            - The index of the display to update the DPI scale percentage for
+     * @param slotIndex
+     *            - The index of the slot to update the DPI scale percentage for
+     */
+    private void saveSlotDpiScalePercentage(int displayIndex, int slotIndex) {
+        String displayId = model.getDisplayIds()[displayIndex];
+        int slotId = slotIndex + 1;
+        int selectedDpiScalePercentage = (int) view.getSlot(displayIndex, slotIndex).getDpiScalePercentages()
+                .getSelectedItem();
+
+        model.getSlot(displayIndex, slotIndex).setDpiScalePercentage(selectedDpiScalePercentage);
+        settingsMgr.saveIniSlotDpiScalePercentage(displayId, slotId, selectedDpiScalePercentage);
     }
 
 }
