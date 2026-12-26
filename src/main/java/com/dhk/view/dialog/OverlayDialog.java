@@ -40,12 +40,12 @@ public abstract class OverlayDialog implements IView {
 
     private DhkView view;
     private String title;
-    private Component originalGlassPane;
-    private Component darkeningGlassPane;
-    private JDialog dialog;
-    private WindowAdapter windowListener;
     private Runnable reopenAction;
+    private Component originalGlassPane;
+    private JDialog dialog;
     private boolean dialogClosed;
+    private Component darkeningGlassPane;
+    private WindowAdapter windowListener;
 
     /**
      * Overlay dialog on screen, so a re-initialization can rebuild it inside its window. At most one is open, because
@@ -166,14 +166,10 @@ public abstract class OverlayDialog implements IView {
         dialog.setTitle(title);
         buildWindowContent(onCloseAction);
 
-        getDefaultFocusComponent().requestFocusInWindow();
-    }
+        // A hot key recording cut short by the re-initialization left the window disabled
+        dialog.setEnabled(true);
 
-    /**
-     * Detaches this dialog's window listener from its window, which stays on screen for the dialog that takes it over.
-     */
-    private void releaseWindow() {
-        dialog.removeWindowListener(windowListener);
+        getDefaultFocusComponent().requestFocusInWindow();
     }
 
     /**
@@ -206,6 +202,17 @@ public abstract class OverlayDialog implements IView {
         }
 
         WindowUtil.refitWindow(dialog);
+    }
+
+    /**
+     * Enables or disables the dialog's window. It is disabled while a hot key is being recorded, because Windows would
+     * otherwise open the window's menu for a hot key such as Alt + Space, which stops the hover effects until a click.
+     *
+     * @param enabled
+     *            - Whether the window should accept input
+     */
+    protected void setWindowEnabled(boolean enabled) {
+        dialog.setEnabled(enabled);
     }
 
     /**
@@ -284,6 +291,13 @@ public abstract class OverlayDialog implements IView {
         view.getFrame().setGlassPane(originalGlassPane);
 
         dialog.dispose();
+    }
+
+    /**
+     * Detaches this dialog's window listener from its window, which stays on screen for the dialog that takes it over.
+     */
+    private void releaseWindow() {
+        dialog.removeWindowListener(windowListener);
     }
 
     /**

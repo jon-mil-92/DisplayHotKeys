@@ -27,6 +27,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads and writes an ini file, keeping its sections and options in file order so a write changes only what was put. It
@@ -38,9 +39,9 @@ public class IniFile {
 
     private Path path;
     private LinkedHashMap<String, LinkedHashMap<String, String>> sections;
-    private FileTime lastModifiedTime;
     private long size;
     private String writtenText;
+    private FileTime lastModifiedTime;
 
     /**
      * Thread writing the files that have saves pending, or null while none do. It is started by the first save after an
@@ -54,6 +55,21 @@ public class IniFile {
     private static IniFile writingFile;
 
     /**
+     * Name of the shutdown hook thread that waits for the writer, which identifies it in thread dumps.
+     */
+    private static final String SETTINGS_WRITE_FLUSH_THREAD_NAME = "dhk-settings-write-flush";
+
+    /**
+     * Name of the thread that writes saved files, which identifies it in recordings and thread dumps.
+     */
+    private static final String SETTINGS_WRITER_THREAD_NAME = "dhk-settings-write";
+
+    /**
+     * Size recorded while the file does not exist, which no real file can have.
+     */
+    private static final long MISSING_FILE_SIZE = -1;
+
+    /**
      * Lock that guards every save handed to the writer, each file's recorded attributes, and the writer itself.
      */
     private static final Object WRITE_LOCK = new Object();
@@ -65,29 +81,9 @@ public class IniFile {
     private static final LinkedHashMap<IniFile, String> PENDING_TEXTS = new LinkedHashMap<>();
 
     /**
-     * Name of the thread that writes saved files, which identifies it in recordings and thread dumps.
+     * Mark some editors place at the start of a UTF-8 file, which is skipped rather than read as part of the text.
      */
-    private static final String SETTINGS_WRITER_THREAD_NAME = "dhk-settings-write";
-
-    /**
-     * Name of the shutdown hook thread that waits for the writer, which identifies it in thread dumps.
-     */
-    private static final String SETTINGS_WRITE_FLUSH_THREAD_NAME = "dhk-settings-write-flush";
-
-    /**
-     * Line ending written after every line, which is the Windows convention so the file reads well in any editor.
-     */
-    private static final String LINE_SEPARATOR = "\r\n";
-
-    /**
-     * Character that separates an option's key from its value.
-     */
-    private static final char ASSIGNMENT_OPERATOR = '=';
-
-    /**
-     * Text written between an option's key and its value, which spaces the operator out for readability.
-     */
-    private static final String SPACED_ASSIGNMENT = " = ";
+    private static final char BYTE_ORDER_MARK = '\uFEFF';
 
     /**
      * Character that opens a section header.
@@ -110,20 +106,25 @@ public class IniFile {
     private static final char HASH_COMMENT = '#';
 
     /**
-     * Mark some editors place at the start of a UTF-8 file, which is skipped rather than read as part of the text.
+     * Character that separates an option's key from its value.
      */
-    private static final char BYTE_ORDER_MARK = '\uFEFF';
+    private static final char ASSIGNMENT_OPERATOR = '=';
 
     /**
-     * Size recorded while the file does not exist, which no real file can have.
+     * Text written between an option's key and its value, which spaces the operator out for readability.
      */
-    private static final long MISSING_FILE_SIZE = -1;
+    private static final String SPACED_ASSIGNMENT = " = ";
 
     /**
      * Characters reserved beyond the last file size when a write rebuilds the text, so a few longer values never make
      * the buffer copy itself.
      */
     private static final int WRITE_CAPACITY_MARGIN = 256;
+
+    /**
+     * Line ending written after every line, which is the Windows convention so the file reads well in any editor.
+     */
+    private static final String LINE_SEPARATOR = "\r\n";
 
     static {
         // An exit waits for the writer, so a change saved just before the application closes is never lost
@@ -240,6 +241,15 @@ public class IniFile {
     }
 
     /**
+     * Gets the name of every section, in file order.
+     *
+     * @return The names of the sections
+     */
+    public Set<String> getSectionNames() {
+        return sections.keySet();
+    }
+
+    /**
      * Sets the value of an option, adding the section and the option when either is missing. A replaced option keeps
      * its place in the file.
      *
@@ -303,131 +313,17 @@ public class IniFile {
     }
 
     /**
-     * Builds the text of the file from every section and option.
+     * Writes every section and option to another file, replacing its contents. The caller waits for the disk, so it can
+     * tell the user whether the file was written.
      *
-     * @return The text of the file
-     */
-    private String formatText() {
-        StringBuilder text = new StringBuilder((int) Math.max(size, 0) + WRITE_CAPACITY_MARGIN);
-
-        for (Map.Entry<String, LinkedHashMap<String, String>> section : sections.entrySet()) {
-            text.append(SECTION_START).append(section.getKey()).append(SECTION_END).append(LINE_SEPARATOR);
-
-            for (Map.Entry<String, String> option : section.getValue().entrySet()) {
-                text.append(option.getKey()).append(SPACED_ASSIGNMENT).append(option.getValue()).append(LINE_SEPARATOR);
-            }
-
-            // A blank line sets each section apart from the next
-            text.append(LINE_SEPARATOR);
-        }
-
-        return text.toString();
-    }
-
-    /**
-     * Writes the pending text of each file until none is left, then lets a later save start a new writer.
-     */
-    private static void writePendingTexts() {
-        while (true) {
-            IniFile iniFile;
-            String text;
-
-            synchronized (WRITE_LOCK) {
-                Iterator<Map.Entry<IniFile, String>> pendingTexts = PENDING_TEXTS.entrySet().iterator();
-
-                if (!pendingTexts.hasNext()) {
-                    settingsWriter = null;
-
-                    // The shutdown hook may be waiting for the last write to finish
-                    WRITE_LOCK.notifyAll();
-
-                    return;
-                }
-
-                Map.Entry<IniFile, String> pendingText = pendingTexts.next();
-                pendingTexts.remove();
-
-                iniFile = pendingText.getKey();
-                text = pendingText.getValue();
-                writingFile = iniFile;
-            }
-
-            iniFile.write(text);
-        }
-    }
-
-    /**
-     * Writes the given text to the file unless the file already holds it, then records the file's new attributes. A
-     * failed write is reported, and the in-memory copy stays current so the next save tries again.
-     *
-     * @param text
-     *            - The text of the file to write
-     */
-    private void write(String text) {
-        try {
-            // A file edited by hand since the last write is written again even when the text has not changed
-            if (!text.equals(writtenText) || !matchesRecordedAttributes()) {
-                writeText(text);
-                writtenText = text;
-            }
-        } catch (IOException e) {
-            // The file may hold anything after a failed write, so the next save must never be skipped as unchanged
-            writtenText = null;
-
-            e.printStackTrace();
-        }
-
-        try {
-            recordAttributes();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-
-        synchronized (WRITE_LOCK) {
-            writingFile = null;
-        }
-    }
-
-    /**
-     * Replaces the contents of the file with the given text in a single write call, creating the file's folder when it
-     * is missing. One call means one wait when Windows holds file writes, which it can do for seconds after login.
-     *
-     * @param text
-     *            - The text of the file to write
+     * @param exportPath
+     *            - The path of the file to write
      *
      * @throws IOException
      *             If the file cannot be written
      */
-    private void writeText(String text) throws IOException {
-        ByteBuffer textBytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
-
-        try (FileChannel fileChannel = openForWrite()) {
-            // A channel may write fewer bytes than asked, so the rest are written until none remain
-            while (textBytes.hasRemaining()) {
-                fileChannel.write(textBytes);
-            }
-        }
-    }
-
-    /**
-     * Opens the file for a write that replaces its contents, creating the file and its folder when they are missing.
-     *
-     * @return The channel that writes the file
-     *
-     * @throws IOException
-     *             If the file cannot be opened
-     */
-    private FileChannel openForWrite() throws IOException {
-        try {
-            return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE);
-        } catch (NoSuchFileException _) {
-            // Only a missing folder fails the open this way, so the folder is created only when it is needed
-            Files.createDirectories(path.getParent());
-
-            return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE);
-        }
+    public void exportTo(Path exportPath) throws IOException {
+        Files.writeString(exportPath, formatText());
     }
 
     /**
@@ -444,72 +340,6 @@ public class IniFile {
                     return;
                 }
             }
-        }
-    }
-
-    /**
-     * Gets the options of a section, adding the section when it is missing.
-     *
-     * @param section
-     *            - The name of the section
-     *
-     * @return The options of the section by key
-     */
-    private LinkedHashMap<String, String> getOrAddSection(String section) {
-        return sections.computeIfAbsent(section, _ -> new LinkedHashMap<>());
-    }
-
-    /**
-     * Records the file's current size and last-write time, which {@link #isCurrent()} compares against.
-     *
-     * @return True if the file exists, otherwise false
-     *
-     * @throws IOException
-     *             If the attributes of an existing file cannot be read
-     */
-    private boolean recordAttributes() throws IOException {
-        BasicFileAttributes attributes = readAttributes();
-
-        synchronized (WRITE_LOCK) {
-            lastModifiedTime = attributes == null ? null : attributes.lastModifiedTime();
-            size = attributes == null ? MISSING_FILE_SIZE : attributes.size();
-        }
-
-        return attributes != null;
-    }
-
-    /**
-     * Determines whether the file on disk still has the size and last-write time recorded for it.
-     *
-     * @return True if the file is unchanged, otherwise false
-     */
-    private boolean matchesRecordedAttributes() {
-        try {
-            BasicFileAttributes attributes = readAttributes();
-
-            if (attributes == null) {
-                return size == MISSING_FILE_SIZE;
-            }
-
-            return attributes.size() == size && attributes.lastModifiedTime().equals(lastModifiedTime);
-        } catch (IOException _) {
-            return false;
-        }
-    }
-
-    /**
-     * Reads the file's attributes, treating a missing file as having none.
-     *
-     * @return The file's attributes, or null if the file does not exist
-     *
-     * @throws IOException
-     *             If the attributes of an existing file cannot be read
-     */
-    private BasicFileAttributes readAttributes() throws IOException {
-        try {
-            return Files.readAttributes(path, BasicFileAttributes.class);
-        } catch (NoSuchFileException _) {
-            return null;
         }
     }
 
@@ -643,6 +473,200 @@ public class IniFile {
         }
 
         return trimmedEnd;
+    }
+
+    /**
+     * Gets the options of a section, adding the section when it is missing.
+     *
+     * @param section
+     *            - The name of the section
+     *
+     * @return The options of the section by key
+     */
+    private LinkedHashMap<String, String> getOrAddSection(String section) {
+        return sections.computeIfAbsent(section, _ -> new LinkedHashMap<>());
+    }
+
+    /**
+     * Builds the text of the file from every section and option.
+     *
+     * @return The text of the file
+     */
+    private String formatText() {
+        StringBuilder text = new StringBuilder((int) Math.max(size, 0) + WRITE_CAPACITY_MARGIN);
+
+        for (Map.Entry<String, LinkedHashMap<String, String>> section : sections.entrySet()) {
+            text.append(SECTION_START).append(section.getKey()).append(SECTION_END).append(LINE_SEPARATOR);
+
+            for (Map.Entry<String, String> option : section.getValue().entrySet()) {
+                text.append(option.getKey()).append(SPACED_ASSIGNMENT).append(option.getValue()).append(LINE_SEPARATOR);
+            }
+
+            // A blank line sets each section apart from the next
+            text.append(LINE_SEPARATOR);
+        }
+
+        return text.toString();
+    }
+
+    /**
+     * Writes the pending text of each file until none is left, then lets a later save start a new writer.
+     */
+    private static void writePendingTexts() {
+        while (true) {
+            IniFile iniFile;
+            String text;
+
+            synchronized (WRITE_LOCK) {
+                Iterator<Map.Entry<IniFile, String>> pendingTexts = PENDING_TEXTS.entrySet().iterator();
+
+                if (!pendingTexts.hasNext()) {
+                    settingsWriter = null;
+
+                    // The shutdown hook may be waiting for the last write to finish
+                    WRITE_LOCK.notifyAll();
+
+                    return;
+                }
+
+                Map.Entry<IniFile, String> pendingText = pendingTexts.next();
+                pendingTexts.remove();
+
+                iniFile = pendingText.getKey();
+                text = pendingText.getValue();
+                writingFile = iniFile;
+            }
+
+            iniFile.write(text);
+        }
+    }
+
+    /**
+     * Writes the given text to the file unless the file already holds it, then records the file's new attributes. A
+     * failed write is reported, and the in-memory copy stays current so the next save tries again.
+     *
+     * @param text
+     *            - The text of the file to write
+     */
+    private void write(String text) {
+        try {
+            // A file edited by hand since the last write is written again even when the text has not changed
+            if (!text.equals(writtenText) || !matchesRecordedAttributes()) {
+                writeText(text);
+                writtenText = text;
+            }
+        } catch (IOException e) {
+            // The file may hold anything after a failed write, so the next save must never be skipped as unchanged
+            writtenText = null;
+
+            e.printStackTrace();
+        }
+
+        try {
+            recordAttributes();
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+
+        synchronized (WRITE_LOCK) {
+            writingFile = null;
+        }
+    }
+
+    /**
+     * Determines whether the file on disk still has the size and last-write time recorded for it.
+     *
+     * @return True if the file is unchanged, otherwise false
+     */
+    private boolean matchesRecordedAttributes() {
+        try {
+            BasicFileAttributes attributes = readAttributes();
+
+            if (attributes == null) {
+                return size == MISSING_FILE_SIZE;
+            }
+
+            return attributes.size() == size && attributes.lastModifiedTime().equals(lastModifiedTime);
+        } catch (IOException _) {
+            return false;
+        }
+    }
+
+    /**
+     * Replaces the contents of the file with the given text in a single write call, creating the file's folder when it
+     * is missing. One call means one wait when Windows holds file writes, which it can do for seconds after login.
+     *
+     * @param text
+     *            - The text of the file to write
+     *
+     * @throws IOException
+     *             If the file cannot be written
+     */
+    private void writeText(String text) throws IOException {
+        ByteBuffer textBytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+
+        try (FileChannel fileChannel = openForWrite()) {
+            // A channel may write fewer bytes than asked, so the rest are written until none remain
+            while (textBytes.hasRemaining()) {
+                fileChannel.write(textBytes);
+            }
+        }
+    }
+
+    /**
+     * Opens the file for a write that replaces its contents, creating the file and its folder when they are missing.
+     *
+     * @return The channel that writes the file
+     *
+     * @throws IOException
+     *             If the file cannot be opened
+     */
+    private FileChannel openForWrite() throws IOException {
+        try {
+            return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE);
+        } catch (NoSuchFileException _) {
+            // Only a missing folder fails the open this way, so the folder is created only when it is needed
+            Files.createDirectories(path.getParent());
+
+            return FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE);
+        }
+    }
+
+    /**
+     * Records the file's current size and last-write time, which {@link #isCurrent()} compares against.
+     *
+     * @return True if the file exists, otherwise false
+     *
+     * @throws IOException
+     *             If the attributes of an existing file cannot be read
+     */
+    private boolean recordAttributes() throws IOException {
+        BasicFileAttributes attributes = readAttributes();
+
+        synchronized (WRITE_LOCK) {
+            lastModifiedTime = attributes == null ? null : attributes.lastModifiedTime();
+            size = attributes == null ? MISSING_FILE_SIZE : attributes.size();
+        }
+
+        return attributes != null;
+    }
+
+    /**
+     * Reads the file's attributes, treating a missing file as having none.
+     *
+     * @return The file's attributes, or null if the file does not exist
+     *
+     * @throws IOException
+     *             If the attributes of an existing file cannot be read
+     */
+    private BasicFileAttributes readAttributes() throws IOException {
+        try {
+            return Files.readAttributes(path, BasicFileAttributes.class);
+        } catch (NoSuchFileException _) {
+            return null;
+        }
     }
 
 }

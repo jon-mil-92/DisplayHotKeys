@@ -109,15 +109,6 @@ public class CenteredComboBox<E> extends JComboBox<E> {
     }
 
     /**
-     * Gets the preferred size that fits this combo box's own items, which ignores the rest of its column.
-     *
-     * @return The preferred size that fits this combo box's own items
-     */
-    private Dimension getItemsPreferredSize() {
-        return super.getPreferredSize();
-    }
-
-    /**
      * Installs a renderer that centers all item text.
      */
     private void installCenteredRenderer() {
@@ -140,6 +131,15 @@ public class CenteredComboBox<E> extends JComboBox<E> {
                 return c;
             }
         });
+    }
+
+    /**
+     * Gets the preferred size that fits this combo box's own items, which ignores the rest of its column.
+     *
+     * @return The preferred size that fits this combo box's own items
+     */
+    private Dimension getItemsPreferredSize() {
+        return super.getPreferredSize();
     }
 
 }

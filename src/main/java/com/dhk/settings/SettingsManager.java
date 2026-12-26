@@ -20,12 +20,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import com.dhk.display.DisplayConfig;
 import com.dhk.input.KeyText;
 import com.dhk.localization.Language;
+import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayAction;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.HotKey;
@@ -60,24 +62,19 @@ public class SettingsManager {
     private static IniFile ini;
 
     /**
-     * Most slots each display can show in the slot table.
+     * Section for the properties that apply to the whole application, in the settings file and the installer defaults.
      */
-    private static final int MAX_NUM_OF_SLOTS = 12;
+    static final String APPLICATION_SECTION = "Application";
 
     /**
-     * System property holding the user's home folder, which the settings file path starts from.
+     * Application property holding whether the dark theme is shown.
      */
-    private static final String USER_HOME_SYSTEM_PROPERTY = "user.home";
+    static final String DARK_MODE_PROPERTY = "darkMode";
 
     /**
-     * Path of the settings file below the user's home folder, so every Windows account keeps its own settings.
+     * Application property holding the tag of the language the application is showing.
      */
-    private static final String SETTINGS_FILE_HOME_PATH = "\\Documents\\DisplayHotKeys\\settings.ini";
-
-    /**
-     * Section found only in the settings files of early versions, whose format is rebuilt from scratch.
-     */
-    private static final String OLD_FORMAT_SECTION = "Slot1";
+    static final String LANGUAGE_PROPERTY = "language";
 
     /**
      * System property the packaged launcher sets to the application executable's path, which a development run lacks.
@@ -93,21 +90,6 @@ public class SettingsManager {
      * Installer defaults property holding the tag of the language picked during setup.
      */
     private static final String DEFAULT_LANGUAGE_PROPERTY = "defaultLanguage";
-
-    /**
-     * Section for the properties that apply to the whole application, in the settings file and the installer defaults.
-     */
-    static final String APPLICATION_SECTION = "Application";
-
-    /**
-     * Application property holding whether the dark theme is shown.
-     */
-    static final String DARK_MODE_PROPERTY = "darkMode";
-
-    /**
-     * Application property holding the tag of the language the application is showing.
-     */
-    static final String LANGUAGE_PROPERTY = "language";
 
     /**
      * Property holding an install's identifier, which the installer writes on every install and each account records
@@ -156,6 +138,26 @@ public class SettingsManager {
     static final String INFO_OVERLAY_SCALE_PROPERTY = "infoOverlayScale";
 
     /**
+     * Application property holding the opacity percentage of the info overlay's panels.
+     */
+    static final String INFO_OVERLAY_OPACITY_PROPERTY = "infoOverlayOpacity";
+
+    /**
+     * Application property holding the number of seconds the info overlay stays visible.
+     */
+    static final String INFO_OVERLAY_DURATION_PROPERTY = "infoOverlayDuration";
+
+    /**
+     * Slot property holding the width of the slot's resolution.
+     */
+    static final String DISPLAY_MODE_WIDTH_PROPERTY = "displayModeWidth";
+
+    /**
+     * Slot property holding the height of the slot's resolution.
+     */
+    static final String DISPLAY_MODE_HEIGHT_PROPERTY = "displayModeHeight";
+
+    /**
      * Smallest percentage the info overlay can be scaled by, at which it is drawn at its unscaled size.
      */
     public static final int MIN_INFO_OVERLAY_SCALE = 100;
@@ -171,9 +173,9 @@ public class SettingsManager {
     public static final int INFO_OVERLAY_SCALE_STEP = 10;
 
     /**
-     * Application property holding the opacity percentage of the info overlay's panels.
+     * Slot property holding the numerator of the slot's exact refresh rate.
      */
-    static final String INFO_OVERLAY_OPACITY_PROPERTY = "infoOverlayOpacity";
+    static final String DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY = "displayModeRefreshNumerator";
 
     /**
      * Smallest opacity percentage of the info overlay, at which its panels are invisible.
@@ -191,9 +193,9 @@ public class SettingsManager {
     public static final int INFO_OVERLAY_OPACITY_STEP = 10;
 
     /**
-     * Application property holding the number of seconds the info overlay stays visible.
+     * Slot property holding the denominator of the slot's exact refresh rate.
      */
-    static final String INFO_OVERLAY_DURATION_PROPERTY = "infoOverlayDuration";
+    static final String DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY = "displayModeRefreshDenominator";
 
     /**
      * Fewest seconds the info overlay can stay visible.
@@ -204,42 +206,6 @@ public class SettingsManager {
      * Most seconds the info overlay can stay visible.
      */
     public static final int MAX_INFO_OVERLAY_DURATION = 20;
-
-    /**
-     * Start of the application property holding a display's number of active slots, which the display's ID completes.
-     */
-    private static final String NUM_OF_SLOTS_PROPERTY_PREFIX = "numOfSlotsFor--";
-
-    /**
-     * Section for the device path each display was last seen on, by the display's ID. It tells displays apart that
-     * report the same model, name, and serial number.
-     */
-    private static final String DISPLAYS_SECTION = "Displays";
-
-    /**
-     * Text between a display's ID and a slot's number in the name of that slot's section.
-     */
-    private static final String SLOT_SECTION_INFIX = "--Slot";
-
-    /**
-     * Slot property holding the width of the slot's resolution.
-     */
-    static final String DISPLAY_MODE_WIDTH_PROPERTY = "displayModeWidth";
-
-    /**
-     * Slot property holding the height of the slot's resolution.
-     */
-    static final String DISPLAY_MODE_HEIGHT_PROPERTY = "displayModeHeight";
-
-    /**
-     * Slot property holding the numerator of the slot's exact refresh rate.
-     */
-    static final String DISPLAY_MODE_REFRESH_NUMERATOR_PROPERTY = "displayModeRefreshNumerator";
-
-    /**
-     * Slot property holding the denominator of the slot's exact refresh rate.
-     */
-    static final String DISPLAY_MODE_REFRESH_DENOMINATOR_PROPERTY = "displayModeRefreshDenominator";
 
     /**
      * Slot property holding the slot's DPI scale percentage.
@@ -257,6 +223,12 @@ public class SettingsManager {
     static final String ORIENTATION_MODE_PROPERTY = "orientationMode";
 
     /**
+     * Settings file section for the Display Info hot key, which reuses the property names of a slot's hot key so both
+     * are read, saved, and validated alike.
+     */
+    static final String DISPLAY_INFO_HOT_KEY_SECTION = "DisplayInfoHotKey";
+
+    /**
      * Hot key property holding the number of keys the hot key uses.
      */
     static final String HOT_KEY_SIZE_PROPERTY = "hotKeySize";
@@ -267,10 +239,19 @@ public class SettingsManager {
     private static final String KEY_PROPERTY_PREFIX = "key";
 
     /**
-     * Settings file section for the Display Info hot key, which reuses the property names of a slot's hot key so both
-     * are read, saved, and validated alike.
+     * Most slots each display can show in the slot table.
      */
-    static final String DISPLAY_INFO_HOT_KEY_SECTION = "DisplayInfoHotKey";
+    private static final int MAX_NUM_OF_SLOTS = 12;
+
+    /**
+     * Text between a display's ID and a slot's number in the name of that slot's section.
+     */
+    static final String SLOT_SECTION_INFIX = "--Slot";
+
+    /**
+     * Text between a display's ID and the global section name in the name of that display's action hot key section.
+     */
+    private static final String ACTION_HOT_KEY_SECTION_INFIX = "--";
 
     /**
      * Settings file section for the global Toggle HDR hot key, whose name also ends the section of each display's own
@@ -291,9 +272,30 @@ public class SettingsManager {
     private static final String DECREASE_DPI_SCALE_HOT_KEY_SECTION = "DecreaseDpiScaleHotKey";
 
     /**
-     * Text between a display's ID and the global section name in the name of that display's action hot key section.
+     * Start of the application property holding a display's number of active slots, which the display's ID completes.
      */
-    private static final String ACTION_HOT_KEY_SECTION_INFIX = "--";
+    private static final String NUM_OF_SLOTS_PROPERTY_PREFIX = "numOfSlotsFor--";
+
+    /**
+     * Section for the device path each display was last seen on, by the display's ID. It tells displays apart that
+     * report the same model, name, and serial number.
+     */
+    static final String DISPLAYS_SECTION = "Displays";
+
+    /**
+     * Section found only in the settings files of early versions, whose format is rebuilt from scratch.
+     */
+    private static final String OLD_FORMAT_SECTION = "Slot1";
+
+    /**
+     * System property holding the user's home folder, which the settings file path starts from.
+     */
+    private static final String USER_HOME_SYSTEM_PROPERTY = "user.home";
+
+    /**
+     * Path of the settings file below the user's home folder, so every Windows account keeps its own settings.
+     */
+    private static final String SETTINGS_FILE_HOME_PATH = "\\Documents\\DisplayHotKeys\\settings.ini";
 
     /**
      * Constructor for the {@link SettingsManager} class.
@@ -310,6 +312,58 @@ public class SettingsManager {
         loadSettings();
         initDisplays();
         validateSettings();
+    }
+
+    /**
+     * Replaces the settings with those of the given file and saves them. Only settings that exist here are imported,
+     * and the re-initialization that must follow repairs any invalid value.
+     *
+     * @param importPath
+     *            - The path of the settings file to import
+     *
+     * @return True if the settings were imported, or false if the file cannot be read or holds none of them
+     */
+    public boolean importSettings(Path importPath) {
+        IniFile importedIni;
+
+        try {
+            importedIni = IniFile.load(importPath);
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            return false;
+        }
+
+        // Validating fills in every supported setting for the displays connected now, so each one can be imported
+        initSettingsManager();
+
+        if (!new SettingsImporter(this, importedIni).importSettings()) {
+            return false;
+        }
+
+        updateSettingsFile();
+
+        return true;
+    }
+
+    /**
+     * Writes the settings to the given file, which can be imported later or on another computer.
+     *
+     * @param exportPath
+     *            - The path of the file to write
+     *
+     * @return True if the file was written, otherwise false
+     */
+    public boolean exportSettings(Path exportPath) {
+        try {
+            ini.exportTo(exportPath);
+
+            return true;
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            return false;
+        }
     }
 
     /**
@@ -341,6 +395,17 @@ public class SettingsManager {
      */
     public static boolean getSavedDarkMode() {
         return Boolean.parseBoolean(getApplicationSettings(loadSettings()).get(DARK_MODE_PROPERTY));
+    }
+
+    /**
+     * Gets the language property value from the settings file object.
+     *
+     * @return The saved language, or the shown language when the saved one is not supported
+     */
+    public Language getIniLanguage() {
+        Language savedLanguage = Language.fromTag(ini.get(APPLICATION_SECTION, LANGUAGE_PROPERTY));
+
+        return savedLanguage != null ? savedLanguage : Localizer.getLanguage();
     }
 
     /**
@@ -430,65 +495,6 @@ public class SettingsManager {
         savedSettingsFile.getParentFile().delete();
 
         return true;
-    }
-
-    /**
-     * Loads the settings file unless the shared copy still matches it on disk, rebuilding a file left by an early
-     * version from scratch.
-     *
-     * @return The settings file, or null if it could not be read
-     */
-    private static IniFile loadSettings() {
-        if (ini != null && ini.isCurrent()) {
-            return ini;
-        }
-
-        Path settingsPath = Path.of(getSettingsFilePath());
-
-        try {
-            ini = IniFile.load(settingsPath);
-
-            if (ini.getSection(OLD_FORMAT_SECTION) != null) {
-                Files.delete(settingsPath);
-                ini = IniFile.load(settingsPath);
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-
-        return ini;
-    }
-
-    /**
-     * Reads the application section straight from an ini file that is only read at launch.
-     *
-     * @param iniPath
-     *            - The path of the ini file to read
-     *
-     * @return The properties of the application section, empty when the file or section is missing or unreadable
-     */
-    private static Map<String, String> readApplicationSettings(Path iniPath) {
-        try {
-            return getApplicationSettings(IniFile.load(iniPath));
-        } catch (IOException e) {
-            e.printStackTrace();
-
-            return Map.of();
-        }
-    }
-
-    /**
-     * Gets the application section of an ini file.
-     *
-     * @param iniFile
-     *            - The ini file to read, or null when it could not be read
-     *
-     * @return The properties of the application section, empty when the file or section is missing
-     */
-    private static Map<String, String> getApplicationSettings(IniFile iniFile) {
-        Map<String, String> applicationSettings = iniFile == null ? null : iniFile.getSection(APPLICATION_SECTION);
-
-        return applicationSettings != null ? applicationSettings : Map.of();
     }
 
     /**
@@ -982,7 +988,7 @@ public class SettingsManager {
      *
      * @return The hot key held in the given section
      */
-    private HotKey getIniHotKey(String iniSection) {
+    HotKey getIniHotKey(String iniSection) {
         HotKey hotKey = new HotKey(new ArrayList<>());
         int hotKeySize = ini.getInt(iniSection, HOT_KEY_SIZE_PROPERTY);
 
@@ -1002,7 +1008,7 @@ public class SettingsManager {
      * @param hotKey
      *            - The hot key to save
      */
-    private void saveIniHotKey(String iniSection, HotKey hotKey) {
+    void saveIniHotKey(String iniSection, HotKey hotKey) {
         int hotKeySize = hotKey.getKeys().size();
         ini.put(iniSection, HOT_KEY_SIZE_PROPERTY, hotKeySize);
 
@@ -1141,6 +1147,36 @@ public class SettingsManager {
     }
 
     /**
+     * Gets the section of every hot key, which is each slot and action of the given displays and every global hot key.
+     *
+     * @param displayIds
+     *            - The IDs of the displays
+     *
+     * @return The names of the hot key sections
+     */
+    static List<String> getHotKeySections(String[] displayIds) {
+        List<String> hotKeySections = new ArrayList<>();
+
+        for (String displayId : displayIds) {
+            for (int slotId = 1; slotId <= MAX_NUM_OF_SLOTS; slotId++) {
+                hotKeySections.add(slotSection(displayId, slotId));
+            }
+
+            for (DisplayAction action : DisplayAction.values()) {
+                hotKeySections.add(actionHotKeySection(displayId, action));
+            }
+        }
+
+        hotKeySections.add(DISPLAY_INFO_HOT_KEY_SECTION);
+
+        for (DisplayAction action : DisplayAction.values()) {
+            hotKeySections.add(globalActionHotKeySection(action));
+        }
+
+        return hotKeySections;
+    }
+
+    /**
      * Builds the name of the application property that holds a display's number of active slots.
      *
      * @param displayId
@@ -1190,6 +1226,42 @@ public class SettingsManager {
     }
 
     /**
+     * Loads the settings file unless the shared copy still matches it on disk, rebuilding a file left by an early
+     * version from scratch.
+     *
+     * @return The settings file, or null if it could not be read
+     */
+    private static IniFile loadSettings() {
+        if (ini != null && ini.isCurrent()) {
+            return ini;
+        }
+
+        Path settingsPath = Path.of(getSettingsFilePath());
+
+        try {
+            ini = IniFile.load(settingsPath);
+
+            if (ini.getSection(OLD_FORMAT_SECTION) != null) {
+                Files.delete(settingsPath);
+                ini = IniFile.load(settingsPath);
+            }
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+
+        return ini;
+    }
+
+    /**
+     * Builds the absolute path to the settings file in the user's Documents folder.
+     *
+     * @return The settings file path
+     */
+    private static String getSettingsFilePath() {
+        return System.getProperty(USER_HOME_SYSTEM_PROPERTY) + SETTINGS_FILE_HOME_PATH;
+    }
+
+    /**
      * Refreshes the connected displays and their supported display modes on the shared display configuration, then
      * caches the landscape and portrait display modes for each connected display by its ID.
      */
@@ -1211,15 +1283,6 @@ public class SettingsManager {
     }
 
     /**
-     * Builds the absolute path to the settings file in the user's Documents folder.
-     *
-     * @return The settings file path
-     */
-    private static String getSettingsFilePath() {
-        return System.getProperty(USER_HOME_SYSTEM_PROPERTY) + SETTINGS_FILE_HOME_PATH;
-    }
-
-    /**
      * Validates every setting, which repairs an invalid or missing one.
      */
     private void validateSettings() {
@@ -1237,6 +1300,38 @@ public class SettingsManager {
      */
     private void updateSettingsFile() {
         ini.store();
+    }
+
+    /**
+     * Reads the application section straight from an ini file that is only read at launch.
+     *
+     * @param iniPath
+     *            - The path of the ini file to read
+     *
+     * @return The properties of the application section, empty when the file or section is missing or unreadable
+     */
+    private static Map<String, String> readApplicationSettings(Path iniPath) {
+        try {
+            return getApplicationSettings(IniFile.load(iniPath));
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            return Map.of();
+        }
+    }
+
+    /**
+     * Gets the application section of an ini file.
+     *
+     * @param iniFile
+     *            - The ini file to read, or null when it could not be read
+     *
+     * @return The properties of the application section, empty when the file or section is missing
+     */
+    private static Map<String, String> getApplicationSettings(IniFile iniFile) {
+        Map<String, String> applicationSettings = iniFile == null ? null : iniFile.getSection(APPLICATION_SECTION);
+
+        return applicationSettings != null ? applicationSettings : Map.of();
     }
 
 }

@@ -44,9 +44,9 @@ import com.dhk.view.component.HotKeyLabel;
  */
 public class Slot {
 
+    private DisplayMode[] supportedDisplayModes;
     private JLabel slotIndicatorLabel;
     private Button applySlotButton;
-    private DisplayMode[] supportedDisplayModes;
     private CenteredComboBox<Resolution> slotResolutions;
     private CenteredComboBox<RefreshRate> slotRefreshRates;
     private CenteredComboBox<Integer> slotDpiScalePercentages;

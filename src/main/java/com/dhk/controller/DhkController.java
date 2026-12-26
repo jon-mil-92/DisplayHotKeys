@@ -51,14 +51,16 @@ public class DhkController implements IController {
     private DhkView view;
     private SettingsManager settingsMgr;
     private NativeInputHook inputHook;
-    private boolean inputHookRecoveryAttempted;
     private HotKeyDispatcher hotKeyDispatcher;
+    private MinimizeToTray minimizeToTray;
+    private List<IController> controllers;
+    private boolean inputHookRecoveryAttempted;
     private HotKeysController hotKeysController;
     private MenuController menuController;
-    private List<IController> controllers;
     private DisplayConfigUpdater displayConfigUpdater;
     private DisplayEventNotifier displayNotifications;
-    private MinimizeToTray minimizeToTray;
+    private Runnable startupWriteListener;
+    private int runningStartupWrites;
     private DisplayInfoOverlayView displayInfoOverlayView;
     private boolean displayInfoAutoShowPending;
 
@@ -261,6 +263,41 @@ public class DhkController implements IController {
         new AppRefresher(model, view, this, settingsMgr).reInitApp();
 
         minimizeToTray.languageChanged();
+    }
+
+    /**
+     * Sets the action to run whenever a "run on startup" write starts or ends, which replaces the previous action.
+     *
+     * @param startupWriteListener
+     *            - The action to run
+     */
+    public void setStartupWriteListener(Runnable startupWriteListener) {
+        this.startupWriteListener = startupWriteListener;
+    }
+
+    /**
+     * Determines whether any "run on startup" write is running, which saves its result to the settings when it ends.
+     *
+     * @return True if a write is running, otherwise false
+     */
+    public boolean isStartupWriteRunning() {
+        return runningStartupWrites > 0;
+    }
+
+    /**
+     * Records that a "run on startup" write started or ended, and runs the listener's action. The writes are counted
+     * here because one can outlive the controller that started it.
+     *
+     * @param running
+     *            - True if a write started, or false if one ended
+     */
+    public void setStartupWriteRunning(boolean running) {
+        runningStartupWrites += running ? 1 : -1;
+
+        // Nothing listens until the "Global Settings" dialog is first shown
+        if (startupWriteListener != null) {
+            startupWriteListener.run();
+        }
     }
 
     /**

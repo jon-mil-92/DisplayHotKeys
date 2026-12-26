@@ -39,19 +39,19 @@ import com.dhk.localization.Language;
  */
 public class LanguageListCellRenderer extends DefaultListCellRenderer {
 
-    private Map<Language, Font> languageFonts;
-    private Font languageFontsSource;
     private Font itemFont;
-
-    /**
-     * Name of the thread that preloads the language fonts, which identifies it in recordings and thread dumps.
-     */
-    private static final String FONT_PRELOAD_THREAD_NAME = "dhk-language-font-preload";
+    private Font languageFontsSource;
+    private Map<Language, Font> languageFonts;
 
     /**
      * Look and feel key of the font combo boxes are given, which the drop-down list of the language combo box shares.
      */
     private static final String COMBO_BOX_FONT_KEY = "ComboBox.font";
+
+    /**
+     * Name of the thread that preloads the language fonts, which identifies it in recordings and thread dumps.
+     */
+    private static final String FONT_PRELOAD_THREAD_NAME = "dhk-language-font-preload";
 
     /**
      * Serialization version of the {@link LanguageListCellRenderer} class.

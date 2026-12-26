@@ -135,23 +135,6 @@ public class LicenseDialog {
     }
 
     /**
-     * Lets the text scroll sideways only while the dialog is narrower than its preferred width, so a dialog that fits
-     * its display never shows a horizontal scroll bar.
-     *
-     * @param licenseDialog
-     *            - The license dialog whose width to check
-     * @param licenseScrollPane
-     *            - The scroll pane holding the license text
-     */
-    private void updateHorizontalScrolling(JDialog licenseDialog, JScrollPane licenseScrollPane) {
-        if (licenseDialog.getWidth() < licenseDialog.getPreferredSize().width) {
-            licenseScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        } else {
-            licenseScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        }
-    }
-
-    /**
      * Reads a bundled license document from the classpath, normalizing CRLF endings so the text area renders no stray
      * carriage returns.
      *
@@ -171,6 +154,23 @@ public class LicenseDialog {
         } catch (IOException e) {
             e.printStackTrace();
             return Localizer.getText("license.unavailable");
+        }
+    }
+
+    /**
+     * Lets the text scroll sideways only while the dialog is narrower than its preferred width, so a dialog that fits
+     * its display never shows a horizontal scroll bar.
+     *
+     * @param licenseDialog
+     *            - The license dialog whose width to check
+     * @param licenseScrollPane
+     *            - The scroll pane holding the license text
+     */
+    private void updateHorizontalScrolling(JDialog licenseDialog, JScrollPane licenseScrollPane) {
+        if (licenseDialog.getWidth() < licenseDialog.getPreferredSize().width) {
+            licenseScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        } else {
+            licenseScrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         }
     }
 

@@ -43,36 +43,6 @@ public class DisplayInfoOverlayView {
     private DisplayInfoOverlay displayInfoOverlay;
 
     /**
-     * Message key of the HDR line's label, which the overlay supplies itself because the slot table has no HDR column.
-     */
-    private static final String HDR_LABEL_KEY = "overlay.hdr";
-
-    /**
-     * Message key of each HDR state's value, in the order the {@link HdrState} constants are declared, so a state's
-     * ordinal is its index.
-     */
-    private static final String[] HDR_STATE_KEYS = {"overlay.hdr.unsupported", "overlay.hdr.off", "overlay.hdr.on"};
-
-    /**
-     * Message key of each setting line's label, which reuses the matching slot table column header, followed by the
-     * overlay's own HDR label.
-     */
-    private static final String[] SETTING_LABEL_KEYS = {DhkView.RESOLUTION_HEADER_KEY, DhkView.REFRESH_RATE_HEADER_KEY,
-            DhkView.DPI_SCALE_HEADER_KEY, DhkView.SCALING_MODE_HEADER_KEY, DhkView.ORIENTATION_HEADER_KEY,
-            HDR_LABEL_KEY};
-
-    /**
-     * Text shown for a setting that could not be read.
-     */
-    private static final String UNREADABLE_VALUE = "-";
-
-    /**
-     * Largest difference at which an applied refresh rate matches one the slot table lists, since the rational Windows
-     * reports can differ slightly from the table's.
-     */
-    private static final double REFRESH_RATE_MATCH_TOLERANCE_HZ = 0.01;
-
-    /**
      * Size of the header line font relative to the setting line font.
      */
     private static final float HEADER_FONT_SCALE = 1.15f;
@@ -101,6 +71,36 @@ public class DisplayInfoOverlayView {
      * Unscaled space between a panel and the edges of its display's work area.
      */
     private static final int MARGIN = 16;
+
+    /**
+     * Message key of the HDR line's label, which the overlay supplies itself because the slot table has no HDR column.
+     */
+    private static final String HDR_LABEL_KEY = "overlay.hdr";
+
+    /**
+     * Message key of each HDR state's value, in the order the {@link HdrState} constants are declared, so a state's
+     * ordinal is its index.
+     */
+    private static final String[] HDR_STATE_KEYS = {"overlay.hdr.unsupported", "overlay.hdr.off", "overlay.hdr.on"};
+
+    /**
+     * Message key of each setting line's label, which reuses the matching slot table column header, followed by the
+     * overlay's own HDR label.
+     */
+    private static final String[] SETTING_LABEL_KEYS = {DhkView.RESOLUTION_HEADER_KEY, DhkView.REFRESH_RATE_HEADER_KEY,
+            DhkView.DPI_SCALE_HEADER_KEY, DhkView.SCALING_MODE_HEADER_KEY, DhkView.ORIENTATION_HEADER_KEY,
+            HDR_LABEL_KEY};
+
+    /**
+     * Text shown for a setting that could not be read.
+     */
+    private static final String UNREADABLE_VALUE = "-";
+
+    /**
+     * Largest difference at which an applied refresh rate matches one the slot table lists, since the rational Windows
+     * reports can differ slightly from the table's.
+     */
+    private static final double REFRESH_RATE_MATCH_TOLERANCE_HZ = 0.01;
 
     /**
      * Default constructor for the {@link DisplayInfoOverlayView} class.

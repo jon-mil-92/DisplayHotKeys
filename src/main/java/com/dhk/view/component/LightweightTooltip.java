@@ -52,6 +52,11 @@ public class LightweightTooltip {
     private static final int TOOLTIP_DELAY_MS = 600;
 
     /**
+     * Tooltip background used when the look and feel defines none.
+     */
+    private static final Color TOOLTIP_DEFAULT_BACKGROUND = new Color(255, 255, 210);
+
+    /**
      * Space between the component's bottom edge and a tooltip shown below it.
      */
     private static final int TOOLTIP_GAP_BELOW_PX = 19;
@@ -65,11 +70,6 @@ public class LightweightTooltip {
      * Smallest space kept between the tooltip and the edges of the layered pane.
      */
     private static final int TOOLTIP_EDGE_MARGIN_PX = 8;
-
-    /**
-     * Tooltip background used when the look and feel defines none.
-     */
-    private static final Color TOOLTIP_DEFAULT_BACKGROUND = new Color(255, 255, 210);
 
     /**
      * Constructor for the {@link LightweightTooltip} class.

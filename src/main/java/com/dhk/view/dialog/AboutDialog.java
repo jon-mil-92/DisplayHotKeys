@@ -70,6 +70,18 @@ public class AboutDialog extends OverlayDialog {
     private String latestVersion;
 
     /**
+     * Appropriate Legal Notices the GNU General Public License requires the app to display, including the notice the
+     * additional terms require word for word, so they stay in English in every language like the license itself.
+     */
+    private static final String LEGAL_NOTICES = "<html><body style='width: 320px'>Copyright © 2024-2026 Jonathan R. "
+            + "Miller<br><br>Display Hot Keys is free software. You may redistribute it and modify it under the terms "
+            + "of version 3 of the GNU General Public License, together with the additional terms under section 7 of "
+            + "that License.<br><br>Display Hot Keys comes with ABSOLUTELY NO WARRANTY, to the extent permitted by "
+            + "applicable law.<br><br>Modified versions are not endorsed by Jonathan R. Miller, who is not responsible "
+            + "or liable for them.<br><br>Select License to view the GNU General Public License and the additional "
+            + "terms.</body></html>";
+
+    /**
      * Domain of the GitHub releases link.
      */
     private static final String GITHUB_DOMAIN = "https://github.com";
@@ -83,18 +95,6 @@ public class AboutDialog extends OverlayDialog {
      * Link the releases button opens.
      */
     private static final String RELEASES_LINK = GITHUB_DOMAIN + RELEASES_PATH;
-
-    /**
-     * Appropriate Legal Notices the GNU General Public License requires the app to display, including the notice the
-     * additional terms require word for word, so they stay in English in every language like the license itself.
-     */
-    private static final String LEGAL_NOTICES = "<html><body style='width: 320px'>Copyright © 2024-2026 Jonathan R. "
-            + "Miller<br><br>Display Hot Keys is free software. You may redistribute it and modify it under the terms "
-            + "of version 3 of the GNU General Public License, together with the additional terms under section 7 of "
-            + "that License.<br><br>Display Hot Keys comes with ABSOLUTELY NO WARRANTY, to the extent permitted by "
-            + "applicable law.<br><br>Modified versions are not endorsed by Jonathan R. Miller, who is not responsible "
-            + "or liable for them.<br><br>Select License to view the GNU General Public License and the additional "
-            + "terms.</body></html>";
 
     /**
      * Visible space above the first section, between sections, and below the buttons.
@@ -167,71 +167,6 @@ public class AboutDialog extends OverlayDialog {
     }
 
     /**
-     * Shows the fetched latest version on the latest-version label, which a dialog rebuilt by a re-initialization
-     * reuses rather than fetching it again.
-     */
-    private void showLatestVersion() {
-        // The fetch can finish before the label is built, which then shows the result as it is built
-        if (latestVersion == null || latestVersionLabel == null) {
-            return;
-        }
-
-        latestVersionLabel.setText(Localizer.format("about.latestVersion", versionText(latestVersion)));
-
-        // Emphasize the label when a newer release is available than the current version
-        if (isNewerVersion(latestVersion, VersionRetriever.getVersion())) {
-            latestVersionLabel.putClientProperty("FlatLaf.style", "font: bold; foreground: #00993f");
-        }
-    }
-
-    /**
-     * Determines whether the latest released version is greater than the current version. An unknown or malformed
-     * version on either side is treated as not newer, so the label is emphasized only on a confident comparison.
-     *
-     * @param latestVersion
-     *            - The latest released version in "MAJOR.MINOR.PATCH" form
-     * @param currentVersion
-     *            - The current version in "MAJOR.MINOR.PATCH" form
-     *
-     * @return True if the latest version is greater than the current version, otherwise false
-     */
-    private boolean isNewerVersion(String latestVersion, String currentVersion) {
-        String[] latestParts = latestVersion.split("\\.");
-        String[] currentParts = currentVersion.split("\\.");
-
-        if (latestParts.length != 3 || currentParts.length != 3) {
-            return false;
-        }
-
-        try {
-            for (int componentIndex = 0; componentIndex < 3; componentIndex++) {
-                int latestComponent = Integer.parseInt(latestParts[componentIndex]);
-                int currentComponent = Integer.parseInt(currentParts[componentIndex]);
-
-                if (latestComponent != currentComponent) {
-                    return latestComponent > currentComponent;
-                }
-            }
-        } catch (NumberFormatException _) {
-            return false;
-        }
-
-        return false;
-    }
-
-    /**
-     * Gets a version as the dialog shows it, naming an unresolved version in the selected language.
-     *
-     * @param version
-     *            - The version in "MAJOR.MINOR.PATCH" form, or the unknown version text when it could not be resolved
-     *
-     * @return The version as the dialog shows it
-     */
-    private String versionText(String version) {
-        return VersionRetriever.UNKNOWN_VERSION.equals(version) ? Localizer.getText("about.unknownVersion") : version;
-    }
-
-    /**
      * Initializes panels for an about dialog.
      *
      * @param contentPanel
@@ -299,6 +234,71 @@ public class AboutDialog extends OverlayDialog {
     }
 
     /**
+     * Shows the fetched latest version on the latest-version label, which a dialog rebuilt by a re-initialization
+     * reuses rather than fetching it again.
+     */
+    private void showLatestVersion() {
+        // The fetch can finish before the label is built, which then shows the result as it is built
+        if (latestVersion == null || latestVersionLabel == null) {
+            return;
+        }
+
+        latestVersionLabel.setText(Localizer.format("about.latestVersion", versionText(latestVersion)));
+
+        // Emphasize the label when a newer release is available than the current version
+        if (isNewerVersion(latestVersion, VersionRetriever.getVersion())) {
+            latestVersionLabel.putClientProperty("FlatLaf.style", "font: bold; foreground: #00993f");
+        }
+    }
+
+    /**
+     * Gets a version as the dialog shows it, naming an unresolved version in the selected language.
+     *
+     * @param version
+     *            - The version in "MAJOR.MINOR.PATCH" form, or the unknown version text when it could not be resolved
+     *
+     * @return The version as the dialog shows it
+     */
+    private String versionText(String version) {
+        return VersionRetriever.UNKNOWN_VERSION.equals(version) ? Localizer.getText("about.unknownVersion") : version;
+    }
+
+    /**
+     * Determines whether the latest released version is greater than the current version. An unknown or malformed
+     * version on either side is treated as not newer, so the label is emphasized only on a confident comparison.
+     *
+     * @param latestVersion
+     *            - The latest released version in "MAJOR.MINOR.PATCH" form
+     * @param currentVersion
+     *            - The current version in "MAJOR.MINOR.PATCH" form
+     *
+     * @return True if the latest version is greater than the current version, otherwise false
+     */
+    private boolean isNewerVersion(String latestVersion, String currentVersion) {
+        String[] latestParts = latestVersion.split("\\.");
+        String[] currentParts = currentVersion.split("\\.");
+
+        if (latestParts.length != 3 || currentParts.length != 3) {
+            return false;
+        }
+
+        try {
+            for (int componentIndex = 0; componentIndex < 3; componentIndex++) {
+                int latestComponent = Integer.parseInt(latestParts[componentIndex]);
+                int currentComponent = Integer.parseInt(currentParts[componentIndex]);
+
+                if (latestComponent != currentComponent) {
+                    return latestComponent > currentComponent;
+                }
+            }
+        } catch (NumberFormatException _) {
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
      * Initializes listeners for the components in an about dialog.
      *
      * @param aboutDialog
@@ -312,6 +312,69 @@ public class AboutDialog extends OverlayDialog {
         DonateButtonController donateButtonController = new DonateButtonController(this, donateButton);
         donateButtonController.initController();
         donateButtonController.initListeners();
+    }
+
+    /**
+     * Creates an action listener that shows the bundled license text in its own dialog over the darkened about dialog.
+     *
+     * @param aboutDialog
+     *            - The about dialog that owns the license dialog and is darkened while the license is open
+     *
+     * @return An action listener that shows the license dialog
+     */
+    private ActionListener createLicenseActionListener(JDialog aboutDialog) {
+        return new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                // The modal grabs input before a mouse-exit fires, so clear the button's rollover highlight first
+                licenseButton.getModel().setRollover(false);
+                getDefaultFocusComponent().requestFocusInWindow();
+
+                // Defer the modal show so the button finishes its mouse-release repaint before the modal blocks
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        // The modal license blocks until closed, so the darkening lasts exactly while it is open
+                        Component darkeningGlassPane = createDarkeningGlassPane();
+                        aboutDialog.setGlassPane(darkeningGlassPane);
+
+                        darkeningGlassPane.setVisible(true);
+                        new LicenseDialog(aboutDialog).showLicenseDialog();
+                        darkeningGlassPane.setVisible(false);
+                    }
+                });
+            }
+        };
+    }
+
+    /**
+     * Creates an action listener that opens the releases link.
+     *
+     * @return An action listener that opens the releases link
+     */
+    private ActionListener createReleasesActionListener() {
+        return new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openLinkButtonAction(RELEASES_LINK);
+            }
+        };
+    }
+
+    /**
+     * Opens up a link in the user's default web browser.
+     *
+     * @param link
+     *            - The link to open
+     */
+    private void openLinkButtonAction(String link) {
+        getDefaultFocusComponent().requestFocusInWindow();
+
+        try {
+            Desktop.getDesktop().browse(new URI(link));
+        } catch (IOException | URISyntaxException e) {
+            e.printStackTrace();
+        }
     }
 
     /**
@@ -408,69 +471,6 @@ public class AboutDialog extends OverlayDialog {
         constraints.insets = insets;
 
         panel.add(component, constraints);
-    }
-
-    /**
-     * Creates an action listener that shows the bundled license text in its own dialog over the darkened about dialog.
-     *
-     * @param aboutDialog
-     *            - The about dialog that owns the license dialog and is darkened while the license is open
-     *
-     * @return An action listener that shows the license dialog
-     */
-    private ActionListener createLicenseActionListener(JDialog aboutDialog) {
-        return new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // The modal grabs input before a mouse-exit fires, so clear the button's rollover highlight first
-                licenseButton.getModel().setRollover(false);
-                getDefaultFocusComponent().requestFocusInWindow();
-
-                // Defer the modal show so the button finishes its mouse-release repaint before the modal blocks
-                SwingUtilities.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        // The modal license blocks until closed, so the darkening lasts exactly while it is open
-                        Component darkeningGlassPane = createDarkeningGlassPane();
-                        aboutDialog.setGlassPane(darkeningGlassPane);
-
-                        darkeningGlassPane.setVisible(true);
-                        new LicenseDialog(aboutDialog).showLicenseDialog();
-                        darkeningGlassPane.setVisible(false);
-                    }
-                });
-            }
-        };
-    }
-
-    /**
-     * Creates an action listener that opens the releases link.
-     *
-     * @return An action listener that opens the releases link
-     */
-    private ActionListener createReleasesActionListener() {
-        return new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                openLinkButtonAction(RELEASES_LINK);
-            }
-        };
-    }
-
-    /**
-     * Opens up a link in the user's default web browser.
-     *
-     * @param link
-     *            - The link to open
-     */
-    private void openLinkButtonAction(String link) {
-        getDefaultFocusComponent().requestFocusInWindow();
-
-        try {
-            Desktop.getDesktop().browse(new URI(link));
-        } catch (IOException | URISyntaxException e) {
-            e.printStackTrace();
-        }
     }
 
 }

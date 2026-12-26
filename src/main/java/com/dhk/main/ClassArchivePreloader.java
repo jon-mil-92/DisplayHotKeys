@@ -34,14 +34,14 @@ public class ClassArchivePreloader {
     private static final String CLASS_ARCHIVE_PROPERTY = "dhk.classArchive";
 
     /**
-     * Name of the thread that reads the class archive, which identifies it in recordings and thread dumps.
-     */
-    private static final String CLASS_ARCHIVE_PRELOAD_THREAD_NAME = "dhk-class-archive-preload";
-
-    /**
      * Size in bytes of each read, large enough that the whole archive takes only a few hundred sequential reads.
      */
     private static final int READ_SIZE_BYTES = 1024 * 1024;
+
+    /**
+     * Name of the thread that reads the class archive, which identifies it in recordings and thread dumps.
+     */
+    private static final String CLASS_ARCHIVE_PRELOAD_THREAD_NAME = "dhk-class-archive-preload";
 
     /**
      * Default constructor for the {@link ClassArchivePreloader} class.

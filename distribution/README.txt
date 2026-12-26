@@ -216,6 +216,10 @@ Set each hot key with the "Change Hot Key" button, and clear it with the "Clear 
 
 Opens a window with global app settings. The window can also be opened by clicking the system tray icon and selecting "Settings".
 
+* The "Import Settings" button in the top-right corner replaces your current settings with the settings from an exported file. If the file has settings for a display that you have never used with the application on this computer, those settings are skipped. If one of your displays is not in the file, it keeps its current settings.
+
+* The "Export Settings" button in the top-right corner saves your current settings to a file. Import the file later to restore those settings, or import it on another computer to use them there.
+
 * "Run on Startup" starts the application automatically when you sign in to Windows.
 
 * "Minimize to Tray" sends the application to the system tray when its window is minimized. To restore the application, click the system tray icon and select "Restore".

@@ -83,24 +83,6 @@ public class Button extends AbstractButton {
     }
 
     /**
-     * Gets the icon when the cursor is hovering over the button.
-     *
-     * @return The hover icon
-     */
-    public Icon getHoverIcon() {
-        return hoverIcon;
-    }
-
-    /**
-     * Gets the icon when the button is held down.
-     *
-     * @return The held down icon
-     */
-    public Icon getHeldIcon() {
-        return heldIcon;
-    }
-
-    /**
      * Sets the icon when the button is idle.
      *
      * @param idleIcon
@@ -111,6 +93,15 @@ public class Button extends AbstractButton {
     }
 
     /**
+     * Gets the icon when the cursor is hovering over the button.
+     *
+     * @return The hover icon
+     */
+    public Icon getHoverIcon() {
+        return hoverIcon;
+    }
+
+    /**
      * Sets the icon when the cursor is hovering over the button.
      *
      * @param hoverIcon
@@ -118,6 +109,15 @@ public class Button extends AbstractButton {
      */
     public void setHoverIcon(Icon hoverIcon) {
         this.hoverIcon = hoverIcon;
+    }
+
+    /**
+     * Gets the icon when the button is held down.
+     *
+     * @return The held down icon
+     */
+    public Icon getHeldIcon() {
+        return heldIcon;
     }
 
     /**

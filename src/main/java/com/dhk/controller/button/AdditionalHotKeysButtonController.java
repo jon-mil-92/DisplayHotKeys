@@ -19,8 +19,8 @@ import com.dhk.controller.HotKeysController;
 import com.dhk.controller.IController;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayAction;
+import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
-import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.dialog.AdditionalHotKeysDialog;
 
 /**
@@ -34,6 +34,7 @@ public class AdditionalHotKeysButtonController extends AbstractButtonController 
     private DhkModel model;
     private DhkView view;
     private DhkController controller;
+    private SettingsManager settingsMgr;
     private HotKeysController hotKeysController;
 
     /**
@@ -45,14 +46,17 @@ public class AdditionalHotKeysButtonController extends AbstractButtonController 
      *            - The view for the application
      * @param controller
      *            - The controller for the application, which rebuilds the dialog after a re-initialization
+     * @param settingsMgr
+     *            - The settings manager for the application
      * @param hotKeysController
      *            - The controller for hot key management
      */
     public AdditionalHotKeysButtonController(DhkModel model, DhkView view, DhkController controller,
-            HotKeysController hotKeysController) {
+            SettingsManager settingsMgr, HotKeysController hotKeysController) {
         this.model = model;
         this.view = view;
         this.controller = controller;
+        this.settingsMgr = settingsMgr;
         this.hotKeysController = hotKeysController;
     }
 
@@ -82,15 +86,14 @@ public class AdditionalHotKeysButtonController extends AbstractButtonController 
         AdditionalHotKeysDialog dialog = new AdditionalHotKeysDialog(model, view);
 
         for (DisplayAction action : DisplayAction.values()) {
-            HotKeyRow actionHotKeyRow = dialog.getActionHotKeyRow(action);
-
-            actionHotKeyRow.getChangeHotKeyButton()
+            dialog.getActionHotKeyRow(action).getChangeHotKeyButton()
                     .addActionListener(_ -> hotKeysController.actionHotKeyChangeEvent(dialog, action));
-            actionHotKeyRow.getClearHotKeyButton()
-                    .addActionListener(_ -> hotKeysController.clearActionHotKey(dialog, action));
-
-            initStateChangeListeners(actionHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
         }
+
+        ClearActionHotKeyButtonController clearActionHotKeyButtonController = new ClearActionHotKeyButtonController(
+                model, settingsMgr, hotKeysController, dialog);
+        clearActionHotKeyButtonController.initController();
+        clearActionHotKeyButtonController.initListeners();
 
         // A re-initialization rebuilds the dialog in its window through the controller that replaced this one
         Runnable reopenAction = () -> controller.showAdditionalHotKeysDialog(onCloseAction);

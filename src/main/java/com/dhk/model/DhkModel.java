@@ -29,12 +29,6 @@ import com.dhk.settings.SettingsManager;
  */
 public class DhkModel {
 
-    private DisplayConfig displayConfig;
-    private String[] displayIds;
-    private int[] displayNumbers;
-    private List<Display> displays;
-    private int numOfConnectedDisplays;
-    private int maxNumOfSlots;
     private boolean darkMode;
     private boolean minimizeToTray;
     private boolean closeToTray;
@@ -48,6 +42,12 @@ public class DhkModel {
     private int infoOverlayScale;
     private int infoOverlayOpacity;
     private int infoOverlayDuration;
+    private DisplayConfig displayConfig;
+    private int maxNumOfSlots;
+    private String[] displayIds;
+    private int[] displayNumbers;
+    private List<Display> displays;
+    private int numOfConnectedDisplays;
 
     /**
      * Default constructor for the {@link DhkModel} class.
@@ -247,6 +247,15 @@ public class DhkModel {
     }
 
     /**
+     * Gets the "minimize to tray" state.
+     *
+     * @return The "minimize to tray" state
+     */
+    public boolean isMinimizeToTray() {
+        return minimizeToTray;
+    }
+
+    /**
      * Sets the "minimize to tray" state.
      *
      * @param minimizeToTray
@@ -254,15 +263,6 @@ public class DhkModel {
      */
     public void setMinimizeToTray(boolean minimizeToTray) {
         this.minimizeToTray = minimizeToTray;
-    }
-
-    /**
-     * Gets the "minimize to tray" state.
-     *
-     * @return The "minimize to tray" state
-     */
-    public boolean isMinimizeToTray() {
-        return minimizeToTray;
     }
 
     /**
@@ -286,6 +286,15 @@ public class DhkModel {
     }
 
     /**
+     * Gets the "run on startup" state.
+     *
+     * @return The "run on startup" state
+     */
+    public boolean isRunOnStartup() {
+        return runOnStartup;
+    }
+
+    /**
      * Sets the "run on startup" state.
      *
      * @param runOnStartup
@@ -293,15 +302,6 @@ public class DhkModel {
      */
     public void setRunOnStartup(boolean runOnStartup) {
         this.runOnStartup = runOnStartup;
-    }
-
-    /**
-     * Gets the "run on startup" state.
-     *
-     * @return The "run on startup" state
-     */
-    public boolean isRunOnStartup() {
-        return runOnStartup;
     }
 
     /**

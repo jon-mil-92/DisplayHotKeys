@@ -27,9 +27,9 @@ import com.dhk.window.WindowUtil;
  */
 public class NativeHookInstaller {
 
+    private Thread installThread;
     private NativeInputHook inputHook;
     private HotKeyDispatcher hotKeyDispatcher;
-    private Thread installThread;
 
     /**
      * Hook the shutdown hook stops, replaced whenever a recovery install creates a new one.

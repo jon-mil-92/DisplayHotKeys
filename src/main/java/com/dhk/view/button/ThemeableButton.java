@@ -27,10 +27,10 @@ import javax.swing.event.ChangeListener;
  */
 public class ThemeableButton extends Button {
 
+    private boolean darkMode;
     private Icon darkIdleIcon;
     private Icon darkHoverIcon;
     private Icon darkHeldIcon;
-    private boolean darkMode;
 
     /**
      * Serialization version of the {@link ThemeableButton} class.

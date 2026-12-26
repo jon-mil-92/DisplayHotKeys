@@ -98,6 +98,28 @@ public class RunOnStartupManager {
     }
 
     /**
+     * Determines whether the startup folder file starts this copy of the application. A portable copy that moved leaves
+     * one naming a path that no longer holds the application, which must be rewritten rather than trusted.
+     *
+     * @return True if the file exists and names this copy's executable, false otherwise
+     */
+    private boolean startupFileStartsThisCopy() {
+        String appExePath = LaunchTaskUtility.getAppExePath();
+
+        if (appExePath == null || !runOnStartupFile.exists()) {
+            return false;
+        }
+
+        try {
+            return Files.readString(runOnStartupFile.toPath()).contains(appExePath);
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            return false;
+        }
+    }
+
+    /**
      * Applies the wanted run on startup state through the task's logon trigger, falling back to the startup folder only
      * while the task cannot be registered. Exactly one of the two ever survives a call, since both would start the
      * application twice upon login.
@@ -150,28 +172,6 @@ public class RunOnStartupManager {
         }
 
         return true;
-    }
-
-    /**
-     * Determines whether the startup folder file starts this copy of the application. A portable copy that moved leaves
-     * one naming a path that no longer holds the application, which must be rewritten rather than trusted.
-     *
-     * @return True if the file exists and names this copy's executable, false otherwise
-     */
-    private boolean startupFileStartsThisCopy() {
-        String appExePath = LaunchTaskUtility.getAppExePath();
-
-        if (appExePath == null || !runOnStartupFile.exists()) {
-            return false;
-        }
-
-        try {
-            return Files.readString(runOnStartupFile.toPath()).contains(appExePath);
-        } catch (IOException e) {
-            e.printStackTrace();
-
-            return false;
-        }
     }
 
     /**

@@ -14,6 +14,9 @@
  */
 package com.dhk.controller;
 
+import java.awt.KeyEventDispatcher;
+import java.awt.KeyboardFocusManager;
+import java.awt.event.KeyEvent;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowListener;
 
@@ -30,11 +33,11 @@ import com.dhk.window.WindowUtil;
  *
  * @author Jonathan R. Miller
  */
-public class WindowController implements IController, WindowListener {
+public class WindowController implements IController, KeyEventDispatcher, WindowListener {
 
-    private MinimizeToTray minimizeToTray;
     private DhkModel model;
     private DhkView view;
+    private MinimizeToTray minimizeToTray;
 
     /**
      * Constructor for the {@link WindowController} class.
@@ -66,12 +69,24 @@ public class WindowController implements IController, WindowListener {
     @Override
     public void initListeners() {
         view.getFrame().addWindowListener(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(this);
     }
 
     @Override
     public void cleanUp() {
-        // The frame survives the re-initialization, so the listener comes off it rather than stacking up
+        // The frame and focus manager survive the re-initialization, so this comes off them rather than stacking up
         view.getFrame().removeWindowListener(this);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(this);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        /*
+         * When F10 is pressed in a window, Windows selects the window's menu and the buttons stop reacting to the
+         * pointer until the next click. Returning true discards the key before Windows acts on it. Hot keys that use
+         * F10 still work, because they are read by the native input hook instead of from the window
+         */
+        return e.getKeyCode() == KeyEvent.VK_F10;
     }
 
     @Override

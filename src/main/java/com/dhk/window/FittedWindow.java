@@ -45,12 +45,12 @@ final class FittedWindow {
 
     private final Window window;
     private final Runnable afterFitAction;
-    private RecordedPlacement recordedPlacement;
-    private DisplayArea fittedDisplay;
     private Runnable pendingFit;
-    private boolean returnPending;
-    private boolean placementCheckQueued;
     private boolean surfaceReplaced;
+    private boolean returnPending;
+    private DisplayArea fittedDisplay;
+    private RecordedPlacement recordedPlacement;
+    private boolean placementCheckQueued;
     private double measuredScale;
 
     /**
@@ -83,15 +83,15 @@ final class FittedWindow {
     private static final String FITTED_WINDOW_PROPERTY = FittedWindow.class.getName();
 
     /**
-     * DPI of a display at a 100% scale. A display's DPI divided by it is the scale AWT sizes windows by there.
-     */
-    private static final int UNSCALED_DPI = 96;
-
-    /**
      * Lock guarding the reclaim request and the collector's running state, which the EDT and the background collector
      * share.
      */
     private static final Object NATIVE_RECLAIM_LOCK = new Object();
+
+    /**
+     * DPI of a display at a 100% scale. A display's DPI divided by it is the scale AWT sizes windows by there.
+     */
+    private static final int UNSCALED_DPI = 96;
 
     /**
      * Constructor for the {@link FittedWindow} class.
@@ -234,22 +234,6 @@ final class FittedWindow {
     }
 
     /**
-     * Runs a fit for a window that is still displayable. The fit stays pending while AWT disagrees with Windows on its
-     * display and runs again once AWT may have caught up. A newer fit replaces a pending one.
-     *
-     * @param fit
-     *            - The fit to run, which re-reads everything it needs each time it runs
-     */
-    private void requestFit(Runnable fit) {
-        if (!window.isDisplayable()) {
-            return;
-        }
-
-        pendingFit = fit;
-        fit.run();
-    }
-
-    /**
      * Makes sure the window has a pending fit, adding a re-fit for its display when it has none. A fit already pending
      * is kept, since it re-reads the display as well and may carry a content change that must be laid out.
      */
@@ -257,6 +241,76 @@ final class FittedWindow {
         if (pendingFit == null) {
             pendingFit = this::refitForDisplayChange;
         }
+    }
+
+    /**
+     * Re-fits the window for a new configuration or working area, unless a re-fit would leave it as it is. That is the
+     * case while its last fit is in effect on an unchanged display and the window lies within the working area.
+     */
+    private void refitForDisplayChange() {
+        noteRecordedDisplayChange();
+        WindowBounds windowBounds = WindowPlacement.windowBounds(window);
+
+        // A re-fit would leave the window where it is, so it completes as one would, recording where the user left it
+        if (!returnPending && fittedDisplay != null && isFitInEffect(windowBounds, fittedDisplay)
+                && logicalWorkingAreaOf(fittedDisplay).contains(window.getBounds())) {
+            pendingFit = null;
+            reclaimReplacedSurfaces();
+            recordPlacement(windowBounds, fittedDisplay);
+            return;
+        }
+
+        refit(false);
+    }
+
+    /**
+     * Re-fits the window to its content, returning it to its recorded placement while a return is pending. Otherwise it
+     * keeps its top-left, or its share of the working area when it keeps its proportions.
+     *
+     * @param keepProportions
+     *            - Whether the window keeps its share of the working area rather than its top-left
+     */
+    private void refit(boolean keepProportions) {
+        DisplayArea recordedDisplay = noteRecordedDisplayChange();
+
+        if (returnPending && recordedDisplay != null) {
+            fit(recordedDisplay, atPlacement(recordedPlacement));
+            return;
+        }
+
+        // The window's share is measured before the fit resizes it, so it describes where the window was
+        DisplayArea display = WindowPlacement.displayOf(window);
+        RecordedPlacement currentPlacement = keepProportions
+                ? measurePlacement(WindowPlacement.windowBounds(window), display)
+                : null;
+
+        fit(display, (currentPlacement != null) ? atPlacement(currentPlacement) : atStartLocation());
+    }
+
+    /**
+     * Notes that a return to the window's recorded placement is pending once the display it was recorded on changed in
+     * any way, its working area included. The return stays pending until a fit completes, since a display that changes
+     * back before then has still moved the window.
+     *
+     * @return The recorded display as it is now, or null if there is no recorded placement or its display is gone
+     */
+    private DisplayArea noteRecordedDisplayChange() {
+        DisplayArea recordedDisplay = currentRecordedDisplay();
+
+        if (recordedDisplay != null && !recordedDisplay.equals(recordedPlacement.display())) {
+            returnPending = true;
+        }
+
+        return recordedDisplay;
+    }
+
+    /**
+     * Returns a rule that keeps the window's top-left where it was before it was fitted.
+     *
+     * @return The location rule
+     */
+    private static LocationRule atStartLocation() {
+        return (_, startLocation, _) -> startLocation;
     }
 
     /**
@@ -313,29 +367,353 @@ final class FittedWindow {
     }
 
     /**
-     * Notes that a return to the window's recorded placement is pending once the display it was recorded on changed in
-     * any way, its working area included. The return stays pending until a fit completes, since a display that changes
-     * back before then has still moved the window.
-     *
-     * @return The recorded display as it is now, or null if there is no recorded placement or its display is gone
-     */
-    private DisplayArea noteRecordedDisplayChange() {
-        DisplayArea recordedDisplay = currentRecordedDisplay();
-
-        if (recordedDisplay != null && !recordedDisplay.equals(recordedPlacement.display())) {
-            returnPending = true;
-        }
-
-        return recordedDisplay;
-    }
-
-    /**
      * Returns the current area of the display the window recorded its placement on.
      *
      * @return The display's current area, or null if there is no recorded placement or its display is gone
      */
     private DisplayArea currentRecordedDisplay() {
         return (recordedPlacement != null) ? WindowPlacement.displayArea(recordedPlacement.display().name()) : null;
+    }
+
+    /**
+     * Fits the window where it first goes once more now that it is on screen, since its scroll bars only settle once
+     * its frame is real. A window waiting on a fit settles when that fit runs, and one not on screen when it is shown.
+     */
+    private void settle() {
+        if (window.isShowing() && pendingFit == null) {
+            requestFit(this::fitInitially);
+        }
+    }
+
+    /**
+     * Fits the window where it first goes. A dialog is centered on its owner, or on its owner's display when the owner
+     * is not on screen, and a frame is centered on the primary display.
+     */
+    private void fitInitially() {
+        // No placement centers the window on the display
+        if (!(window instanceof JDialog)) {
+            fit(WindowPlacement.primaryDisplay(), atPlacement(null));
+            return;
+        }
+
+        Window owner = window.getOwner();
+        WindowBounds ownerBounds = (owner != null && owner.isShowing()) ? WindowPlacement.windowBounds(owner) : null;
+        DisplayArea ownerDisplay = WindowPlacement.displayOf((owner != null) ? owner : window);
+
+        if (ownerBounds == null || ownerBounds.minimizedOrMaximized() || ownerDisplay == null) {
+            fit(ownerDisplay, atPlacement(null));
+            return;
+        }
+
+        fit(ownerDisplay, centeredOn(logicalBoundsOf(ownerBounds.bounds(), ownerDisplay)));
+    }
+
+    /**
+     * Packs the window and sizes it to its content within the display's working area, then places it where the rule
+     * puts it and records that placement. A window AWT and Windows disagree on waits with its fit pending, and one that
+     * is minimized or maximized, or whose display cannot be read, is only laid out.
+     *
+     * @param display
+     *            - The display to fit the window to (may be null)
+     * @param locationRule
+     *            - The rule that decides where the window goes on the display
+     */
+    private void fit(DisplayArea display, LocationRule locationRule) {
+        WindowBounds startBounds = WindowPlacement.windowBounds(window);
+        boolean placeable = display != null && startBounds != null;
+
+        if (placeable && !isAgreedWithWindows(startBounds, WindowPlacement.displayNameOf(window), display)) {
+            window.validate();
+            window.repaint();
+            return;
+        }
+
+        // AWT keeps the bounds it read at an old scale, so it reads them again before the pack re-sends them
+        WindowPlacement.resyncAwtBounds(window);
+        Point startLocation = window.getLocation();
+        measureAtCurrentScale();
+        invalidateContent();
+        window.pack();
+
+        if (!placeable || startBounds.minimizedOrMaximized()) {
+            pendingFit = null;
+            fittedDisplay = null;
+            reclaimReplacedSurfaces();
+            window.validate();
+            return;
+        }
+
+        Rectangle workingArea = logicalWorkingAreaOf(display);
+        Dimension fittedSize = contentSize(workingArea.getSize());
+        Point fittedLocation = targetLocation(workingArea, startLocation, fittedSize, locationRule);
+        window.setBounds(new Rectangle(fittedLocation, fittedSize));
+        window.validate();
+
+        // Windows keeps what it can of a moved or resized window's old pixels, so the whole window is painted anew
+        window.repaint();
+
+        WindowBounds placedBounds = WindowPlacement.windowBounds(window);
+
+        // A window placed onto another display, or placed while AWT took a display change, fits again once AWT agrees
+        if (!isFitInEffect(placedBounds, display)) {
+            return;
+        }
+
+        pendingFit = null;
+        returnPending = false;
+        fittedDisplay = display;
+        reclaimReplacedSurfaces();
+        recordPlacement(placedBounds, display);
+
+        if (afterFitAction != null) {
+            afterFitAction.run();
+        }
+    }
+
+    /**
+     * Recreates the UI of every component in the window when its scale changed since its content was last measured,
+     * since Swing keeps sizes measured at the old scale that a DPI change on the window's own display never refreshes.
+     */
+    private void measureAtCurrentScale() {
+        double scale = window.getGraphicsConfiguration().getDefaultTransform().getScaleX();
+
+        // A window no fit has measured yet has a measured scale of 0, and its content is new
+        boolean rescaled = measuredScale != 0 && measuredScale != scale;
+        measuredScale = scale;
+
+        if (rescaled) {
+            SwingUtilities.updateComponentTreeUI(window);
+        }
+    }
+
+    /**
+     * Invalidates the window's content up to the window, so the next pack measures whatever content changed. The
+     * scrolled view is invalidated when the content scrolls, since its scroll pane caches the size it last measured.
+     */
+    private void invalidateContent() {
+        JScrollPane scrollPane = contentScrollPane();
+        Container contentPane = ((RootPaneContainer) window).getContentPane();
+
+        ((scrollPane != null) ? scrollPane.getViewport().getView() : contentPane).invalidate();
+    }
+
+    /**
+     * Requests a background collection once the window's fit completes after AWT replaced its drawing surface, to
+     * reclaim the native back-buffer surfaces AWT orphans with every configuration it gave the window meanwhile.
+     */
+    private void reclaimReplacedSurfaces() {
+        if (!surfaceReplaced) {
+            return;
+        }
+
+        surfaceReplaced = false;
+
+        // Queued behind the fits already waiting, so the windows of one display change share a single collection
+        if (!nativeReclaimQueued) {
+            nativeReclaimQueued = true;
+            SwingUtilities.invokeLater(FittedWindow::startNativeReclaim);
+        }
+    }
+
+    /**
+     * Starts the background collector that reclaims orphaned native surfaces. A collector already running takes the
+     * request instead and collects once more after its current collection, covering surfaces orphaned meanwhile.
+     */
+    private static void startNativeReclaim() {
+        nativeReclaimQueued = false;
+
+        synchronized (NATIVE_RECLAIM_LOCK) {
+            nativeReclaimRequested = true;
+
+            if (nativeReclaimRunning) {
+                return;
+            }
+
+            nativeReclaimRunning = true;
+        }
+
+        // Collect off the EDT so a display change never stalls the EDT on the GC
+        Thread reclaimThread = new Thread(FittedWindow::collectNativeSurfaces, "DisplayHotKeys-NativeSurfaceReclaim");
+        reclaimThread.setDaemon(true);
+        reclaimThread.start();
+    }
+
+    /**
+     * Collects once for each pending reclaim request until none is left. Every request made during a collection shares
+     * the one collection that follows it.
+     */
+    private static void collectNativeSurfaces() {
+        while (takeNativeReclaimRequest()) {
+            System.gc();
+        }
+    }
+
+    /**
+     * Takes the pending reclaim request. When there is none, the collector is marked stopped in the same step, so the
+     * next request starts a new collector rather than being left to one that is ending.
+     *
+     * @return True if a reclaim request was pending
+     */
+    private static boolean takeNativeReclaimRequest() {
+        synchronized (NATIVE_RECLAIM_LOCK) {
+            nativeReclaimRunning = nativeReclaimRequested;
+            nativeReclaimRequested = false;
+
+            return nativeReclaimRunning;
+        }
+    }
+
+    /**
+     * Returns the size that fits the packed window to its content within the maximum size. An axis that still overflows
+     * reserves room for the other axis's scroll bar, so a scroll bar shows only where the content truly does not fit.
+     *
+     * @param maximumSize
+     *            - The largest size the window can take on its display
+     *
+     * @return The window's fitted size
+     */
+    private Dimension contentSize(Dimension maximumSize) {
+        JScrollPane scrollPane = contentScrollPane();
+        int desiredWidth = window.getWidth();
+        int desiredHeight = window.getHeight();
+
+        if (scrollPane != null) {
+            // The scroll pane's size counts any scroll bar it shows, so the content alone decides the size it needs
+            Dimension viewPreferred = scrollPane.getViewport().getView().getPreferredSize();
+            desiredWidth += viewPreferred.width - scrollPane.getWidth();
+            desiredHeight += viewPreferred.height - scrollPane.getHeight();
+
+            int verticalScrollBarWidth = scrollPane.getVerticalScrollBar().getPreferredSize().width;
+            int horizontalScrollBarHeight = scrollPane.getHorizontalScrollBar().getPreferredSize().height;
+
+            boolean needsHorizontal = desiredWidth > maximumSize.width;
+            boolean needsVertical = desiredHeight > maximumSize.height;
+
+            if (needsHorizontal) {
+                desiredHeight += horizontalScrollBarHeight;
+            }
+
+            if (needsVertical) {
+                desiredWidth += verticalScrollBarWidth;
+            }
+
+            // Reserving space for one scroll bar can push the perpendicular axis over, requiring the other as well
+            if (!needsVertical && desiredHeight > maximumSize.height) {
+                desiredWidth += verticalScrollBarWidth;
+            }
+
+            if (!needsHorizontal && desiredWidth > maximumSize.width) {
+                desiredHeight += horizontalScrollBarHeight;
+            }
+        }
+
+        return new Dimension(Math.min(desiredWidth, maximumSize.width), Math.min(desiredHeight, maximumSize.height));
+    }
+
+    /**
+     * Returns the window's content pane when it is a scroll pane, which is how the main frame and the overlay dialogs
+     * scroll their content.
+     *
+     * @return The content scroll pane, or null if the content pane does not scroll
+     */
+    private JScrollPane contentScrollPane() {
+        return ((RootPaneContainer) window).getContentPane() instanceof JScrollPane scrollPane ? scrollPane : null;
+    }
+
+    /**
+     * Determines whether a fit is in effect as computed. AWT can take a display change in the middle of a fit and place
+     * the window at a stale scale, so the display must be unchanged, and the window must be on it at bounds that AWT
+     * reads back as the bounds it holds.
+     *
+     * @param placedBounds
+     *            - The window's bounds after it was placed (may be null)
+     * @param display
+     *            - The display the window was fitted to
+     *
+     * @return True if the window is placed as fitted, or false if it has to be fitted again
+     */
+    private boolean isFitInEffect(WindowBounds placedBounds, DisplayArea display) {
+        String windowDisplayName = WindowPlacement.displayNameOf(window);
+
+        // AWT cannot reach every physical pixel at a fractional scale, so the bounds are compared in AWT's pixels
+        return placedBounds != null && display.equals(WindowPlacement.displayArea(display.name()))
+                && display.name().equals(windowDisplayName)
+                && isAgreedWithWindows(placedBounds, windowDisplayName, display)
+                && logicalBoundsOf(placedBounds.bounds(), display).equals(window.getBounds());
+    }
+
+    /**
+     * Determines whether AWT agrees with Windows on the display the window is fitted to, which AWT reaches later than
+     * Windows after a change. On that display, AWT's configuration for the window and its DPI must agree as well.
+     *
+     * @param windowBounds
+     *            - The window's current bounds
+     * @param windowDisplayName
+     *            - The name of the display the window is mostly on (may be null)
+     * @param display
+     *            - The display the window is fitted to
+     *
+     * @return True if the window can be fitted to the display through AWT now
+     */
+    private boolean isAgreedWithWindows(WindowBounds windowBounds, String windowDisplayName, DisplayArea display) {
+        GraphicsConfiguration targetConfiguration = configurationOf(display);
+
+        if (targetConfiguration == null || !configurationMatches(targetConfiguration, display)) {
+            return false;
+        }
+
+        // A window on another display is moved onto this one by the fit, which runs again once the window lands
+        if (!display.name().equals(windowDisplayName)) {
+            return true;
+        }
+
+        // Windows rescales a window on screen on its own schedule, while a hidden or minimized one waits to be shown
+        boolean scaledByWindows = !window.isShowing() || windowBounds.minimizedOrMaximized()
+                || windowBounds.dpi() == display.dpi();
+
+        return scaledByWindows && configurationMatches(window.getGraphicsConfiguration(), display);
+    }
+
+    /**
+     * Returns AWT's configuration for a display. AWT keeps each display at its physical origin and only scales its
+     * size, so the display is found by its origin.
+     *
+     * @param display
+     *            - The display to find the configuration of
+     *
+     * @return AWT's configuration for the display, or null if AWT does not have the display yet
+     */
+    private static GraphicsConfiguration configurationOf(DisplayArea display) {
+        for (GraphicsDevice screenDevice : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+            GraphicsConfiguration configuration = screenDevice.getDefaultConfiguration();
+
+            if (configuration.getBounds().getLocation().equals(display.bounds().getLocation())) {
+                return configuration;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the logical bounds AWT gives a window with the given physical bounds on a display. AWT keeps the display
+     * at its physical origin, and scales the window's offset from it and its size.
+     *
+     * @param physicalBounds
+     *            - The window's bounds in physical pixels
+     * @param display
+     *            - The display the window is on
+     *
+     * @return The window's bounds in the logical pixels of AWT
+     */
+    private static Rectangle logicalBoundsOf(Rectangle physicalBounds, DisplayArea display) {
+        float displayScale = (float) display.dpi() / UNSCALED_DPI;
+        Point displayOrigin = display.bounds().getLocation();
+
+        return new Rectangle(displayOrigin.x + toLogicalPixels(physicalBounds.x - displayOrigin.x, displayScale),
+                displayOrigin.y + toLogicalPixels(physicalBounds.y - displayOrigin.y, displayScale),
+                toLogicalPixels(physicalBounds.width, displayScale),
+                toLogicalPixels(physicalBounds.height, displayScale));
     }
 
     /**
@@ -408,234 +786,6 @@ final class FittedWindow {
     }
 
     /**
-     * Returns an offset as a fraction of the available space, kept within 0 to 1 so a window measured partly off screen
-     * is placed fully on it.
-     *
-     * @param offset
-     *            - The window's offset from the working area's leading edge along one axis
-     * @param availableSpace
-     *            - The working area's size minus the window's size along the same axis
-     *
-     * @return The fraction of the available space, or 0 when the window has no space to move in
-     */
-    private static double placeableFraction(int offset, int availableSpace) {
-        if (availableSpace <= 0) {
-            return 0.0;
-        }
-
-        return Math.clamp((double) offset / availableSpace, 0.0, 1.0);
-    }
-
-    /**
-     * Re-fits the window for a new configuration or working area, unless a re-fit would leave it as it is. That is the
-     * case while its last fit is in effect on an unchanged display and the window lies within the working area.
-     */
-    private void refitForDisplayChange() {
-        noteRecordedDisplayChange();
-        WindowBounds windowBounds = WindowPlacement.windowBounds(window);
-
-        // A re-fit would leave the window where it is, so it completes as one would, recording where the user left it
-        if (!returnPending && fittedDisplay != null && isFitInEffect(windowBounds, fittedDisplay)
-                && logicalWorkingAreaOf(fittedDisplay).contains(window.getBounds())) {
-            pendingFit = null;
-            reclaimReplacedSurfaces();
-            recordPlacement(windowBounds, fittedDisplay);
-            return;
-        }
-
-        refit(false);
-    }
-
-    /**
-     * Re-fits the window to its content, returning it to its recorded placement while a return is pending. Otherwise it
-     * keeps its top-left, or its share of the working area when it keeps its proportions.
-     *
-     * @param keepProportions
-     *            - Whether the window keeps its share of the working area rather than its top-left
-     */
-    private void refit(boolean keepProportions) {
-        DisplayArea recordedDisplay = noteRecordedDisplayChange();
-
-        if (returnPending && recordedDisplay != null) {
-            fit(recordedDisplay, atPlacement(recordedPlacement));
-            return;
-        }
-
-        // The window's share is measured before the fit resizes it, so it describes where the window was
-        DisplayArea display = WindowPlacement.displayOf(window);
-        RecordedPlacement currentPlacement = keepProportions
-                ? measurePlacement(WindowPlacement.windowBounds(window), display)
-                : null;
-
-        fit(display, (currentPlacement != null) ? atPlacement(currentPlacement) : atStartLocation());
-    }
-
-    /**
-     * Fits the window where it first goes. A dialog is centered on its owner, or on its owner's display when the owner
-     * is not on screen, and a frame is centered on the primary display.
-     */
-    private void fitInitially() {
-        // No placement centers the window on the display
-        if (!(window instanceof JDialog)) {
-            fit(WindowPlacement.primaryDisplay(), atPlacement(null));
-            return;
-        }
-
-        Window owner = window.getOwner();
-        WindowBounds ownerBounds = (owner != null && owner.isShowing()) ? WindowPlacement.windowBounds(owner) : null;
-        DisplayArea ownerDisplay = WindowPlacement.displayOf((owner != null) ? owner : window);
-
-        if (ownerBounds == null || ownerBounds.minimizedOrMaximized() || ownerDisplay == null) {
-            fit(ownerDisplay, atPlacement(null));
-            return;
-        }
-
-        fit(ownerDisplay, centeredOn(logicalBoundsOf(ownerBounds.bounds(), ownerDisplay)));
-    }
-
-    /**
-     * Fits the window where it first goes once more now that it is on screen, since its scroll bars only settle once
-     * its frame is real. A window waiting on a fit settles when that fit runs, and one not on screen when it is shown.
-     */
-    private void settle() {
-        if (window.isShowing() && pendingFit == null) {
-            requestFit(this::fitInitially);
-        }
-    }
-
-    /**
-     * Packs the window and sizes it to its content within the display's working area, then places it where the rule
-     * puts it and records that placement. A window AWT and Windows disagree on waits with its fit pending, and one that
-     * is minimized or maximized, or whose display cannot be read, is only laid out.
-     *
-     * @param display
-     *            - The display to fit the window to (may be null)
-     * @param locationRule
-     *            - The rule that decides where the window goes on the display
-     */
-    private void fit(DisplayArea display, LocationRule locationRule) {
-        WindowBounds startBounds = WindowPlacement.windowBounds(window);
-        boolean placeable = display != null && startBounds != null;
-
-        if (placeable && !isAgreedWithWindows(startBounds, WindowPlacement.displayNameOf(window), display)) {
-            window.validate();
-            window.repaint();
-            return;
-        }
-
-        // AWT keeps the bounds it read at an old scale, so it reads them again before the pack re-sends them
-        WindowPlacement.resyncAwtBounds(window);
-        Point startLocation = window.getLocation();
-        measureAtCurrentScale();
-        invalidateContent();
-        window.pack();
-
-        if (!placeable || startBounds.minimizedOrMaximized()) {
-            pendingFit = null;
-            fittedDisplay = null;
-            reclaimReplacedSurfaces();
-            window.validate();
-            return;
-        }
-
-        Rectangle workingArea = logicalWorkingAreaOf(display);
-        Dimension fittedSize = contentSize(workingArea.getSize());
-        Point fittedLocation = targetLocation(workingArea, startLocation, fittedSize, locationRule);
-        window.setBounds(new Rectangle(fittedLocation, fittedSize));
-        window.validate();
-
-        // Windows keeps what it can of a moved or resized window's old pixels, so the whole window is painted anew
-        window.repaint();
-
-        WindowBounds placedBounds = WindowPlacement.windowBounds(window);
-
-        // A window placed onto another display, or placed while AWT took a display change, fits again once AWT agrees
-        if (!isFitInEffect(placedBounds, display)) {
-            return;
-        }
-
-        pendingFit = null;
-        returnPending = false;
-        fittedDisplay = display;
-        reclaimReplacedSurfaces();
-        recordPlacement(placedBounds, display);
-
-        if (afterFitAction != null) {
-            afterFitAction.run();
-        }
-    }
-
-    /**
-     * Determines whether a fit is in effect as computed. AWT can take a display change in the middle of a fit and place
-     * the window at a stale scale, so the display must be unchanged, and the window must be on it at bounds that AWT
-     * reads back as the bounds it holds.
-     *
-     * @param placedBounds
-     *            - The window's bounds after it was placed (may be null)
-     * @param display
-     *            - The display the window was fitted to
-     *
-     * @return True if the window is placed as fitted, or false if it has to be fitted again
-     */
-    private boolean isFitInEffect(WindowBounds placedBounds, DisplayArea display) {
-        String windowDisplayName = WindowPlacement.displayNameOf(window);
-
-        // AWT cannot reach every physical pixel at a fractional scale, so the bounds are compared in AWT's pixels
-        return placedBounds != null && display.equals(WindowPlacement.displayArea(display.name()))
-                && display.name().equals(windowDisplayName)
-                && isAgreedWithWindows(placedBounds, windowDisplayName, display)
-                && logicalBoundsOf(placedBounds.bounds(), display).equals(window.getBounds());
-    }
-
-    /**
-     * Recreates the UI of every component in the window when its scale changed since its content was last measured,
-     * since Swing keeps sizes measured at the old scale that a DPI change on the window's own display never refreshes.
-     */
-    private void measureAtCurrentScale() {
-        double scale = window.getGraphicsConfiguration().getDefaultTransform().getScaleX();
-
-        // A window no fit has measured yet has a measured scale of 0, and its content is new
-        boolean rescaled = measuredScale != 0 && measuredScale != scale;
-        measuredScale = scale;
-
-        if (rescaled) {
-            SwingUtilities.updateComponentTreeUI(window);
-        }
-    }
-
-    /**
-     * Determines whether AWT agrees with Windows on the display the window is fitted to, which AWT reaches later than
-     * Windows after a change. On that display, AWT's configuration for the window and its DPI must agree as well.
-     *
-     * @param windowBounds
-     *            - The window's current bounds
-     * @param windowDisplayName
-     *            - The name of the display the window is mostly on (may be null)
-     * @param display
-     *            - The display the window is fitted to
-     *
-     * @return True if the window can be fitted to the display through AWT now
-     */
-    private boolean isAgreedWithWindows(WindowBounds windowBounds, String windowDisplayName, DisplayArea display) {
-        GraphicsConfiguration targetConfiguration = configurationOf(display);
-
-        if (targetConfiguration == null || !configurationMatches(targetConfiguration, display)) {
-            return false;
-        }
-
-        // A window on another display is moved onto this one by the fit, which runs again once the window lands
-        if (!display.name().equals(windowDisplayName)) {
-            return true;
-        }
-
-        // Windows rescales a window on screen on its own schedule, while a hidden or minimized one waits to be shown
-        boolean scaledByWindows = !window.isShowing() || windowBounds.minimizedOrMaximized()
-                || windowBounds.dpi() == display.dpi();
-
-        return scaledByWindows && configurationMatches(window.getGraphicsConfiguration(), display);
-    }
-
-    /**
      * Determines whether an AWT configuration describes a display as Windows has it now. Its scale is read live from
      * the display, while its bounds change only once AWT has caught up with the display, so both must match.
      *
@@ -655,27 +805,6 @@ final class FittedWindow {
                 && configurationBounds.getLocation().equals(displayBounds.getLocation())
                 && Math.abs(configurationBounds.width - displayBounds.width / displayScale) <= 1
                 && Math.abs(configurationBounds.height - displayBounds.height / displayScale) <= 1;
-    }
-
-    /**
-     * Returns AWT's configuration for a display. AWT keeps each display at its physical origin and only scales its
-     * size, so the display is found by its origin.
-     *
-     * @param display
-     *            - The display to find the configuration of
-     *
-     * @return AWT's configuration for the display, or null if AWT does not have the display yet
-     */
-    private static GraphicsConfiguration configurationOf(DisplayArea display) {
-        for (GraphicsDevice screenDevice : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
-            GraphicsConfiguration configuration = screenDevice.getDefaultConfiguration();
-
-            if (configuration.getBounds().getLocation().equals(display.bounds().getLocation())) {
-                return configuration;
-            }
-        }
-
-        return null;
     }
 
     /**
@@ -706,27 +835,6 @@ final class FittedWindow {
     }
 
     /**
-     * Returns the logical bounds AWT gives a window with the given physical bounds on a display. AWT keeps the display
-     * at its physical origin, and scales the window's offset from it and its size.
-     *
-     * @param physicalBounds
-     *            - The window's bounds in physical pixels
-     * @param display
-     *            - The display the window is on
-     *
-     * @return The window's bounds in the logical pixels of AWT
-     */
-    private static Rectangle logicalBoundsOf(Rectangle physicalBounds, DisplayArea display) {
-        float displayScale = (float) display.dpi() / UNSCALED_DPI;
-        Point displayOrigin = display.bounds().getLocation();
-
-        return new Rectangle(displayOrigin.x + toLogicalPixels(physicalBounds.x - displayOrigin.x, displayScale),
-                displayOrigin.y + toLogicalPixels(physicalBounds.y - displayOrigin.y, displayScale),
-                toLogicalPixels(physicalBounds.width, displayScale),
-                toLogicalPixels(physicalBounds.height, displayScale));
-    }
-
-    /**
      * Converts a length in physical pixels to the logical pixels of AWT at a scale, rounding half down as AWT does.
      *
      * @param physicalPixels
@@ -741,50 +849,21 @@ final class FittedWindow {
     }
 
     /**
-     * Returns the size that fits the packed window to its content within the maximum size. An axis that still overflows
-     * reserves room for the other axis's scroll bar, so a scroll bar shows only where the content truly does not fit.
+     * Returns a rule that reproduces the placement's fractions of the working area's available space, or centers the
+     * window when there is no placement.
      *
-     * @param maximumSize
-     *            - The largest size the window can take on its display
+     * @param placement
+     *            - The placement to reproduce, or null to center the window
      *
-     * @return The window's fitted size
+     * @return The location rule
      */
-    private Dimension contentSize(Dimension maximumSize) {
-        JScrollPane scrollPane = contentScrollPane();
-        int desiredWidth = window.getWidth();
-        int desiredHeight = window.getHeight();
+    private static LocationRule atPlacement(RecordedPlacement placement) {
+        double leftFraction = (placement != null) ? placement.leftFraction() : 0.5;
+        double topFraction = (placement != null) ? placement.topFraction() : 0.5;
 
-        if (scrollPane != null) {
-            // The scroll pane's size counts any scroll bar it shows, so the content alone decides the size it needs
-            Dimension viewPreferred = scrollPane.getViewport().getView().getPreferredSize();
-            desiredWidth += viewPreferred.width - scrollPane.getWidth();
-            desiredHeight += viewPreferred.height - scrollPane.getHeight();
-
-            int verticalScrollBarWidth = scrollPane.getVerticalScrollBar().getPreferredSize().width;
-            int horizontalScrollBarHeight = scrollPane.getHorizontalScrollBar().getPreferredSize().height;
-
-            boolean needsHorizontal = desiredWidth > maximumSize.width;
-            boolean needsVertical = desiredHeight > maximumSize.height;
-
-            if (needsHorizontal) {
-                desiredHeight += horizontalScrollBarHeight;
-            }
-
-            if (needsVertical) {
-                desiredWidth += verticalScrollBarWidth;
-            }
-
-            // Reserving space for one scroll bar can push the perpendicular axis over, requiring the other as well
-            if (!needsVertical && desiredHeight > maximumSize.height) {
-                desiredWidth += verticalScrollBarWidth;
-            }
-
-            if (!needsHorizontal && desiredWidth > maximumSize.width) {
-                desiredHeight += horizontalScrollBarHeight;
-            }
-        }
-
-        return new Dimension(Math.min(desiredWidth, maximumSize.width), Math.min(desiredHeight, maximumSize.height));
+        return (workingArea, _, windowSize) -> new Point(
+                (int) Math.round(workingArea.x + leftFraction * (workingArea.width - windowSize.width)),
+                (int) Math.round(workingArea.y + topFraction * (workingArea.height - windowSize.height)));
     }
 
     /**
@@ -813,30 +892,22 @@ final class FittedWindow {
     }
 
     /**
-     * Returns a rule that reproduces the placement's fractions of the working area's available space, or centers the
-     * window when there is no placement.
+     * Returns an offset as a fraction of the available space, kept within 0 to 1 so a window measured partly off screen
+     * is placed fully on it.
      *
-     * @param placement
-     *            - The placement to reproduce, or null to center the window
+     * @param offset
+     *            - The window's offset from the working area's leading edge along one axis
+     * @param availableSpace
+     *            - The working area's size minus the window's size along the same axis
      *
-     * @return The location rule
+     * @return The fraction of the available space, or 0 when the window has no space to move in
      */
-    private static LocationRule atPlacement(RecordedPlacement placement) {
-        double leftFraction = (placement != null) ? placement.leftFraction() : 0.5;
-        double topFraction = (placement != null) ? placement.topFraction() : 0.5;
+    private static double placeableFraction(int offset, int availableSpace) {
+        if (availableSpace <= 0) {
+            return 0.0;
+        }
 
-        return (workingArea, _, windowSize) -> new Point(
-                (int) Math.round(workingArea.x + leftFraction * (workingArea.width - windowSize.width)),
-                (int) Math.round(workingArea.y + topFraction * (workingArea.height - windowSize.height)));
-    }
-
-    /**
-     * Returns a rule that keeps the window's top-left where it was before it was fitted.
-     *
-     * @return The location rule
-     */
-    private static LocationRule atStartLocation() {
-        return (_, startLocation, _) -> startLocation;
+        return Math.clamp((double) offset / availableSpace, 0.0, 1.0);
     }
 
     /**
@@ -853,90 +924,19 @@ final class FittedWindow {
     }
 
     /**
-     * Invalidates the window's content up to the window, so the next pack measures whatever content changed. The
-     * scrolled view is invalidated when the content scrolls, since its scroll pane caches the size it last measured.
-     */
-    private void invalidateContent() {
-        JScrollPane scrollPane = contentScrollPane();
-        Container contentPane = ((RootPaneContainer) window).getContentPane();
-
-        ((scrollPane != null) ? scrollPane.getViewport().getView() : contentPane).invalidate();
-    }
-
-    /**
-     * Returns the window's content pane when it is a scroll pane, which is how the main frame and the overlay dialogs
-     * scroll their content.
+     * Runs a fit for a window that is still displayable. The fit stays pending while AWT disagrees with Windows on its
+     * display and runs again once AWT may have caught up. A newer fit replaces a pending one.
      *
-     * @return The content scroll pane, or null if the content pane does not scroll
+     * @param fit
+     *            - The fit to run, which re-reads everything it needs each time it runs
      */
-    private JScrollPane contentScrollPane() {
-        return ((RootPaneContainer) window).getContentPane() instanceof JScrollPane scrollPane ? scrollPane : null;
-    }
-
-    /**
-     * Requests a background collection once the window's fit completes after AWT replaced its drawing surface, to
-     * reclaim the native back-buffer surfaces AWT orphans with every configuration it gave the window meanwhile.
-     */
-    private void reclaimReplacedSurfaces() {
-        if (!surfaceReplaced) {
+    private void requestFit(Runnable fit) {
+        if (!window.isDisplayable()) {
             return;
         }
 
-        surfaceReplaced = false;
-
-        // Queued behind the fits already waiting, so the windows of one display change share a single collection
-        if (!nativeReclaimQueued) {
-            nativeReclaimQueued = true;
-            SwingUtilities.invokeLater(FittedWindow::startNativeReclaim);
-        }
-    }
-
-    /**
-     * Starts the background collector that reclaims orphaned native surfaces. A collector already running takes the
-     * request instead and collects once more after its current collection, covering surfaces orphaned meanwhile.
-     */
-    private static void startNativeReclaim() {
-        nativeReclaimQueued = false;
-
-        synchronized (NATIVE_RECLAIM_LOCK) {
-            nativeReclaimRequested = true;
-
-            if (nativeReclaimRunning) {
-                return;
-            }
-
-            nativeReclaimRunning = true;
-        }
-
-        // Collect off the EDT so a display change never stalls the EDT on the GC
-        Thread reclaimThread = new Thread(FittedWindow::collectNativeSurfaces, "DisplayHotKeys-NativeSurfaceReclaim");
-        reclaimThread.setDaemon(true);
-        reclaimThread.start();
-    }
-
-    /**
-     * Collects once for each pending reclaim request until none is left. Every request made during a collection shares
-     * the one collection that follows it.
-     */
-    private static void collectNativeSurfaces() {
-        while (takeNativeReclaimRequest()) {
-            System.gc();
-        }
-    }
-
-    /**
-     * Takes the pending reclaim request. When there is none, the collector is marked stopped in the same step, so the
-     * next request starts a new collector rather than being left to one that is ending.
-     *
-     * @return True if a reclaim request was pending
-     */
-    private static boolean takeNativeReclaimRequest() {
-        synchronized (NATIVE_RECLAIM_LOCK) {
-            nativeReclaimRunning = nativeReclaimRequested;
-            nativeReclaimRequested = false;
-
-            return nativeReclaimRunning;
-        }
+        pendingFit = fit;
+        fit.run();
     }
 
     /**

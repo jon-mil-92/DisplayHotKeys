@@ -25,9 +25,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public class NativeInputHook {
 
+    private volatile boolean running;
     private final List<NativeKeyListener> keyListeners;
     private final List<NativeMouseListener> mouseListeners;
-    private volatile boolean running;
 
     static {
         try {

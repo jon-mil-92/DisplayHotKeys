@@ -39,8 +39,8 @@ public class MinimizeToTray {
     private DhkView view;
     private Consumer<Runnable> settingsDialogShower;
     private Consumer<Runnable> aboutDialogShower;
-    private SystemTrayIcon systemTrayIcon;
     private FlatSVGIcon trayIcon;
+    private SystemTrayIcon systemTrayIcon;
 
     /**
      * Tooltip text of the notification area icon.
@@ -157,6 +157,31 @@ public class MinimizeToTray {
     }
 
     /**
+     * Shows the "Global Settings" dialog.
+     */
+    private void settingsAction() {
+        hideSystemTray();
+
+        // The dialog builds its components when shown, so it is shown from the event dispatching thread
+        SwingUtilities.invokeLater(() -> settingsDialogShower.accept(this::settingsClosedAction));
+    }
+
+    /**
+     * Shows the tray icon again when the "Global Settings" dialog opened from it closes, or restores the application
+     * instead when minimizing to the tray was turned off in that dialog, since the application should then no longer
+     * sit in the tray.
+     */
+    private void settingsClosedAction() {
+        if (!model.isMinimizeToTray()) {
+            restoreAction();
+
+            return;
+        }
+
+        showSystemTray();
+    }
+
+    /**
      * Restores the application from the system tray.
      */
     private void restoreAction() {
@@ -185,31 +210,6 @@ public class MinimizeToTray {
     }
 
     /**
-     * Shows the "Global Settings" dialog.
-     */
-    private void settingsAction() {
-        hideSystemTray();
-
-        // The dialog builds its components when shown, so it is shown from the event dispatching thread
-        SwingUtilities.invokeLater(() -> settingsDialogShower.accept(this::settingsClosedAction));
-    }
-
-    /**
-     * Shows the tray icon again when the "Global Settings" dialog opened from it closes, or restores the application
-     * instead when minimizing to the tray was turned off in that dialog, since the application should then no longer
-     * sit in the tray.
-     */
-    private void settingsClosedAction() {
-        if (!model.isMinimizeToTray()) {
-            restoreAction();
-
-            return;
-        }
-
-        showSystemTray();
-    }
-
-    /**
      * Shows an "About App" dialog.
      */
     private void aboutAction() {
@@ -217,14 +217,6 @@ public class MinimizeToTray {
 
         // The current controller builds the dialog per show, so it binds to the current frame
         aboutDialogShower.accept(this::showSystemTray);
-    }
-
-    /**
-     * Exits the application.
-     */
-    private void exitAction() {
-        shutDownSystemTray();
-        System.exit(0);
     }
 
     /**
@@ -243,6 +235,14 @@ public class MinimizeToTray {
         if (systemTrayIcon != null) {
             systemTrayIcon.setVisible(true);
         }
+    }
+
+    /**
+     * Exits the application.
+     */
+    private void exitAction() {
+        shutDownSystemTray();
+        System.exit(0);
     }
 
     /**

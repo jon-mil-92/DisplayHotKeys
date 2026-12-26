@@ -40,6 +40,7 @@ import com.dhk.model.DisplayAction;
 import com.dhk.settings.SettingsManager;
 import com.dhk.theme.IconColors;
 import com.dhk.view.DhkView;
+import com.dhk.view.button.Button;
 import com.dhk.view.button.ButtonProperties;
 import com.dhk.view.button.ToggleButton;
 import com.dhk.view.component.CenteredComboBox;
@@ -71,16 +72,18 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private GridBagLayout hotKeysPanelLayout;
     private GridBagConstraints hotKeysPanelConstraints;
     private JLabel optionsSectionLabel;
+    private Button importSettingsButton;
+    private Button exportSettingsButton;
     private JSeparator optionsSeparator;
     private JLabel runOnStartupLabel;
     private ToggleSwitch runOnStartupSwitch;
     private JLabel minimizeToTrayLabel;
     private ToggleSwitch minimizeToTraySwitch;
+    private JLabel autoShowInfoOverlayLabel;
+    private ToggleSwitch autoShowInfoOverlaySwitch;
     private JLabel closeToTrayLabel;
     private ToggleSwitch closeToTraySwitch;
     private JLabel closeToTrayNoteLabel;
-    private JLabel autoShowInfoOverlayLabel;
-    private ToggleSwitch autoShowInfoOverlaySwitch;
     private JLabel customizationSectionLabel;
     private JSeparator customizationSeparator;
     private JLabel languageLabel;
@@ -103,6 +106,14 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private ToggleButton syncHdrButton;
     private ToggleButton linkDpiScalesButton;
     private boolean controlsEnabled;
+    private boolean settingsFileButtonsAvailable;
+
+    /**
+     * Message key of each info overlay position's name, in the order of the overlay's positions, so a combo box index
+     * is the position itself.
+     */
+    private static final String[] OVERLAY_POSITION_KEYS = {"overlayPosition.topLeft", "overlayPosition.topRight",
+            "overlayPosition.center", "overlayPosition.bottomLeft", "overlayPosition.bottomRight"};
 
     /**
      * Visible space between neighboring components in each section's table, both across a row and between rows.
@@ -121,11 +132,9 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private static final int INNER_PADDING = 2;
 
     /**
-     * Message key of each info overlay position's name, in the order of the overlay's positions, so a combo box index
-     * is the position itself.
+     * Space each settings file button leaves around its icon, which already counts toward a visible gap.
      */
-    private static final String[] OVERLAY_POSITION_KEYS = {"overlayPosition.topLeft", "overlayPosition.topRight",
-            "overlayPosition.center", "overlayPosition.bottomLeft", "overlayPosition.bottomRight"};
+    private static final int ICON_MARGIN = 1;
 
     /**
      * Constructor for the {@link GlobalSettingsDialog} class.
@@ -174,6 +183,24 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
+     * Gets the button that imports the settings from a file.
+     *
+     * @return The Import Settings button
+     */
+    public Button getImportSettingsButton() {
+        return importSettingsButton;
+    }
+
+    /**
+     * Gets the button that exports the settings to a file.
+     *
+     * @return The Export Settings button
+     */
+    public Button getExportSettingsButton() {
+        return exportSettingsButton;
+    }
+
+    /**
      * Gets the switch that turns starting the application upon login on or off.
      *
      * @return The Run on Startup switch
@@ -192,21 +219,21 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
-     * Gets the switch that turns closing the application to the system tray on or off.
-     *
-     * @return The Close to Tray switch
-     */
-    public ToggleSwitch getCloseToTraySwitch() {
-        return closeToTraySwitch;
-    }
-
-    /**
      * Gets the switch that turns showing the info overlay automatically on or off.
      *
      * @return The Auto Show Info Overlay switch
      */
     public ToggleSwitch getAutoShowInfoOverlaySwitch() {
         return autoShowInfoOverlaySwitch;
+    }
+
+    /**
+     * Gets the switch that turns closing the application to the system tray on or off.
+     *
+     * @return The Close to Tray switch
+     */
+    public ToggleSwitch getCloseToTraySwitch() {
+        return closeToTraySwitch;
     }
 
     /**
@@ -322,15 +349,31 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
-     * Enables or disables every control of the dialog, which is done while a hot key is being recorded so nothing can
-     * be pressed or closed partway through. Each Clear Hot Key button is only enabled while its hot key is set.
+     * Sets whether settings can be imported and exported right now. The buttons still stay disabled while a hot key is
+     * being recorded.
+     *
+     * @param settingsFileButtonsAvailable
+     *            - Whether settings can be imported and exported
+     */
+    public void setSettingsFileButtonsAvailable(boolean settingsFileButtonsAvailable) {
+        this.settingsFileButtonsAvailable = settingsFileButtonsAvailable;
+
+        importSettingsButton.setEnabled(controlsEnabled && settingsFileButtonsAvailable);
+        exportSettingsButton.setEnabled(controlsEnabled && settingsFileButtonsAvailable);
+    }
+
+    /**
+     * Enables or disables the dialog's window and every control in it, which is done while a hot key is being recorded
+     * so nothing can be pressed or closed partway through. Each Clear Hot Key button is only enabled while its hot key
+     * is set.
      *
      * @param enabled
-     *            - Whether the controls should be enabled
+     *            - Whether the window and its controls should be enabled
      */
     public void setControlsEnabled(boolean enabled) {
         controlsEnabled = enabled;
 
+        setSettingsFileButtonsAvailable(settingsFileButtonsAvailable);
         runOnStartupSwitch.setEnabled(enabled);
         minimizeToTraySwitch.setEnabled(enabled);
         closeToTraySwitch.setEnabled(enabled && model.isMinimizeToTray());
@@ -349,46 +392,8 @@ public class GlobalSettingsDialog extends OverlayDialog {
 
         syncHdrButton.setEnabled(enabled);
         linkDpiScalesButton.setEnabled(enabled);
-    }
 
-    /**
-     * Initializes panels for a global settings dialog.
-     *
-     * @param contentPanel
-     *            - The dialog's scrolling content panel to lay the settings out in
-     */
-    private void initPanels(JPanel contentPanel) {
-        mainLayout = new GridBagLayout();
-        contentPanel.setLayout(mainLayout);
-
-        mainConstraints = new GridBagConstraints();
-        mainConstraints.insets = new Insets(0, 20, 0, 20);
-        mainConstraints.anchor = GridBagConstraints.CENTER;
-        mainConstraints.gridwidth = 1;
-
-        settingsPanel = new JPanel();
-        settingsPanelLayout = new GridBagLayout();
-        settingsPanel.setLayout(settingsPanelLayout);
-
-        settingsPanelConstraints = new GridBagConstraints();
-
-        optionsPanel = new JPanel();
-        optionsPanelLayout = new GridBagLayout();
-        optionsPanel.setLayout(optionsPanelLayout);
-
-        optionsPanelConstraints = new GridBagConstraints();
-
-        customizationPanel = new JPanel();
-        customizationPanelLayout = new GridBagLayout();
-        customizationPanel.setLayout(customizationPanelLayout);
-
-        customizationPanelConstraints = new GridBagConstraints();
-
-        hotKeysPanel = new JPanel();
-        hotKeysPanelLayout = new GridBagLayout();
-        hotKeysPanel.setLayout(hotKeysPanelLayout);
-
-        hotKeysPanelConstraints = new GridBagConstraints();
+        setWindowEnabled(enabled);
     }
 
     /**
@@ -397,6 +402,16 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private void initComponents() {
         optionsSectionLabel = new JLabel(Localizer.getText("settings.options"), SwingConstants.LEFT);
         optionsSectionLabel.putClientProperty("FlatLaf.styleClass", "h4");
+
+        ButtonProperties importSettingsButtonProps = new ButtonProperties(Localizer.getText("settings.import"),
+                new Dimension(20, 20), 0.80f, 0.68f);
+        importSettingsButton = new Button("/import_settings.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, importSettingsButtonProps, true);
+
+        ButtonProperties exportSettingsButtonProps = new ButtonProperties(Localizer.getText("settings.export"),
+                new Dimension(20, 20), 0.80f, 0.68f);
+        exportSettingsButton = new Button("/export_settings.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, exportSettingsButtonProps, true);
 
         optionsSeparator = new JSeparator();
 
@@ -514,6 +529,49 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
+     * Creates a label showing the text of a slider's value, which follows the slider as it moves. The label is as wide
+     * as the widest of its texts, measured whenever the layout asks, so moving the slider never resizes the dialog.
+     *
+     * @param slider
+     *            - The slider whose value the label shows
+     * @param formatValue
+     *            - Formats the text of a slider value
+     *
+     * @return The label showing the slider's value
+     */
+    private JLabel createSliderValueLabel(JSlider slider, IntFunction<String> formatValue) {
+        int minValue = slider.getMinimum();
+        String[] valueTexts = new String[slider.getMaximum() - minValue + 1];
+
+        // Each value's text is formatted once, so every layout can measure the widest of them
+        for (int textIndex = 0; textIndex < valueTexts.length; textIndex++) {
+            valueTexts[textIndex] = formatValue.apply(minValue + textIndex);
+        }
+
+        JLabel valueLabel = new JLabel(valueTexts[slider.getValue() - minValue], SwingConstants.LEFT) {
+            @Override
+            public Dimension getPreferredSize() {
+                FontMetrics fontMetrics = getFontMetrics(getFont());
+                int widestTextWidth = 0;
+
+                for (String valueText : valueTexts) {
+                    widestTextWidth = Math.max(widestTextWidth, fontMetrics.stringWidth(valueText));
+                }
+
+                // The padding around the shown text stays the same whichever value is shown
+                Dimension shownTextSize = super.getPreferredSize();
+                int paddingWidth = shownTextSize.width - fontMetrics.stringWidth(getText());
+
+                return new Dimension(paddingWidth + widestTextWidth, shownTextSize.height);
+            }
+        };
+
+        slider.addChangeListener(_ -> valueLabel.setText(valueTexts[slider.getValue() - minValue]));
+
+        return valueLabel;
+    }
+
+    /**
      * Gets the message key of the label of an action's global hot key row, which names the action for every display.
      *
      * @param action
@@ -527,6 +585,46 @@ public class GlobalSettingsDialog extends OverlayDialog {
             case INCREASE_DPI_SCALE -> "settings.increaseDpiScale";
             case DECREASE_DPI_SCALE -> "settings.decreaseDpiScale";
         };
+    }
+
+    /**
+     * Initializes panels for a global settings dialog.
+     *
+     * @param contentPanel
+     *            - The dialog's scrolling content panel to lay the settings out in
+     */
+    private void initPanels(JPanel contentPanel) {
+        mainLayout = new GridBagLayout();
+        contentPanel.setLayout(mainLayout);
+
+        mainConstraints = new GridBagConstraints();
+        mainConstraints.insets = new Insets(0, 20, 0, 20);
+        mainConstraints.anchor = GridBagConstraints.CENTER;
+        mainConstraints.gridwidth = 1;
+
+        settingsPanel = new JPanel();
+        settingsPanelLayout = new GridBagLayout();
+        settingsPanel.setLayout(settingsPanelLayout);
+
+        settingsPanelConstraints = new GridBagConstraints();
+
+        optionsPanel = new JPanel();
+        optionsPanelLayout = new GridBagLayout();
+        optionsPanel.setLayout(optionsPanelLayout);
+
+        optionsPanelConstraints = new GridBagConstraints();
+
+        customizationPanel = new JPanel();
+        customizationPanelLayout = new GridBagLayout();
+        customizationPanel.setLayout(customizationPanelLayout);
+
+        customizationPanelConstraints = new GridBagConstraints();
+
+        hotKeysPanel = new JPanel();
+        hotKeysPanelLayout = new GridBagLayout();
+        hotKeysPanel.setLayout(hotKeysPanelLayout);
+
+        hotKeysPanelConstraints = new GridBagConstraints();
     }
 
     /**
@@ -644,6 +742,16 @@ public class GlobalSettingsDialog extends OverlayDialog {
          */
         addSetting(settingsPanel, settingsPanelConstraints, optionsSectionLabel, 0, 0, 1, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, new Insets(edgeInset, leadingInset, 8, trailingInset));
+
+        // Both buttons share the heading's cell and vertical insets, so they center on its text
+        int exportInset = trailingInset - ICON_MARGIN;
+        int importInset = exportInset + exportSettingsButton.getPreferredSize().width + COMPONENT_GAP - 2 * ICON_MARGIN;
+
+        addSetting(settingsPanel, settingsPanelConstraints, importSettingsButton, 0, 0, 1, GridBagConstraints.EAST,
+                GridBagConstraints.NONE, new Insets(edgeInset, 0, 8, importInset));
+        addSetting(settingsPanel, settingsPanelConstraints, exportSettingsButton, 0, 0, 1, GridBagConstraints.EAST,
+                GridBagConstraints.NONE, new Insets(edgeInset, 0, 8, exportInset));
+
         addSetting(settingsPanel, settingsPanelConstraints, optionsSeparator, 0, 1, 1, GridBagConstraints.CENTER,
                 GridBagConstraints.HORIZONTAL, new Insets(0, leadingInset, 0, trailingInset));
         addSetting(settingsPanel, settingsPanelConstraints, optionsPanel, 0, 2, 1, GridBagConstraints.WEST,
@@ -701,49 +809,6 @@ public class GlobalSettingsDialog extends OverlayDialog {
         constraints.insets = insets;
 
         panel.add(component, constraints);
-    }
-
-    /**
-     * Creates a label showing the text of a slider's value, which follows the slider as it moves. The label is as wide
-     * as the widest of its texts, measured whenever the layout asks, so moving the slider never resizes the dialog.
-     *
-     * @param slider
-     *            - The slider whose value the label shows
-     * @param formatValue
-     *            - Formats the text of a slider value
-     *
-     * @return The label showing the slider's value
-     */
-    private JLabel createSliderValueLabel(JSlider slider, IntFunction<String> formatValue) {
-        int minValue = slider.getMinimum();
-        String[] valueTexts = new String[slider.getMaximum() - minValue + 1];
-
-        // Each value's text is formatted once, so every layout can measure the widest of them
-        for (int textIndex = 0; textIndex < valueTexts.length; textIndex++) {
-            valueTexts[textIndex] = formatValue.apply(minValue + textIndex);
-        }
-
-        JLabel valueLabel = new JLabel(valueTexts[slider.getValue() - minValue], SwingConstants.LEFT) {
-            @Override
-            public Dimension getPreferredSize() {
-                FontMetrics fontMetrics = getFontMetrics(getFont());
-                int widestTextWidth = 0;
-
-                for (String valueText : valueTexts) {
-                    widestTextWidth = Math.max(widestTextWidth, fontMetrics.stringWidth(valueText));
-                }
-
-                // The padding around the shown text stays the same whichever value is shown
-                Dimension shownTextSize = super.getPreferredSize();
-                int paddingWidth = shownTextSize.width - fontMetrics.stringWidth(getText());
-
-                return new Dimension(paddingWidth + widestTextWidth, shownTextSize.height);
-            }
-        };
-
-        slider.addChangeListener(_ -> valueLabel.setText(valueTexts[slider.getValue() - minValue]));
-
-        return valueLabel;
     }
 
 }

@@ -32,16 +32,22 @@ import com.dhk.model.HdrState;
  */
 public class DisplayConfig {
 
-    private String[] displayIds;
+    private GetDisplay getDisplay;
     private String[] devicePaths;
+    private String[] displayIds;
+    private StableDisplayId stableDisplayId;
     private int[] displayNumbers;
     private int[] displayOrientations;
-    private GetDisplay getDisplay;
-    private StableDisplayId stableDisplayId;
+    private int numOfConnectedDisplays;
     private Map<String, DisplayMode[]> landscapeDisplayModesMap;
     private Map<String, DisplayMode[]> portraitDisplayModesMap;
     private Map<Long, Integer[]> supportedDpiScalePercentages;
-    private int numOfConnectedDisplays;
+
+    /**
+     * Orders display modes from the largest resolution and refresh rate to the smallest.
+     */
+    private static final Comparator<DisplayMode> DISPLAY_MODE_COMPARATOR = Comparator.comparingInt(DisplayMode::width)
+            .thenComparingInt(DisplayMode::height).thenComparingDouble(DisplayMode::getRefreshRateHz).reversed();
 
     /**
      * Number of fields in a mode record, which holds the width, height, refresh numerator, and refresh denominator.
@@ -53,12 +59,6 @@ public class DisplayConfig {
      * denominator, DPI scale percentage, scaling mode, orientation, desktop x, desktop y, and HDR state.
      */
     private static final int FIELDS_PER_ACTIVE_DISPLAY = 10;
-
-    /**
-     * Orders display modes from the largest resolution and refresh rate to the smallest.
-     */
-    private static final Comparator<DisplayMode> DISPLAY_MODE_COMPARATOR = Comparator.comparingInt(DisplayMode::width)
-            .thenComparingInt(DisplayMode::height).thenComparingDouble(DisplayMode::getRefreshRateHz).reversed();
 
     /**
      * Constructor for the {@link DisplayConfig} class.

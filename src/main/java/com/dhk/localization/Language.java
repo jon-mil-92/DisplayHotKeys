@@ -77,9 +77,9 @@ public enum Language {
     CHINESE_SIMPLIFIED("zh-CN", "简体中文", "Microsoft YaHei UI");
 
     private String tag;
-    private Locale locale;
     private String nativeName;
     private String fontFamily;
+    private Locale locale;
 
     /**
      * Constructor for the {@link Language} enum.

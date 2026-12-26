@@ -29,7 +29,6 @@ import com.dhk.model.DisplayAction;
 import com.dhk.settings.SettingsManager;
 import com.dhk.startup.RunOnStartupManager;
 import com.dhk.view.DhkView;
-import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.dialog.ConfirmationDialog;
 import com.dhk.view.dialog.GlobalSettingsDialog;
 import com.dhk.view.dialog.RunOnStartupNoticeDialog;
@@ -50,8 +49,8 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
     private HotKeysController hotKeysController;
     private RunOnStartupManager runOnStartupManager;
     private GlobalSettingsDialog globalSettingsDialog;
-    private boolean applyingRunOnStartup;
     private boolean runOnStartupRequestPending;
+    private boolean applyingRunOnStartup;
 
     /**
      * Constructor for the {@link GlobalSettingsButtonController} class.
@@ -105,6 +104,11 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         GlobalSettingsDialog dialog = new GlobalSettingsDialog(model, view);
         globalSettingsDialog = dialog;
 
+        SettingsFileButtonController settingsFileButtonController = new SettingsFileButtonController(model, controller,
+                settingsMgr, dialog);
+        settingsFileButtonController.initController();
+        settingsFileButtonController.initListeners();
+
         dialog.getRunOnStartupSwitch().addActionListener(_ -> runOnStartupSwitchAction(dialog));
         dialog.getMinimizeToTraySwitch().addActionListener(_ -> minimizeToTraySwitchAction(dialog));
         dialog.getCloseToTraySwitch().addActionListener(_ -> closeToTraySwitchAction(dialog));
@@ -118,33 +122,27 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         dialog.getInfoOverlayOpacitySlider().addChangeListener(_ -> infoOverlayOpacitySliderAction(dialog));
         dialog.getInfoOverlayDurationSlider().addChangeListener(_ -> infoOverlayDurationSliderAction(dialog));
 
-        HotKeyRow displayInfoHotKeyRow = dialog.getDisplayInfoHotKeyRow();
-
-        displayInfoHotKeyRow.getChangeHotKeyButton()
+        dialog.getDisplayInfoHotKeyRow().getChangeHotKeyButton()
                 .addActionListener(_ -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
-        displayInfoHotKeyRow.getClearHotKeyButton()
-                .addActionListener(_ -> hotKeysController.clearDisplayInfoHotKey(dialog));
-
-        initStateChangeListeners(displayInfoHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
 
         for (DisplayAction action : DisplayAction.values()) {
-            HotKeyRow actionHotKeyRow = dialog.getActionHotKeyRow(action);
-
-            actionHotKeyRow.getChangeHotKeyButton()
+            dialog.getActionHotKeyRow(action).getChangeHotKeyButton()
                     .addActionListener(_ -> hotKeysController.globalActionHotKeyChangeEvent(dialog, action));
-            actionHotKeyRow.getClearHotKeyButton()
-                    .addActionListener(_ -> hotKeysController.clearGlobalActionHotKey(dialog, action));
-
-            initStateChangeListeners(actionHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
         }
 
-        dialog.getSyncHdrButton().addActionListener(_ -> syncHdrButtonAction(dialog));
+        ClearGlobalHotKeyButtonController clearGlobalHotKeyButtonController = new ClearGlobalHotKeyButtonController(
+                model, settingsMgr, hotKeysController, dialog);
+        clearGlobalHotKeyButtonController.initController();
+        clearGlobalHotKeyButtonController.initListeners();
 
-        initStateChangeListeners(dialog.getSyncHdrButton(), dialog.getDefaultFocusComponent());
+        SyncHdrButtonController syncHdrButtonController = new SyncHdrButtonController(model, settingsMgr, dialog);
+        syncHdrButtonController.initController();
+        syncHdrButtonController.initListeners();
 
-        dialog.getLinkDpiScalesButton().addActionListener(_ -> linkDpiScalesButtonAction(dialog));
-
-        initStateChangeListeners(dialog.getLinkDpiScalesButton(), dialog.getDefaultFocusComponent());
+        LinkDpiScalesButtonController linkDpiScalesButtonController = new LinkDpiScalesButtonController(model,
+                settingsMgr, dialog);
+        linkDpiScalesButtonController.initController();
+        linkDpiScalesButtonController.initListeners();
 
         // A re-initialization rebuilds the dialog in its window through the controller that replaced this one
         Runnable reopenAction = () -> controller.showGlobalSettingsDialog(onCloseAction);
@@ -153,37 +151,62 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
     }
 
     /**
-     * Asks the user to confirm the selected language, then saves it and rebuilds the application in it, which rebuilds
-     * the dialog in the new language. A declined change puts the previous language back in the combo box.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Language combo box
+     * Applies the saved "run on startup" state and shows what came of it, since the switch is built from the saved
+     * state while only the apply can tell whether anything is left carrying it.
      */
-    private void languageComboBoxAction(GlobalSettingsDialog dialog) {
-        Language language = (Language) dialog.getLanguageComboBox().getSelectedItem();
+    private void applySavedRunOnStartup() {
+        boolean savedRunOnStartup = settingsMgr.getIniRunOnStartup();
 
-        // Putting the previous language back fires this action again, which then finds nothing to change
-        if (language == null || language == Localizer.getLanguage()) {
+        setApplyingRunOnStartup(true);
+
+        // Registering the task costs seconds, so it stays off the startup path where nothing waits on it
+        Thread savedStateApplier = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean startsOnLogon = runOnStartupManager.applySavedRunOnStartup(savedRunOnStartup);
+
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        finishApplySavedRunOnStartup(savedRunOnStartup, startsOnLogon);
+                    }
+                });
+            }
+        });
+
+        savedStateApplier.setDaemon(true);
+        savedStateApplier.start();
+    }
+
+    /**
+     * Shows what will really start the application upon login, correcting the switch when the saved state could not be
+     * put in place. A switch toggled while the apply ran asked for a state of its own, which supersedes this one.
+     *
+     * @param savedRunOnStartup
+     *            - The saved state the apply was given
+     * @param startsOnLogon
+     *            - Whether the application will start upon login
+     */
+    private void finishApplySavedRunOnStartup(boolean savedRunOnStartup, boolean startsOnLogon) {
+        setApplyingRunOnStartup(false);
+
+        if (runOnStartupRequestPending) {
+            runOnStartupRequestPending = false;
+
+            writeRunOnStartup(model.isRunOnStartup());
+
             return;
         }
 
-        String confirmationMessage = Localizer.format("language.message", language);
-
-        // The confirmation centers on the component it is given, so it gets the whole dialog rather than the combo box
-        Window settingsWindow = SwingUtilities.getWindowAncestor(dialog.getLanguageComboBox());
-        int answer = new ConfirmationDialog(settingsWindow, Localizer.getText("language.title"), confirmationMessage)
-                .showConfirmationDialog();
-
-        if (answer != JOptionPane.YES_OPTION) {
-            dialog.getLanguageComboBox().setSelectedItem(Localizer.getLanguage());
-            dialog.getDefaultFocusComponent().requestFocusInWindow();
-
+        if (startsOnLogon == savedRunOnStartup) {
             return;
         }
 
-        settingsMgr.saveIniLanguage(language);
+        // The saved state could not be put in place, so show and store the one the account was left with
+        showRunOnStartup(startsOnLogon);
+        settingsMgr.saveIniRunOnStartup(startsOnLogon);
 
-        controller.changeLanguage(language);
+        new RunOnStartupNoticeDialog(view.getFrame()).showChangedNotice(startsOnLogon);
     }
 
     /**
@@ -211,6 +234,129 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         }
 
         writeRunOnStartup(runOnStartup);
+    }
+
+    /**
+     * Writes the given "run on startup" state off the event dispatch thread, since the processes it spawns would
+     * otherwise freeze the window.
+     *
+     * @param runOnStartup
+     *            - The state to write
+     */
+    private void writeRunOnStartup(boolean runOnStartup) {
+        setApplyingRunOnStartup(true);
+
+        Thread runOnStartupWriter = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean applied = applyRunOnStartup(runOnStartup);
+
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        finishRunOnStartupSwitchAction(runOnStartup, applied);
+                    }
+                });
+            }
+        });
+
+        // Closing the application mid-write must not be held up by the processes this spawns
+        runOnStartupWriter.setDaemon(true);
+        runOnStartupWriter.start();
+    }
+
+    /**
+     * Applies the wanted "run on startup" state through the startup manager.
+     *
+     * @param runOnStartup
+     *            - Whether the application should start upon login
+     *
+     * @return True if the wanted state was applied, false if it could not be
+     */
+    private boolean applyRunOnStartup(boolean runOnStartup) {
+        if (runOnStartup) {
+            return runOnStartupManager.addToStartup();
+        }
+
+        return runOnStartupManager.removeFromStartup();
+    }
+
+    /**
+     * Saves the applied "run on startup" state, or puts the switch back and reports that it could not be applied.
+     *
+     * @param runOnStartup
+     *            - The state the user asked for
+     * @param applied
+     *            - Whether that state was applied
+     */
+    private void finishRunOnStartupSwitchAction(boolean runOnStartup, boolean applied) {
+        setApplyingRunOnStartup(false);
+
+        /*
+         * Toggles that landed during the write asked for a newer state than this one, so its outcome is theirs to
+         * settle. Reporting it here would undo the state they show and report a state the user has already moved off
+         */
+        if (runOnStartupRequestPending) {
+            runOnStartupRequestPending = false;
+
+            writeRunOnStartup(model.isRunOnStartup());
+
+            return;
+        }
+
+        // Only the write can tell whether the shown state is real, so undo it here when it turned out not to be
+        if (!applied) {
+            showRunOnStartup(!runOnStartup);
+
+            // The saved value follows the switch, so store the state left in place rather than the one asked for
+            settingsMgr.saveIniRunOnStartup(!runOnStartup);
+
+            new RunOnStartupNoticeDialog(getNoticeOwner()).showFailedNotice(runOnStartup);
+
+            return;
+        }
+
+        settingsMgr.saveIniRunOnStartup(runOnStartup);
+    }
+
+    /**
+     * Sets whether a "run on startup" write of this controller is running, and reports it to the main controller.
+     *
+     * @param applyingRunOnStartup
+     *            - Whether a write is running
+     */
+    private void setApplyingRunOnStartup(boolean applyingRunOnStartup) {
+        this.applyingRunOnStartup = applyingRunOnStartup;
+
+        controller.setStartupWriteRunning(applyingRunOnStartup);
+    }
+
+    /**
+     * Shows the given "run on startup" state in the model and on the Run on Startup switch of the latest dialog.
+     *
+     * @param runOnStartup
+     *            - The state to show
+     */
+    private void showRunOnStartup(boolean runOnStartup) {
+        model.setRunOnStartup(runOnStartup);
+
+        if (globalSettingsDialog != null) {
+            globalSettingsDialog.getRunOnStartupSwitch().setSelected(runOnStartup);
+        }
+    }
+
+    /**
+     * Gets the window a notice about a switch in the latest dialog centers on, which is that dialog while it is still
+     * open, as for the language confirmation, and the main frame once it has closed.
+     *
+     * @return The window to center the notice on
+     */
+    private Window getNoticeOwner() {
+        Window settingsWindow = (globalSettingsDialog != null)
+                ? SwingUtilities.getWindowAncestor(globalSettingsDialog.getRunOnStartupSwitch())
+                : null;
+
+        return (settingsWindow != null && settingsWindow.isShowing()) ? settingsWindow : view.getFrame();
     }
 
     /**
@@ -260,6 +406,40 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         settingsMgr.saveIniAutoShowInfoOverlay(autoShowInfoOverlay);
 
         dialog.getDefaultFocusComponent().requestFocusInWindow();
+    }
+
+    /**
+     * Asks the user to confirm the selected language, then saves it and rebuilds the application in it, which rebuilds
+     * the dialog in the new language. A declined change puts the previous language back in the combo box.
+     *
+     * @param dialog
+     *            - The global settings dialog showing the Language combo box
+     */
+    private void languageComboBoxAction(GlobalSettingsDialog dialog) {
+        Language language = (Language) dialog.getLanguageComboBox().getSelectedItem();
+
+        // Putting the previous language back fires this action again, which then finds nothing to change
+        if (language == null || language == Localizer.getLanguage()) {
+            return;
+        }
+
+        String confirmationMessage = Localizer.format("language.message", language);
+
+        // The confirmation centers on the component it is given, so it gets the whole dialog rather than the combo box
+        Window settingsWindow = SwingUtilities.getWindowAncestor(dialog.getLanguageComboBox());
+        int answer = new ConfirmationDialog(settingsWindow, Localizer.getText("language.title"), confirmationMessage)
+                .showConfirmationDialog();
+
+        if (answer != JOptionPane.YES_OPTION) {
+            dialog.getLanguageComboBox().setSelectedItem(Localizer.getLanguage());
+            dialog.getDefaultFocusComponent().requestFocusInWindow();
+
+            return;
+        }
+
+        settingsMgr.saveIniLanguage(language);
+
+        controller.changeLanguage(language);
     }
 
     /**
@@ -330,206 +510,6 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         if (!dialog.getInfoOverlayDurationSlider().getValueIsAdjusting()) {
             settingsMgr.saveIniInfoOverlayDuration(infoOverlayDuration);
         }
-    }
-
-    /**
-     * Toggles whether the global Toggle HDR hot key turns HDR on or off for every display together and saves the new
-     * state, which takes effect at the next press.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Sync HDR button
-     */
-    private void syncHdrButtonAction(GlobalSettingsDialog dialog) {
-        model.setSyncHdr(!model.isSyncHdr());
-        dialog.getSyncHdrButton().setOn(model.isSyncHdr());
-        settingsMgr.saveIniSyncHdr(model.isSyncHdr());
-
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
-    }
-
-    /**
-     * Toggles whether the global DPI scale hot keys move every display together and saves the new state, which takes
-     * effect at the next press.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Link DPI Scales button
-     */
-    private void linkDpiScalesButtonAction(GlobalSettingsDialog dialog) {
-        model.setLinkDpiScales(!model.isLinkDpiScales());
-        dialog.getLinkDpiScalesButton().setOn(model.isLinkDpiScales());
-        settingsMgr.saveIniLinkDpiScales(model.isLinkDpiScales());
-
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
-    }
-
-    /**
-     * Applies the saved "run on startup" state and shows what came of it, since the switch is built from the saved
-     * state while only the apply can tell whether anything is left carrying it.
-     */
-    private void applySavedRunOnStartup() {
-        boolean savedRunOnStartup = settingsMgr.getIniRunOnStartup();
-
-        applyingRunOnStartup = true;
-
-        // Registering the task costs seconds, so it stays off the startup path where nothing waits on it
-        Thread savedStateApplier = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                boolean startsOnLogon = runOnStartupManager.applySavedRunOnStartup(savedRunOnStartup);
-
-                SwingUtilities.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        finishApplySavedRunOnStartup(savedRunOnStartup, startsOnLogon);
-                    }
-                });
-            }
-        });
-
-        savedStateApplier.setDaemon(true);
-        savedStateApplier.start();
-    }
-
-    /**
-     * Shows what will really start the application upon login, correcting the switch when the saved state could not be
-     * put in place. A switch toggled while the apply ran asked for a state of its own, which supersedes this one.
-     *
-     * @param savedRunOnStartup
-     *            - The saved state the apply was given
-     * @param startsOnLogon
-     *            - Whether the application will start upon login
-     */
-    private void finishApplySavedRunOnStartup(boolean savedRunOnStartup, boolean startsOnLogon) {
-        applyingRunOnStartup = false;
-
-        if (runOnStartupRequestPending) {
-            runOnStartupRequestPending = false;
-
-            writeRunOnStartup(model.isRunOnStartup());
-
-            return;
-        }
-
-        if (startsOnLogon == savedRunOnStartup) {
-            return;
-        }
-
-        // The saved state could not be put in place, so show and store the one the account was left with
-        showRunOnStartup(startsOnLogon);
-        settingsMgr.saveIniRunOnStartup(startsOnLogon);
-
-        new RunOnStartupNoticeDialog(view.getFrame()).showChangedNotice(startsOnLogon);
-    }
-
-    /**
-     * Writes the given "run on startup" state off the event dispatch thread, since the processes it spawns would
-     * otherwise freeze the window.
-     *
-     * @param runOnStartup
-     *            - The state to write
-     */
-    private void writeRunOnStartup(boolean runOnStartup) {
-        applyingRunOnStartup = true;
-
-        Thread runOnStartupWriter = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                boolean applied = applyRunOnStartup(runOnStartup);
-
-                SwingUtilities.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        finishRunOnStartupSwitchAction(runOnStartup, applied);
-                    }
-                });
-            }
-        });
-
-        // Closing the application mid-write must not be held up by the processes this spawns
-        runOnStartupWriter.setDaemon(true);
-        runOnStartupWriter.start();
-    }
-
-    /**
-     * Saves the applied "run on startup" state, or puts the switch back and reports that it could not be applied.
-     *
-     * @param runOnStartup
-     *            - The state the user asked for
-     * @param applied
-     *            - Whether that state was applied
-     */
-    private void finishRunOnStartupSwitchAction(boolean runOnStartup, boolean applied) {
-        applyingRunOnStartup = false;
-
-        /*
-         * Toggles that landed during the write asked for a newer state than this one, so its outcome is theirs to
-         * settle. Reporting it here would undo the state they show and report a state the user has already moved off
-         */
-        if (runOnStartupRequestPending) {
-            runOnStartupRequestPending = false;
-
-            writeRunOnStartup(model.isRunOnStartup());
-
-            return;
-        }
-
-        // Only the write can tell whether the shown state is real, so undo it here when it turned out not to be
-        if (!applied) {
-            showRunOnStartup(!runOnStartup);
-
-            // The saved value follows the switch, so store the state left in place rather than the one asked for
-            settingsMgr.saveIniRunOnStartup(!runOnStartup);
-
-            new RunOnStartupNoticeDialog(getNoticeOwner()).showFailedNotice(runOnStartup);
-
-            return;
-        }
-
-        settingsMgr.saveIniRunOnStartup(runOnStartup);
-    }
-
-    /**
-     * Shows the given "run on startup" state in the model and on the Run on Startup switch of the latest dialog.
-     *
-     * @param runOnStartup
-     *            - The state to show
-     */
-    private void showRunOnStartup(boolean runOnStartup) {
-        model.setRunOnStartup(runOnStartup);
-
-        if (globalSettingsDialog != null) {
-            globalSettingsDialog.getRunOnStartupSwitch().setSelected(runOnStartup);
-        }
-    }
-
-    /**
-     * Gets the window a notice about a switch in the latest dialog centers on, which is that dialog while it is still
-     * open, as for the language confirmation, and the main frame once it has closed.
-     *
-     * @return The window to center the notice on
-     */
-    private Window getNoticeOwner() {
-        Window settingsWindow = (globalSettingsDialog != null)
-                ? SwingUtilities.getWindowAncestor(globalSettingsDialog.getRunOnStartupSwitch())
-                : null;
-
-        return (settingsWindow != null && settingsWindow.isShowing()) ? settingsWindow : view.getFrame();
-    }
-
-    /**
-     * Applies the wanted "run on startup" state through the startup manager.
-     *
-     * @param runOnStartup
-     *            - Whether the application should start upon login
-     *
-     * @return True if the wanted state was applied, false if it could not be
-     */
-    private boolean applyRunOnStartup(boolean runOnStartup) {
-        if (runOnStartup) {
-            return runOnStartupManager.addToStartup();
-        }
-
-        return runOnStartupManager.removeFromStartup();
     }
 
 }

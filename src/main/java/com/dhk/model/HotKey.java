@@ -26,9 +26,9 @@ import com.dhk.localization.Localizer;
 public class HotKey {
 
     private List<Key> keys;
+    private boolean changingHotKey;
     private boolean hotKeyPressed;
     private boolean hotKeyHeldDown;
-    private boolean changingHotKey;
 
     /**
      * Constructor for the {@link HotKey} class.
@@ -83,6 +83,21 @@ public class HotKey {
      */
     public void setKeys(List<Key> keys) {
         this.keys = keys;
+    }
+
+    /**
+     * Checks whether this hot key overlaps another one, which it does when both are set and either holds every key of
+     * the other, so an equal hot key, a subset, and a superset all overlap.
+     *
+     * @param otherHotKey
+     *            - The hot key to compare with
+     *
+     * @return Whether the two hot keys overlap
+     */
+    public boolean overlaps(HotKey otherHotKey) {
+        List<Key> otherKeys = otherHotKey.getKeys();
+
+        return !keys.isEmpty() && !otherKeys.isEmpty() && (keys.containsAll(otherKeys) || otherKeys.containsAll(keys));
     }
 
     /**

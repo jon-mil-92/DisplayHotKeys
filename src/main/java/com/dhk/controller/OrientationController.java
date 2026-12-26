@@ -33,8 +33,8 @@ import com.dhk.view.dialog.ConfirmationDialog;
  */
 public class OrientationController implements IController {
 
-    private DhkView view;
     private DhkModel model;
+    private DhkView view;
     private DhkController controller;
     private SettingsManager settingsMgr;
     private AppRefresher appRefresher;

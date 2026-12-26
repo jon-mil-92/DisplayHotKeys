@@ -34,12 +34,12 @@ import com.dhk.view.DhkView;
  */
 public class ApplySlotButtonController extends AbstractButtonController implements IController {
 
-    private DhkView view;
     private DhkModel model;
+    private DhkView view;
     private DhkController controller;
     private SettingsManager settingsMgr;
-    private DisplayConfig displayConfig;
     private SetDisplay setDisplay;
+    private DisplayConfig displayConfig;
     private AppRefresher appRefresher;
 
     /**

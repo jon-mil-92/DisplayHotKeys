@@ -26,8 +26,8 @@ import com.dhk.view.DhkView;
  */
 public class DpiScaleController implements IController {
 
-    private DhkView view;
     private DhkModel model;
+    private DhkView view;
     private SettingsManager settingsMgr;
 
     /**
