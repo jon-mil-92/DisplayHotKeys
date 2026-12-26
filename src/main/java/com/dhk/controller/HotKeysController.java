@@ -701,15 +701,16 @@ public class HotKeysController implements IController {
      */
     private boolean anyHotKeyConflict() {
         HotKey recordedHotKey = recordingTarget.getHotKey();
-        List<Key> recordedKeys = recordedHotKey.getKeys();
-        boolean slotHotKeyConflict = recordingTarget.isSlot() ? anyHotKeySubset() : overlapsAnySlotHotKey(recordedKeys);
+        boolean slotHotKeyConflict = recordingTarget.isSlot()
+                ? anyHotKeySubset()
+                : overlapsAnySlotHotKey(recordedHotKey);
 
         if (slotHotKeyConflict) {
             return true;
         }
 
         for (HotKey uniqueHotKey : getUniqueHotKeys()) {
-            if (uniqueHotKey != recordedHotKey && overlapsHotKey(recordedKeys, uniqueHotKey.getKeys())) {
+            if (uniqueHotKey != recordedHotKey && recordedHotKey.overlaps(uniqueHotKey)) {
                 return true;
             }
         }
@@ -742,38 +743,23 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Checks whether the given keys overlap the hot key of any slot of any display, active or not.
+     * Checks whether the given hot key overlaps the hot key of any slot of any display, active or not.
      *
-     * @param keys
-     *            - The keys to check
+     * @param hotKey
+     *            - The hot key to check
      *
-     * @return Whether the given keys overlap any slot hot key
+     * @return Whether the given hot key overlaps any slot hot key
      */
-    private boolean overlapsAnySlotHotKey(List<Key> keys) {
+    private boolean overlapsAnySlotHotKey(HotKey hotKey) {
         for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
-                if (overlapsHotKey(keys, model.getSlot(displayIndex, slotIndex).getHotKey().getKeys())) {
+                if (hotKey.overlaps(model.getSlot(displayIndex, slotIndex).getHotKey())) {
                     return true;
                 }
             }
         }
 
         return false;
-    }
-
-    /**
-     * Checks whether two hot keys overlap, which they do when both are set and either holds every key of the other, so
-     * an equal hot key, a subset, and a superset all overlap.
-     *
-     * @param keys
-     *            - The keys of the first hot key
-     * @param otherKeys
-     *            - The keys of the second hot key
-     *
-     * @return Whether the two hot keys overlap
-     */
-    private boolean overlapsHotKey(List<Key> keys, List<Key> otherKeys) {
-        return !keys.isEmpty() && !otherKeys.isEmpty() && (keys.containsAll(otherKeys) || otherKeys.containsAll(keys));
     }
 
     /**

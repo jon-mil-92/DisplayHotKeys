@@ -105,6 +105,11 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         GlobalSettingsDialog dialog = new GlobalSettingsDialog(model, view);
         globalSettingsDialog = dialog;
 
+        SettingsFileButtonController settingsFileButtonController = new SettingsFileButtonController(model, controller,
+                settingsMgr, dialog);
+        settingsFileButtonController.initController();
+        settingsFileButtonController.initListeners();
+
         dialog.getRunOnStartupSwitch().addActionListener(_ -> runOnStartupSwitchAction(dialog));
         dialog.getMinimizeToTraySwitch().addActionListener(_ -> minimizeToTraySwitchAction(dialog));
         dialog.getCloseToTraySwitch().addActionListener(_ -> closeToTraySwitchAction(dialog));
@@ -369,7 +374,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
     private void applySavedRunOnStartup() {
         boolean savedRunOnStartup = settingsMgr.getIniRunOnStartup();
 
-        applyingRunOnStartup = true;
+        setApplyingRunOnStartup(true);
 
         // Registering the task costs seconds, so it stays off the startup path where nothing waits on it
         Thread savedStateApplier = new Thread(new Runnable() {
@@ -400,7 +405,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      *            - Whether the application will start upon login
      */
     private void finishApplySavedRunOnStartup(boolean savedRunOnStartup, boolean startsOnLogon) {
-        applyingRunOnStartup = false;
+        setApplyingRunOnStartup(false);
 
         if (runOnStartupRequestPending) {
             runOnStartupRequestPending = false;
@@ -429,7 +434,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      *            - The state to write
      */
     private void writeRunOnStartup(boolean runOnStartup) {
-        applyingRunOnStartup = true;
+        setApplyingRunOnStartup(true);
 
         Thread runOnStartupWriter = new Thread(new Runnable() {
             @Override
@@ -459,7 +464,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      *            - Whether that state was applied
      */
     private void finishRunOnStartupSwitchAction(boolean runOnStartup, boolean applied) {
-        applyingRunOnStartup = false;
+        setApplyingRunOnStartup(false);
 
         /*
          * Toggles that landed during the write asked for a newer state than this one, so its outcome is theirs to
@@ -486,6 +491,18 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         }
 
         settingsMgr.saveIniRunOnStartup(runOnStartup);
+    }
+
+    /**
+     * Sets whether a "run on startup" write of this controller is running, and reports it to the main controller.
+     *
+     * @param applyingRunOnStartup
+     *            - Whether a write is running
+     */
+    private void setApplyingRunOnStartup(boolean applyingRunOnStartup) {
+        this.applyingRunOnStartup = applyingRunOnStartup;
+
+        controller.setStartupWriteRunning(applyingRunOnStartup);
     }
 
     /**

@@ -20,12 +20,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import com.dhk.display.DisplayConfig;
 import com.dhk.input.KeyText;
 import com.dhk.localization.Language;
+import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayAction;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.HotKey;
@@ -214,12 +216,12 @@ public class SettingsManager {
      * Section for the device path each display was last seen on, by the display's ID. It tells displays apart that
      * report the same model, name, and serial number.
      */
-    private static final String DISPLAYS_SECTION = "Displays";
+    static final String DISPLAYS_SECTION = "Displays";
 
     /**
      * Text between a display's ID and a slot's number in the name of that slot's section.
      */
-    private static final String SLOT_SECTION_INFIX = "--Slot";
+    static final String SLOT_SECTION_INFIX = "--Slot";
 
     /**
      * Slot property holding the width of the slot's resolution.
@@ -313,6 +315,58 @@ public class SettingsManager {
     }
 
     /**
+     * Replaces the settings with those of the given file and saves them. Only settings that exist here are imported,
+     * and the re-initialization that must follow repairs any invalid value.
+     *
+     * @param importPath
+     *            - The path of the settings file to import
+     *
+     * @return True if the settings were imported, or false if the file cannot be read or holds none of them
+     */
+    public boolean importSettings(Path importPath) {
+        IniFile importedIni;
+
+        try {
+            importedIni = IniFile.load(importPath);
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            return false;
+        }
+
+        // Validating fills in every supported setting for the displays connected now, so each one can be imported
+        initSettingsManager();
+
+        if (!new SettingsImporter(this, importedIni).importSettings()) {
+            return false;
+        }
+
+        updateSettingsFile();
+
+        return true;
+    }
+
+    /**
+     * Writes the settings to the given file, which can be imported later or on another computer.
+     *
+     * @param exportPath
+     *            - The path of the file to write
+     *
+     * @return True if the file was written, otherwise false
+     */
+    public boolean exportSettings(Path exportPath) {
+        try {
+            ini.exportTo(exportPath);
+
+            return true;
+        } catch (IOException e) {
+            e.printStackTrace();
+
+            return false;
+        }
+    }
+
+    /**
      * Gets the dark mode property value from the settings file object.
      *
      * @return The value for the dark mode property
@@ -341,6 +395,17 @@ public class SettingsManager {
      */
     public static boolean getSavedDarkMode() {
         return Boolean.parseBoolean(getApplicationSettings(loadSettings()).get(DARK_MODE_PROPERTY));
+    }
+
+    /**
+     * Gets the language property value from the settings file object.
+     *
+     * @return The saved language, or the shown language when the saved one is not supported
+     */
+    public Language getIniLanguage() {
+        Language savedLanguage = Language.fromTag(ini.get(APPLICATION_SECTION, LANGUAGE_PROPERTY));
+
+        return savedLanguage != null ? savedLanguage : Localizer.getLanguage();
     }
 
     /**
@@ -982,7 +1047,7 @@ public class SettingsManager {
      *
      * @return The hot key held in the given section
      */
-    private HotKey getIniHotKey(String iniSection) {
+    HotKey getIniHotKey(String iniSection) {
         HotKey hotKey = new HotKey(new ArrayList<>());
         int hotKeySize = ini.getInt(iniSection, HOT_KEY_SIZE_PROPERTY);
 
@@ -1002,7 +1067,7 @@ public class SettingsManager {
      * @param hotKey
      *            - The hot key to save
      */
-    private void saveIniHotKey(String iniSection, HotKey hotKey) {
+    void saveIniHotKey(String iniSection, HotKey hotKey) {
         int hotKeySize = hotKey.getKeys().size();
         ini.put(iniSection, HOT_KEY_SIZE_PROPERTY, hotKeySize);
 
@@ -1138,6 +1203,36 @@ public class SettingsManager {
         }
 
         return DECREASE_DPI_SCALE_HOT_KEY_SECTION;
+    }
+
+    /**
+     * Gets the section of every hot key, which is each slot and action of the given displays and every global hot key.
+     *
+     * @param displayIds
+     *            - The IDs of the displays
+     *
+     * @return The names of the hot key sections
+     */
+    static List<String> getHotKeySections(String[] displayIds) {
+        List<String> hotKeySections = new ArrayList<>();
+
+        for (String displayId : displayIds) {
+            for (int slotId = 1; slotId <= MAX_NUM_OF_SLOTS; slotId++) {
+                hotKeySections.add(slotSection(displayId, slotId));
+            }
+
+            for (DisplayAction action : DisplayAction.values()) {
+                hotKeySections.add(actionHotKeySection(displayId, action));
+            }
+        }
+
+        hotKeySections.add(DISPLAY_INFO_HOT_KEY_SECTION);
+
+        for (DisplayAction action : DisplayAction.values()) {
+            hotKeySections.add(globalActionHotKeySection(action));
+        }
+
+        return hotKeySections;
     }
 
     /**

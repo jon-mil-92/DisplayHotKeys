@@ -25,7 +25,6 @@ import com.dhk.display.DisplayConfig;
 import com.dhk.input.NativeKeyEvent;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayMode;
-import com.dhk.model.DisplayAction;
 import com.dhk.overlay.DisplayInfoOverlay;
 
 /**
@@ -550,22 +549,8 @@ public class SettingsValidator {
      * held in its own section with the same property names, so all of them are validated the same way.
      */
     private void validateHotKeys() {
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
-            String displayId = displayIds[displayIndex];
-
-            for (int slotId = 1; slotId <= settingsMgr.getMaxNumOfSlots(); slotId++) {
-                validateHotKey(SettingsManager.slotSection(displayId, slotId));
-            }
-
-            for (DisplayAction action : DisplayAction.values()) {
-                validateHotKey(SettingsManager.actionHotKeySection(displayId, action));
-            }
-        }
-
-        validateHotKey(SettingsManager.DISPLAY_INFO_HOT_KEY_SECTION);
-
-        for (DisplayAction action : DisplayAction.values()) {
-            validateHotKey(SettingsManager.globalActionHotKeySection(action));
+        for (String hotKeySection : SettingsManager.getHotKeySections(displayIds)) {
+            validateHotKey(hotKeySection);
         }
     }
 
@@ -576,7 +561,7 @@ public class SettingsValidator {
      * @param iniSection
      *            - The section of the settings file holding the hot key properties
      */
-    private void validateHotKey(String iniSection) {
+    void validateHotKey(String iniSection) {
         validateKeys(iniSection);
 
         String hotKeySize = ini.get(iniSection, SettingsManager.HOT_KEY_SIZE_PROPERTY);

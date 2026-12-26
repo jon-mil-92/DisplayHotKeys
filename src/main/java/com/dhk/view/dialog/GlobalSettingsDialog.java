@@ -40,6 +40,7 @@ import com.dhk.model.DisplayAction;
 import com.dhk.settings.SettingsManager;
 import com.dhk.theme.IconColors;
 import com.dhk.view.DhkView;
+import com.dhk.view.button.Button;
 import com.dhk.view.button.ButtonProperties;
 import com.dhk.view.button.ToggleButton;
 import com.dhk.view.component.CenteredComboBox;
@@ -71,6 +72,8 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private GridBagLayout hotKeysPanelLayout;
     private GridBagConstraints hotKeysPanelConstraints;
     private JLabel optionsSectionLabel;
+    private Button importSettingsButton;
+    private Button exportSettingsButton;
     private JSeparator optionsSeparator;
     private JLabel runOnStartupLabel;
     private ToggleSwitch runOnStartupSwitch;
@@ -103,6 +106,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private ToggleButton syncHdrButton;
     private ToggleButton linkDpiScalesButton;
     private boolean controlsEnabled;
+    private boolean settingsFileButtonsAvailable;
 
     /**
      * Visible space between neighboring components in each section's table, both across a row and between rows.
@@ -119,6 +123,11 @@ public class GlobalSettingsDialog extends OverlayDialog {
      * from the inset beside it.
      */
     private static final int INNER_PADDING = 2;
+
+    /**
+     * Space each settings file button leaves around its icon, which already counts toward a visible gap.
+     */
+    private static final int ICON_MARGIN = 1;
 
     /**
      * Message key of each info overlay position's name, in the order of the overlay's positions, so a combo box index
@@ -171,6 +180,24 @@ public class GlobalSettingsDialog extends OverlayDialog {
     protected boolean canClose() {
         // Ignore the title-bar close while a hot key is being recorded, so the recording always finishes
         return controlsEnabled;
+    }
+
+    /**
+     * Gets the button that imports the settings from a file.
+     *
+     * @return The Import Settings button
+     */
+    public Button getImportSettingsButton() {
+        return importSettingsButton;
+    }
+
+    /**
+     * Gets the button that exports the settings to a file.
+     *
+     * @return The Export Settings button
+     */
+    public Button getExportSettingsButton() {
+        return exportSettingsButton;
     }
 
     /**
@@ -322,6 +349,20 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
+     * Sets whether settings can be imported and exported right now. The buttons still stay disabled while a hot key is
+     * being recorded.
+     *
+     * @param settingsFileButtonsAvailable
+     *            - Whether settings can be imported and exported
+     */
+    public void setSettingsFileButtonsAvailable(boolean settingsFileButtonsAvailable) {
+        this.settingsFileButtonsAvailable = settingsFileButtonsAvailable;
+
+        importSettingsButton.setEnabled(controlsEnabled && settingsFileButtonsAvailable);
+        exportSettingsButton.setEnabled(controlsEnabled && settingsFileButtonsAvailable);
+    }
+
+    /**
      * Enables or disables every control of the dialog, which is done while a hot key is being recorded so nothing can
      * be pressed or closed partway through. Each Clear Hot Key button is only enabled while its hot key is set.
      *
@@ -331,6 +372,7 @@ public class GlobalSettingsDialog extends OverlayDialog {
     public void setControlsEnabled(boolean enabled) {
         controlsEnabled = enabled;
 
+        setSettingsFileButtonsAvailable(settingsFileButtonsAvailable);
         runOnStartupSwitch.setEnabled(enabled);
         minimizeToTraySwitch.setEnabled(enabled);
         closeToTraySwitch.setEnabled(enabled && model.isMinimizeToTray());
@@ -397,6 +439,16 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private void initComponents() {
         optionsSectionLabel = new JLabel(Localizer.getText("settings.options"), SwingConstants.LEFT);
         optionsSectionLabel.putClientProperty("FlatLaf.styleClass", "h4");
+
+        ButtonProperties importSettingsButtonProps = new ButtonProperties(Localizer.getText("settings.import"),
+                new Dimension(20, 20), 0.80f, 0.68f);
+        importSettingsButton = new Button("/import_settings.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, importSettingsButtonProps, true);
+
+        ButtonProperties exportSettingsButtonProps = new ButtonProperties(Localizer.getText("settings.export"),
+                new Dimension(20, 20), 0.80f, 0.68f);
+        exportSettingsButton = new Button("/export_settings.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT,
+                IconColors.DARK_IDLE, IconColors.DARK_ACCENT, exportSettingsButtonProps, true);
 
         optionsSeparator = new JSeparator();
 
@@ -644,6 +696,16 @@ public class GlobalSettingsDialog extends OverlayDialog {
          */
         addSetting(settingsPanel, settingsPanelConstraints, optionsSectionLabel, 0, 0, 1, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, new Insets(edgeInset, leadingInset, 8, trailingInset));
+
+        // Both buttons share the heading's cell and vertical insets, so they center on its text
+        int exportInset = trailingInset - ICON_MARGIN;
+        int importInset = exportInset + exportSettingsButton.getPreferredSize().width + COMPONENT_GAP - 2 * ICON_MARGIN;
+
+        addSetting(settingsPanel, settingsPanelConstraints, importSettingsButton, 0, 0, 1, GridBagConstraints.EAST,
+                GridBagConstraints.NONE, new Insets(edgeInset, 0, 8, importInset));
+        addSetting(settingsPanel, settingsPanelConstraints, exportSettingsButton, 0, 0, 1, GridBagConstraints.EAST,
+                GridBagConstraints.NONE, new Insets(edgeInset, 0, 8, exportInset));
+
         addSetting(settingsPanel, settingsPanelConstraints, optionsSeparator, 0, 1, 1, GridBagConstraints.CENTER,
                 GridBagConstraints.HORIZONTAL, new Insets(0, leadingInset, 0, trailingInset));
         addSetting(settingsPanel, settingsPanelConstraints, optionsPanel, 0, 2, 1, GridBagConstraints.WEST,

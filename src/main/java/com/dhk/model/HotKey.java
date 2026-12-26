@@ -86,6 +86,21 @@ public class HotKey {
     }
 
     /**
+     * Checks whether this hot key overlaps another one, which it does when both are set and either holds every key of
+     * the other, so an equal hot key, a subset, and a superset all overlap.
+     *
+     * @param otherHotKey
+     *            - The hot key to compare with
+     *
+     * @return Whether the two hot keys overlap
+     */
+    public boolean overlaps(HotKey otherHotKey) {
+        List<Key> otherKeys = otherHotKey.getKeys();
+
+        return !keys.isEmpty() && !otherKeys.isEmpty() && (keys.containsAll(otherKeys) || otherKeys.containsAll(keys));
+    }
+
+    /**
      * Gets the "changing hot key" state of the slot.
      *
      * @return Whether or not the user is changing the hot key for the slot

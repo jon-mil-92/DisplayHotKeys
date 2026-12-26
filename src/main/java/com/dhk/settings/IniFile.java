@@ -27,6 +27,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads and writes an ini file, keeping its sections and options in file order so a write changes only what was put. It
@@ -240,6 +241,15 @@ public class IniFile {
     }
 
     /**
+     * Gets the name of every section, in file order.
+     *
+     * @return The names of the sections
+     */
+    public Set<String> getSectionNames() {
+        return sections.keySet();
+    }
+
+    /**
      * Sets the value of an option, adding the section and the option when either is missing. A replaced option keeps
      * its place in the file.
      *
@@ -300,6 +310,20 @@ public class IniFile {
             settingsWriter.setDaemon(true);
             settingsWriter.start();
         }
+    }
+
+    /**
+     * Writes every section and option to another file, replacing its contents. The caller waits for the disk, so it can
+     * tell the user whether the file was written.
+     *
+     * @param exportPath
+     *            - The path of the file to write
+     *
+     * @throws IOException
+     *             If the file cannot be written
+     */
+    public void exportTo(Path exportPath) throws IOException {
+        Files.writeString(exportPath, formatText());
     }
 
     /**
