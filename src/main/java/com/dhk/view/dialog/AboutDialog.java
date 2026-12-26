@@ -211,7 +211,13 @@ public class AboutDialog extends OverlayDialog {
         versionSectionLabel.putClientProperty("FlatLaf.styleClass", "h4");
         versionSeparator = new JSeparator();
 
-        versionLabel = new JLabel(VersionRetriever.getVersion(), SwingConstants.LEFT);
+        String versionText = VersionRetriever.getVersion();
+
+        if (VersionRetriever.UNKNOWN_VERSION.equals(versionText)) {
+            versionText = Localizer.getText("about.unknownVersion");
+        }
+
+        versionLabel = new JLabel(versionText, SwingConstants.LEFT);
         versionLabel.setBorder(BorderFactory.createEmptyBorder(BADGE_VERTICAL_PADDING, INNER_PADDING,
                 BADGE_VERTICAL_PADDING, INNER_PADDING));
 
@@ -253,7 +259,7 @@ public class AboutDialog extends OverlayDialog {
 
     /**
      * Shows how the current version compares to the latest one, which a dialog rebuilt by a re-initialization reuses
-     * rather than looking it up again. Only a newer version is shown itself, in a badge beside the current one.
+     * rather than looking it up again. An unknown current version cannot be compared, so it gets no status.
      */
     private void showLatestVersion() {
         // The check can finish before the labels are built, which then show the result as they are built
@@ -261,19 +267,20 @@ public class AboutDialog extends OverlayDialog {
             return;
         }
 
+        String currentVersion = VersionRetriever.getVersion();
+
         if (latestVersion == null) {
             showVersionStatus("/status_checking.svg", IconColors.LIGHT_ACCENT, IconColors.DARK_ACCENT,
                     "about.checkingForUpdates");
         } else if (VersionRetriever.UNKNOWN_VERSION.equals(latestVersion)) {
             showVersionStatus("/status_warning.svg", IconColors.SUN, IconColors.SUN, "about.latestVersionUnknown");
-        } else if (UpdateChecker.isNewerVersion(latestVersion, VersionRetriever.getVersion())) {
+        } else if (VersionRetriever.UNKNOWN_VERSION.equals(currentVersion)) {
+            versionStatusLabel.setIcon(null);
+            versionStatusLabel.setText(null);
+            showLatestVersionBadge();
+        } else if (UpdateChecker.isNewerVersion(latestVersion, currentVersion)) {
             showVersionStatus("/status_update.svg", IconColors.APPLY, IconColors.APPLY, "about.updateAvailable");
-
-            Color arrowColor = UIManager.getColor("Label.disabledForeground");
-            versionLabel.setIcon(IconLoader.getSvgIcon("/version_arrow.svg", ICON_SCALE, arrowColor, arrowColor));
-
-            latestVersionLabel.setText(latestVersion);
-            latestVersionLabel.setVisible(true);
+            showLatestVersionBadge();
         } else {
             showVersionStatus("/status_current.svg", IconColors.APPLY, IconColors.APPLY, "about.upToDate");
         }
@@ -294,6 +301,17 @@ public class AboutDialog extends OverlayDialog {
     private void showVersionStatus(String iconPath, Color lightColor, Color darkColor, String textKey) {
         versionStatusLabel.setIcon(IconLoader.getSvgIcon(iconPath, ICON_SCALE, lightColor, darkColor));
         versionStatusLabel.setText(Localizer.getText(textKey));
+    }
+
+    /**
+     * Shows the latest version in a badge beside the current one, with an arrow between them.
+     */
+    private void showLatestVersionBadge() {
+        Color arrowColor = UIManager.getColor("Label.disabledForeground");
+        versionLabel.setIcon(IconLoader.getSvgIcon("/version_arrow.svg", ICON_SCALE, arrowColor, arrowColor));
+
+        latestVersionLabel.setText(latestVersion);
+        latestVersionLabel.setVisible(true);
     }
 
     /**
