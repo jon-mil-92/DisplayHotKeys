@@ -64,9 +64,14 @@ public class SystemTrayIcon {
     public static final int MENU_COLOR_BORDER = 4;
 
     /**
+     * Index of the notification dot color in the colors handed to {@link #setMenu}.
+     */
+    public static final int MENU_COLOR_NOTIFICATION = 5;
+
+    /**
      * Number of colors handed to {@link #setMenu}.
      */
-    public static final int MENU_COLOR_COUNT = 5;
+    public static final int MENU_COLOR_COUNT = 6;
 
     /**
      * Index of the distance from the end of an item's text to its trailing edge in the metrics handed to
@@ -90,9 +95,19 @@ public class SystemTrayIcon {
     public static final int MENU_METRIC_FONT_SIZE = 3;
 
     /**
+     * Index of the notification dot's diameter in the metrics handed to {@link #setMenu}.
+     */
+    public static final int MENU_METRIC_NOTIFICATION_DIAMETER = 4;
+
+    /**
      * Number of metrics handed to {@link #setMenu}.
      */
-    public static final int MENU_METRIC_COUNT = 4;
+    public static final int MENU_METRIC_COUNT = 5;
+
+    /**
+     * Item index handed to {@link #setMenu} when no item has a notification dot.
+     */
+    public static final int NO_NOTIFICATION_ITEM = -1;
 
     /**
      * Default constructor for the {@link SystemTrayIcon} class.
@@ -174,6 +189,8 @@ public class SystemTrayIcon {
      *
      * @param itemTexts
      *            - The text of each item, in the order the items are shown and reported
+     * @param notificationItemIndex
+     *            - The index of the item with a notification dot, or NO_NOTIFICATION_ITEM for none
      * @param menuColors
      *            - The menu colors in packed ARGB order, indexed by the MENU_COLOR constants
      * @param menuMetrics
@@ -183,7 +200,8 @@ public class SystemTrayIcon {
      *
      * @return Whether the menu was accepted
      */
-    private native boolean nativeSetMenu(String[] itemTexts, int[] menuColors, int[] menuMetrics, String fontFamily);
+    private native boolean nativeSetMenu(String[] itemTexts, int notificationItemIndex, int[] menuColors,
+            int[] menuMetrics, String fontFamily);
 
     /**
      * Defines a JNI function to close the menu when one is open.
@@ -235,11 +253,23 @@ public class SystemTrayIcon {
     }
 
     /**
+     * Renders the icon again at its current size, for when what the renderer draws has changed. Must be called on the
+     * AWT event dispatching thread, which the renderer and the applied size are confined to.
+     */
+    public void refreshIcon() {
+        int[] iconPixels = trayIconRenderer.renderIconPixels(appliedIconWidth, appliedIconHeight);
+
+        nativeSetIcon(iconPixels, appliedIconWidth, appliedIconHeight);
+    }
+
+    /**
      * Sets the items and style of the menu shown for the icon. The native layer copies everything, so showing the menu
      * never calls back here, and scales every metric for the display each menu opens on.
      *
      * @param itemTexts
      *            - The text of each item, in the order the items are shown and reported
+     * @param notificationItemIndex
+     *            - The index of the item with a notification dot, or NO_NOTIFICATION_ITEM for none
      * @param menuColors
      *            - The menu colors in packed ARGB order, indexed by the MENU_COLOR constants
      * @param menuMetrics
@@ -249,8 +279,9 @@ public class SystemTrayIcon {
      *
      * @return Whether the menu was accepted
      */
-    public boolean setMenu(String[] itemTexts, int[] menuColors, int[] menuMetrics, String fontFamily) {
-        return nativeSetMenu(itemTexts, menuColors, menuMetrics, fontFamily);
+    public boolean setMenu(String[] itemTexts, int notificationItemIndex, int[] menuColors, int[] menuMetrics,
+            String fontFamily) {
+        return nativeSetMenu(itemTexts, notificationItemIndex, menuColors, menuMetrics, fontFamily);
     }
 
     /**

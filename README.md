@@ -266,6 +266,8 @@ Opens a window with global app settings. The window can also be opened by clicki
 
 * "Autoshow Info Overlay" shows each display's applied settings in an info overlay whenever a hot key slot is applied or the display configuration changes.
 
+* "Check for Updates" checks GitHub for a newer version automatically. When there is one, a green notification dot is shown on the "About App" button, on the system tray icon, and beside "About" in the system tray menu. This option is on by default.
+
 * "Language" changes the language of the application. See "Changing the Language" for details.
 
 * "Info Overlay Position" chooses whether the info overlay appears in the top-left corner, top-right corner, center, bottom-left corner, or bottom-right corner of each display. The default is the top-right corner.
@@ -275,6 +277,8 @@ Opens a window with global app settings. The window can also be opened by clicki
 * "Info Overlay Opacity" changes the opacity of the info overlay from 0% to 100% in steps of 10%, where 0% makes it invisible. The default is 100%.
 
 * "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 5 seconds.
+
+* "Update Check Interval" changes how much time must pass before GitHub is checked for a newer version again, from 1 to 24 hours. It applies to the automatic check and to the "About App" window. The default is 24 hours.
 
 * "Show Info Overlay" sets a hot key that shows each display's applied settings on demand. The info overlay also shows whether HDR is on or off for each display, or "Unsupported" for a display that does not support HDR.
 
@@ -296,7 +300,7 @@ Set each hot key in this section with the "Change Hot Key" button, and clear it 
 
 #### About App
 
-Opens a window to display the current version, the original developer, and the legal notices. The window can also be opened by clicking the system tray icon and selecting "About". The window has the following buttons.
+Opens a window to display the current version and whether it is up to date, the original developer, and the legal notices. The window can also be opened by clicking the system tray icon and selecting "About". A green notification dot on the button means that a newer version is available, which the window's "Releases" button leads to. The window has the following buttons.
 
 * "License" shows the GNU General Public License and the additional terms.
 
@@ -337,6 +341,7 @@ The theme can be changed between "Light Mode" and "Dark Mode" by clicking the "C
 - [x] &thinsp; Create a custom icon set.
 - [x] &thinsp; Add HDR hot keys.
 - [x] &thinsp; Add settings import and export.
+- [x] &thinsp; Add update notifications.
 
 See [open issues] for a full list of proposed features (and known issues).
 
@@ -404,7 +409,7 @@ None of these are malicious — they are simply what Display Hot Keys must do to
 
 * It never records, saves, or sends your key presses. Each key press is only compared with your hot keys.
 
-* It never sends any of your data anywhere. Its only network request is the latest version check that the "About App" window makes to GitHub.
+* It never sends any of your data anywhere. Its only network request is the latest version check that it makes to GitHub, at most once per "Update Check Interval". It runs automatically while "Check for Updates" is toggled on, and otherwise only when the "About App" window opens.
 
 * It never downloads or runs code from the internet.
 

@@ -29,8 +29,8 @@ import com.dhk.view.dialog.NoticeDialog;
 
 /**
  * Cleans up what a portable copy of the application leaves outside its own folder, which is the scheduled task, the
- * startup folder fallback, and optionally the saved settings. Deleting the folder alone would leave the task to fail at
- * every login. Every prompt and result is shown in the application's language.
+ * startup folder fallback, the last update check, and optionally the saved settings. Deleting the folder alone would
+ * leave the task to fail at every login. Every prompt and result is shown in the application's language.
  *
  * @author Jonathan R. Miller
  */
@@ -69,6 +69,9 @@ public class PortableUninstaller {
         if (new RunOnStartupManager().removeStartupFile()) {
             results.add(Localizer.getText("uninstall.startupRemoved"));
         }
+
+        // Internal to the application rather than a setting, so it is deleted without asking or reporting it
+        UpdateChecker.deleteSavedOutcome();
 
         results.add(Localizer.getText(removeSettings()));
         results.add(Localizer.getText("uninstall.complete"));

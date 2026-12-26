@@ -19,6 +19,8 @@ import java.awt.Insets;
 
 import javax.swing.Icon;
 
+import com.dhk.theme.IconLoader;
+
 /**
  * Defines a button with an idle, hover, and held icon.
  *
@@ -56,9 +58,9 @@ public class Button extends AbstractButton {
     public Button(String iconPath, Color idleColor, Color hoverColor, Color darkIdleColor, Color darkHoverColor,
             ButtonProperties properties, boolean enabled) {
         setButtonProperties(properties);
-        this.idleIcon = getSvgIcon(iconPath, properties.getIdleScale(), idleColor, darkIdleColor);
-        this.hoverIcon = getSvgIcon(iconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
-        this.heldIcon = getSvgIcon(iconPath, properties.getHeldScale(), hoverColor, darkHoverColor);
+        this.idleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), idleColor, darkIdleColor);
+        this.hoverIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
+        this.heldIcon = IconLoader.getSvgIcon(iconPath, properties.getHeldScale(), hoverColor, darkHoverColor);
 
         updateIdleIcon();
         getInputMap().clear();

@@ -31,6 +31,7 @@ import com.dhk.input.NativeInputHook;
 import com.dhk.localization.Language;
 import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
+import com.dhk.main.UpdateChecker;
 import com.dhk.model.DhkModel;
 import com.dhk.settings.SettingsManager;
 import com.dhk.theme.ThemeUpdater;
@@ -53,6 +54,7 @@ public class DhkController implements IController {
     private NativeInputHook inputHook;
     private HotKeyDispatcher hotKeyDispatcher;
     private MinimizeToTray minimizeToTray;
+    private UpdateChecker updateChecker;
     private List<IController> controllers;
     private boolean inputHookRecoveryAttempted;
     private HotKeysController hotKeysController;
@@ -96,6 +98,15 @@ public class DhkController implements IController {
 
         // Create the display info overlay once so app refreshes can still hide panels shown before them
         displayInfoOverlayView = new DisplayInfoOverlayView();
+
+        // Create the update checker once so app refreshes neither restart its timer nor forget what it knows
+        updateChecker = new UpdateChecker(model, new Runnable() {
+            @Override
+            public void run() {
+                updateAvailabilityChanged();
+            }
+        });
+        updateChecker.start();
     }
 
     @Override
@@ -126,7 +137,7 @@ public class DhkController implements IController {
         controllers.add(new ClearSlotButtonController(model, view, this, settingsMgr));
         controllers.add(new DisplayModeController(model, view, settingsMgr));
         controllers.add(new DpiScaleController(model, view, settingsMgr));
-        menuController = new MenuController(model, view, this, settingsMgr, hotKeysController);
+        menuController = new MenuController(model, view, this, settingsMgr, hotKeysController, updateChecker);
         controllers.add(menuController);
         controllers.add(new NumberOfSlotsController(model, view, settingsMgr));
         controllers.add(new OrientationController(model, view, this, settingsMgr));
@@ -215,6 +226,9 @@ public class DhkController implements IController {
     public void reInitController() {
         initController();
         initListeners();
+
+        // The rebuilt About button starts without its dot, and the settings may have been edited or imported
+        updateAvailabilityChanged();
     }
 
     /**
@@ -309,6 +323,17 @@ public class DhkController implements IController {
      */
     public void showAboutDialog(Runnable onCloseAction) {
         menuController.getAboutButtonController().showAboutDialog(onCloseAction);
+    }
+
+    /**
+     * Shows or hides every notification dot, which are on the About button, the tray icon, and the tray's about item,
+     * after what is known about an update or the setting for it may have changed.
+     */
+    public void updateAvailabilityChanged() {
+        boolean updateAvailable = updateChecker.isUpdateAvailable();
+
+        view.getAboutButton().setNotificationShown(updateAvailable);
+        minimizeToTray.setUpdateAvailable(updateAvailable);
     }
 
     /**

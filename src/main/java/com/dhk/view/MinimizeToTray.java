@@ -24,6 +24,7 @@ import javax.swing.SwingUtilities;
 
 import com.dhk.model.DhkModel;
 import com.dhk.tray.SystemTrayIcon;
+import com.dhk.view.component.NotificationDot;
 import com.dhk.window.WindowUtil;
 import com.formdev.flatlaf.extras.FlatSVGIcon;
 
@@ -41,11 +42,22 @@ public class MinimizeToTray {
     private Consumer<Runnable> aboutDialogShower;
     private FlatSVGIcon trayIcon;
     private SystemTrayIcon systemTrayIcon;
+    private boolean updateAvailable;
 
     /**
      * Tooltip text of the notification area icon.
      */
     private static final String TRAY_NAME = "Display Hot Keys";
+
+    /**
+     * Diameter of the notification dot as a share of the tray icon's size, which leaves most of the plus sign visible.
+     */
+    private static final double DOT_DIAMETER_RATIO = 0.375;
+
+    /**
+     * Width of the gap around the notification dot as a share of the tray icon's size.
+     */
+    private static final double DOT_GAP_RATIO = 0.0625;
 
     /**
      * Constructor for the {@link MinimizeToTray} class.
@@ -94,8 +106,7 @@ public class MinimizeToTray {
         systemTrayIcon = new SystemTrayIcon();
 
         // Installed before the icon starts, so the icon never shows without its menu
-        new TrayMenu(systemTrayIcon, this::restoreAction, this::settingsAction, this::aboutAction, this::exitAction)
-                .install();
+        installTrayMenu();
 
         if (!systemTrayIcon.start(TRAY_NAME, this::renderTrayIconPixels)) {
             restoreAction();
@@ -128,7 +139,30 @@ public class MinimizeToTray {
         sizedIcon.paintIcon(null, graphics, 0, 0);
         graphics.dispose();
 
+        if (updateAvailable) {
+            paintNotificationDot(iconImage);
+        }
+
         return ((DataBufferInt) iconImage.getRaster().getDataBuffer()).getData();
+    }
+
+    /**
+     * Paints the notification dot into the top-right corner of a rendered tray icon.
+     *
+     * @param iconImage
+     *            - The rendered tray icon
+     */
+    private void paintNotificationDot(BufferedImage iconImage) {
+        Graphics2D graphics = iconImage.createGraphics();
+        double diameter = Math.round(iconImage.getWidth() * DOT_DIAMETER_RATIO);
+        double gap = iconImage.getWidth() * DOT_GAP_RATIO;
+
+        double centerX = iconImage.getWidth() - diameter / 2;
+        double centerY = diameter / 2;
+
+        NotificationDot.cutOut(graphics, centerX, centerY, diameter + 2 * gap);
+        NotificationDot.paint(graphics, centerX, centerY, diameter);
+        graphics.dispose();
     }
 
     /**
@@ -152,8 +186,37 @@ public class MinimizeToTray {
             return;
         }
 
-        new TrayMenu(systemTrayIcon, this::restoreAction, this::settingsAction, this::aboutAction, this::exitAction)
-                .install();
+        installTrayMenu();
+    }
+
+    /**
+     * Shows or hides the notification dots of the tray icon and its about item, including on an icon that is hidden or
+     * starts later.
+     *
+     * @param updateAvailable
+     *            - Whether an update is available
+     */
+    public void setUpdateAvailable(boolean updateAvailable) {
+        if (this.updateAvailable == updateAvailable) {
+            return;
+        }
+
+        this.updateAvailable = updateAvailable;
+
+        if (systemTrayIcon == null) {
+            return;
+        }
+
+        systemTrayIcon.refreshIcon();
+        installTrayMenu();
+    }
+
+    /**
+     * Installs the tray icon's menu in the selected language and the current theme, replacing any menu it has.
+     */
+    private void installTrayMenu() {
+        new TrayMenu(systemTrayIcon, updateAvailable, this::restoreAction, this::settingsAction, this::aboutAction,
+                this::exitAction).install();
     }
 
     /**

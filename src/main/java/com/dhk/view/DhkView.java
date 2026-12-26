@@ -46,6 +46,7 @@ import com.dhk.model.Resolution;
 import com.dhk.theme.IconColors;
 import com.dhk.view.button.Button;
 import com.dhk.view.button.ButtonProperties;
+import com.dhk.view.button.NotificationButton;
 import com.dhk.view.button.ThemeableButton;
 import com.dhk.view.component.CenteredComboBox;
 import com.dhk.window.WindowUtil;
@@ -72,7 +73,7 @@ public class DhkView implements IView {
     private Map<Integer, CenteredComboBox<Integer>> numberOfActiveSlotsMap;
     private Button additionalHotKeysButton;
     private Button globalSettingsButton;
-    private Button aboutButton;
+    private NotificationButton aboutButton;
     private ThemeableButton themeButton;
     private JSeparator slotTableSeparator;
     private Button clearAllButton;
@@ -338,8 +339,8 @@ public class DhkView implements IView {
 
         ButtonProperties aboutButtonProps = new ButtonProperties(Localizer.getText("main.about"), new Dimension(44, 44),
                 0.80f, 0.68f);
-        aboutButton = new Button("/about.svg", IconColors.LIGHT_IDLE, IconColors.LIGHT_ACCENT, IconColors.DARK_IDLE,
-                IconColors.DARK_ACCENT, aboutButtonProps, true);
+        aboutButton = new NotificationButton("/about.svg", "/about_notification.svg", IconColors.LIGHT_IDLE,
+                IconColors.LIGHT_ACCENT, IconColors.DARK_IDLE, IconColors.DARK_ACCENT, aboutButtonProps, true);
 
         ButtonProperties themeButtonProps = new ButtonProperties(Localizer.getText("main.changeTheme"),
                 new Dimension(44, 44), 0.80f, 0.68f);
@@ -780,7 +781,7 @@ public class DhkView implements IView {
      *
      * @return The about button
      */
-    public Button getAboutButton() {
+    public NotificationButton getAboutButton() {
         return aboutButton;
     }
 

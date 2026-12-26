@@ -36,24 +36,24 @@ public final class IconColors {
     public static final Color DARK_IDLE = new Color(0xafb1b3);
 
     /**
-     * Hover and held color of the menu and link icons in the light theme, which the light theme file also gives the
-     * title bar, the combo box selection, the tray menu hover, the sliders, and the switched-on toggle switches as
-     * {@code @dhkAccentColor}.
+     * Accent of the light theme, for the hover of the menu and link icons and for the checking icon. The light theme
+     * file also gives it to the title bar, the combo box selection, the tray menu hover, the sliders, and the toggle
+     * switches as {@code @dhkAccentColor}.
      */
     public static final Color LIGHT_ACCENT = new Color(0x236db2);
 
     /**
-     * Hover and held color of the menu, link, and moon icons in the dark theme, which the dark theme file also gives
-     * the title bar, the combo box selection, the tray menu hover, the sliders, and the switched-on toggle switches as
-     * {@code @dhkAccentColor}.
+     * Accent of the dark theme, for the hover of the menu, link, and moon icons and for the checking icon. The dark
+     * theme file also gives it to the title bar, the combo box selection, the tray menu hover, the sliders, and the
+     * toggle switches as {@code @dhkAccentColor}.
      */
     public static final Color DARK_ACCENT = new Color(0x4b6eaf);
 
     /**
-     * Hover and held color of the Apply Slot icon, and the idle color of a toggle that is on, in both themes, which the
-     * theme files also give the title bar's Minimize button hover as {@code @dhkApplyColor}.
+     * The one green of both themes, for the Apply Slot icon's hover, a toggle that is on, the notification dots, and a
+     * newer version. The theme files give it to the title bar's Minimize button hover as {@code @dhkApplyColor}.
      */
-    public static final Color APPLY = new Color(0x1f9240);
+    public static final Color APPLY = new Color(0x02a240);
 
     /**
      * Hover and held color of the Clear All, Clear Slot, and Clear Hot Key icons in both themes, which the theme files
@@ -62,9 +62,10 @@ public final class IconColors {
     public static final Color CLEAR = new Color(0xd53833);
 
     /**
-     * Hover and held color of the sun icon, which only shows in the light theme.
+     * Hover and held color of the sun icon, and the color of the warning icon in both themes. A darker yellow looks
+     * brown, so this one leans toward orange to stand out on the light background.
      */
-    public static final Color SUN = new Color(0xffaf00);
+    public static final Color SUN = new Color(0xed8f00);
 
     /**
      * Default constructor for the {@link IconColors} class.

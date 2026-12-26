@@ -19,6 +19,8 @@ import java.awt.Color;
 import javax.swing.Icon;
 import javax.swing.event.ChangeListener;
 
+import com.dhk.theme.IconLoader;
+
 /**
  * Defines a themeable button whose icon shape differs between light and dark mode, each with an idle, hover, and held
  * icon.
@@ -64,9 +66,9 @@ public class ThemeableButton extends Button {
         super(iconPath, idleColor, hoverColor, darkIdleColor, darkHoverColor, properties, enabled);
         setButtonProperties(properties);
 
-        this.darkIdleIcon = getSvgIcon(darkIconPath, properties.getIdleScale(), idleColor, darkIdleColor);
-        this.darkHoverIcon = getSvgIcon(darkIconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
-        this.darkHeldIcon = getSvgIcon(darkIconPath, properties.getHeldScale(), hoverColor, darkHoverColor);
+        this.darkIdleIcon = IconLoader.getSvgIcon(darkIconPath, properties.getIdleScale(), idleColor, darkIdleColor);
+        this.darkHoverIcon = IconLoader.getSvgIcon(darkIconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
+        this.darkHeldIcon = IconLoader.getSvgIcon(darkIconPath, properties.getHeldScale(), hoverColor, darkHoverColor);
         this.darkMode = darkMode;
 
         updateIdleIcon();

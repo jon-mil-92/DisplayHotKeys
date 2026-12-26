@@ -38,10 +38,12 @@ public class DhkModel {
     private boolean syncHdr;
     private boolean linkDpiScales;
     private boolean autoShowInfoOverlay;
+    private boolean checkForUpdates;
     private int infoOverlayPosition;
     private int infoOverlayScale;
     private int infoOverlayOpacity;
     private int infoOverlayDuration;
+    private int updateCheckInterval;
     private DisplayConfig displayConfig;
     private int maxNumOfSlots;
     private String[] displayIds;
@@ -76,10 +78,12 @@ public class DhkModel {
         syncHdr = settingsMgr.getIniSyncHdr();
         linkDpiScales = settingsMgr.getIniLinkDpiScales();
         autoShowInfoOverlay = settingsMgr.getIniAutoShowInfoOverlay();
+        checkForUpdates = settingsMgr.getIniCheckForUpdates();
         infoOverlayPosition = settingsMgr.getIniInfoOverlayPosition();
         infoOverlayScale = settingsMgr.getIniInfoOverlayScale();
         infoOverlayOpacity = settingsMgr.getIniInfoOverlayOpacity();
         infoOverlayDuration = settingsMgr.getIniInfoOverlayDuration();
+        updateCheckInterval = settingsMgr.getIniUpdateCheckInterval();
         displayConfig = settingsMgr.getDisplayConfig();
         maxNumOfSlots = settingsMgr.getMaxNumOfSlots();
         displayIds = settingsMgr.getDisplayIds();
@@ -408,6 +412,25 @@ public class DhkModel {
     }
 
     /**
+     * Gets whether GitHub is checked for updates automatically.
+     *
+     * @return Whether updates are checked for automatically
+     */
+    public boolean isCheckForUpdates() {
+        return checkForUpdates;
+    }
+
+    /**
+     * Sets whether GitHub is checked for updates automatically.
+     *
+     * @param checkForUpdates
+     *            - Whether to check for updates automatically
+     */
+    public void setCheckForUpdates(boolean checkForUpdates) {
+        this.checkForUpdates = checkForUpdates;
+    }
+
+    /**
      * Gets where the info overlay sits on each display, as one of the overlay's positions.
      *
      * @return The position of the info overlay
@@ -481,6 +504,25 @@ public class DhkModel {
      */
     public void setInfoOverlayDuration(int infoOverlayDuration) {
         this.infoOverlayDuration = infoOverlayDuration;
+    }
+
+    /**
+     * Gets the number of hours that must pass between queries for the latest version.
+     *
+     * @return The update check interval, in hours
+     */
+    public int getUpdateCheckInterval() {
+        return updateCheckInterval;
+    }
+
+    /**
+     * Sets the number of hours that must pass between queries for the latest version.
+     *
+     * @param updateCheckInterval
+     *            - The update check interval to set, in hours
+     */
+    public void setUpdateCheckInterval(int updateCheckInterval) {
+        this.updateCheckInterval = updateCheckInterval;
     }
 
 }

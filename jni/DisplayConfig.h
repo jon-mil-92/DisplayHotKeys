@@ -211,6 +211,11 @@ struct TrayMenuDefinition {
     std::vector<std::wstring> itemTexts;
 
     /**
+     * Index of the item with a notification dot, or an index no item has when none shows one.
+     */
+    int notificationItemIndex;
+
+    /**
      * Color filling the menu and every item that is not highlighted.
      */
     COLORREF backgroundColor;
@@ -236,6 +241,11 @@ struct TrayMenuDefinition {
     COLORREF borderColor;
 
     /**
+     * Color of the notification dot.
+     */
+    COLORREF notificationColor;
+
+    /**
      * Family of the installed font the items are drawn in.
      */
     std::wstring fontFamily;
@@ -259,6 +269,11 @@ struct TrayMenuDefinition {
      * Distance from an item's leading edge to the start of its text.
      */
     int textInset;
+
+    /**
+     * Diameter of the notification dot, which is centered in the space before an item's text.
+     */
+    int notificationDiameter;
 };
 
 /**

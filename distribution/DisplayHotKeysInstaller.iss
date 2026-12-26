@@ -1,5 +1,5 @@
 #define MyAppName "Display Hot Keys"
-#define MyAppVersion "5.4.0"
+#define MyAppVersion "5.5.0"
 #define MyAppCopyright "Copyright (C) 2024-2026 Jonathan R. Miller"
 #define MyAppPublisher "Jonathan R. Miller"
 #define MyAppURL "https://github.com/jon-mil-92/DisplayHotKeys"
@@ -10,6 +10,8 @@
 #define MyDefaultsFileName "defaults.ini"
 #define MyLockFileName "DisplayHotKeys.lock"
 #define MyStartupFilePath "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\StartDisplayHotKeys.bat"
+#define MyUpdateCheckDirPath "AppData\Local\DisplayHotKeys"
+#define MyUpdateCheckFileName "update-check.properties"
 #define ProfileListKey "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
 #define DistDir SourcePath
 
@@ -210,6 +212,29 @@ begin
   end;
 end;
 
+procedure RemoveUpdateCheckFiles;
+var
+  ProfileRoots: TStringList;
+  UpdateCheckDir: String;
+  RootIndex: Integer;
+begin
+  ProfileRoots := GetUserProfileRoots;
+
+  try
+    // The app keeps its last update check here for itself, so this is no setting to ask about
+    for RootIndex := 0 to ProfileRoots.Count - 1 do
+    begin
+      UpdateCheckDir := ProfileRoots[RootIndex] + '\{#MyUpdateCheckDirPath}';
+      DeleteFile(UpdateCheckDir + '\{#MyUpdateCheckFileName}');
+
+      // Leave the folder alone unless the removed file was the only thing in it
+      RemoveDir(UpdateCheckDir);
+    end;
+  finally
+    ProfileRoots.Free;
+  end;
+end;
+
 procedure RemoveSettings;
 var
   SettingsDirs: TStringList;
@@ -295,6 +320,7 @@ begin
     ForceCloseRunningApp;
     RemoveTask;
     RemoveStartupFiles;
+    RemoveUpdateCheckFiles;
     RemoveSettings;
     RemoveInstallerDefaults;
   end;
