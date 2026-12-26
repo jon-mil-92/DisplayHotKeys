@@ -94,12 +94,14 @@ public class SettingsValidator {
         validateCloseToTray();
         validateRunOnStartup();
         validateAutoShowInfoOverlay();
+        validateCheckForUpdates();
         validateSyncHdr();
         validateLinkDpiScales();
         validateInfoOverlayPosition();
         validateInfoOverlayScale();
         validateInfoOverlayOpacity();
         validateInfoOverlayDuration();
+        validateUpdateCheckInterval();
         validateLanguage();
         validateNumOfSlots();
         validateOrientationModes();
@@ -204,6 +206,19 @@ public class SettingsValidator {
     }
 
     /**
+     * Validates the value for the checkForUpdates property from the settings file. If the value is not a string
+     * representation of a boolean, then it writes the default value for the checkForUpdates property.
+     */
+    private void validateCheckForUpdates() {
+        String checkForUpdates = ini.get(SettingsManager.APPLICATION_SECTION,
+                SettingsManager.CHECK_FOR_UPDATES_PROPERTY);
+
+        if (checkForUpdates == null || !(checkForUpdates.equals("false") || checkForUpdates.equals("true"))) {
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.CHECK_FOR_UPDATES_PROPERTY, true);
+        }
+    }
+
+    /**
      * Validates the value for the syncHdr property from the settings file. If the value is not a string representation
      * of a boolean, then it writes the default value, true, for the syncHdr property.
      */
@@ -282,6 +297,20 @@ public class SettingsValidator {
         if (infoOverlayDuration < SettingsManager.MIN_INFO_OVERLAY_DURATION
                 || infoOverlayDuration > SettingsManager.MAX_INFO_OVERLAY_DURATION) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INFO_OVERLAY_DURATION_PROPERTY, 5);
+        }
+    }
+
+    /**
+     * Validates the value for the updateCheckInterval property from the settings file. If the value is not within the
+     * interval's range, then it writes the default 24 hours for the updateCheckInterval property.
+     */
+    private void validateUpdateCheckInterval() {
+        int updateCheckInterval = getPositiveIntProperty(SettingsManager.APPLICATION_SECTION,
+                SettingsManager.UPDATE_CHECK_INTERVAL_PROPERTY);
+
+        if (updateCheckInterval < SettingsManager.MIN_UPDATE_CHECK_INTERVAL
+                || updateCheckInterval > SettingsManager.MAX_UPDATE_CHECK_INTERVAL) {
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.UPDATE_CHECK_INTERVAL_PROPERTY, 24);
         }
     }
 

@@ -15,8 +15,10 @@
 #include "com_dhk_tray_SystemTrayIcon.h"
 #include "DisplayConfig.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <dwmapi.h>
 #include <jni.h>
@@ -57,6 +59,9 @@ static UINT findTrayMenuAlignment(HMONITOR anchorMonitor);
 static void invokeMenuItemSelectedCallback(int itemIndex);
 static LRESULT CALLBACK handleMenuEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData);
 static void drawMenuItem(const DRAWITEMSTRUCT &drawItem);
+static void paintNotificationDot(HDC deviceContext, const RECT &itemRect, bool selected);
+static double measureStrokeWidth(HDC deviceContext);
+static COLORREF blendColors(COLORREF baseColor, COLORREF coverColor, double coverage);
 static void finishTrayThread(unsigned long long session);
 static void stopTrayThread();
 static void dismissTrayMenu();
@@ -126,6 +131,11 @@ static constexpr int MENU_COLOR_SELECTION_FOREGROUND = com_dhk_tray_SystemTrayIc
 static constexpr int MENU_COLOR_BORDER = com_dhk_tray_SystemTrayIcon_MENU_COLOR_BORDER;
 
 /**
+ * Index of the notification dot color in the menu colors.
+ */
+static constexpr int MENU_COLOR_NOTIFICATION = com_dhk_tray_SystemTrayIcon_MENU_COLOR_NOTIFICATION;
+
+/**
  * Index of the font size in the metrics the caller supplies.
  */
 static constexpr int MENU_METRIC_FONT_SIZE = com_dhk_tray_SystemTrayIcon_MENU_METRIC_FONT_SIZE;
@@ -144,6 +154,11 @@ static constexpr int MENU_METRIC_ITEM_HEIGHT = com_dhk_tray_SystemTrayIcon_MENU_
  * Index of the text inset in the metrics the caller supplies.
  */
 static constexpr int MENU_METRIC_TEXT_INSET = com_dhk_tray_SystemTrayIcon_MENU_METRIC_TEXT_INSET;
+
+/**
+ * Index of the notification dot's diameter in the menu metrics.
+ */
+static constexpr int MENU_METRIC_NOTIFICATION_DIAMETER = com_dhk_tray_SystemTrayIcon_MENU_METRIC_NOTIFICATION_DIAMETER;
 
 /**
  * Registered window class name for the hidden message window.
@@ -204,6 +219,11 @@ static constexpr WORD MENU_WINDOW_CLASS_ATOM = 0x8000;
  * Private message asking the thread showing the menu to close it.
  */
 static constexpr UINT WM_TRAY_CLOSE_MENU = WM_APP + 4;
+
+/**
+ * How many times larger a letter is measured to get the width of its stroke in fractions of a pixel.
+ */
+static constexpr short STROKE_MEASURE_SCALE = 16;
 
 /**
  * Global JavaVM pointer used to attach native threads when invoking callbacks.
@@ -631,6 +651,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeQu
  *            - The calling object instance
  * @param itemTexts
  *            - The text of each item, in the order the items are shown and reported
+ * @param notificationItemIndex
+ *            - The index of the item with a notification dot, or -1 for none
  * @param menuColors
  *            - The menu colors in packed ARGB order, indexed by the MENU_COLOR constants
  * @param menuMetrics
@@ -641,7 +663,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeQu
  * @return Whether the menu was accepted
  */
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSetMenu(
-    JNIEnv *env, jobject obj, jobjectArray itemTexts, jintArray menuColors, jintArray menuMetrics, jstring fontFamily) {
+    JNIEnv *env, jobject obj, jobjectArray itemTexts, jint notificationItemIndex, jintArray menuColors,
+    jintArray menuMetrics, jstring fontFamily) {
     (void) obj;
 
     if (!itemTexts || !menuColors || !menuMetrics || env->GetArrayLength(menuColors) < MENU_COLOR_COUNT ||
@@ -668,16 +691,19 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSet
         }
     }
 
+    definition->notificationItemIndex = notificationItemIndex;
     definition->backgroundColor = toColorRef(colors[MENU_COLOR_BACKGROUND]);
     definition->foregroundColor = toColorRef(colors[MENU_COLOR_FOREGROUND]);
     definition->selectionBackgroundColor = toColorRef(colors[MENU_COLOR_SELECTION_BACKGROUND]);
     definition->selectionForegroundColor = toColorRef(colors[MENU_COLOR_SELECTION_FOREGROUND]);
     definition->borderColor = toColorRef(colors[MENU_COLOR_BORDER]);
+    definition->notificationColor = toColorRef(colors[MENU_COLOR_NOTIFICATION]);
     definition->fontFamily = copyWideString(env, fontFamily);
     definition->fontSize = metrics[MENU_METRIC_FONT_SIZE];
     definition->trailingInset = metrics[MENU_METRIC_TRAILING_INSET];
     definition->itemHeight = metrics[MENU_METRIC_ITEM_HEIGHT];
     definition->textInset = metrics[MENU_METRIC_TEXT_INSET];
+    definition->notificationDiameter = metrics[MENU_METRIC_NOTIFICATION_DIAMETER];
 
     lock_guard<mutex> definitionLock(menuDefinitionMutex);
 
@@ -1624,6 +1650,11 @@ static void drawMenuItem(const DRAWITEMSTRUCT &drawItem) {
     DrawTextW(deviceContext, itemText.c_str(), (int) itemText.size(), &textRect,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
+    // Item identifiers start at 1, because the menu reports 0 when nothing was chosen
+    if ((int) drawItem.itemID - 1 == definition.notificationItemIndex) {
+        paintNotificationDot(deviceContext, drawItem.rcItem, selected);
+    }
+
     RestoreDC(deviceContext, savedState);
 
     // Only the item recorded clears the record, whichever order the system redraws the old and new highlighted items in
@@ -1636,6 +1667,84 @@ static void drawMenuItem(const DRAWITEMSTRUCT &drawItem) {
     if (activeMenuPopupWindow) {
         paintMenuFrame(activeMenuPopupWindow);
     }
+}
+
+/**
+ * Paints the notification dot centered in the space before an item's text. A highlighted item's dot gets a ring that
+ * looks like the item's text, because the dot alone would blend into the highlight.
+ *
+ * @param deviceContext
+ *            - The device context of the menu, with the menu's font selected
+ * @param itemRect
+ *            - The bounds of the item
+ * @param selected
+ *            - Whether the item is highlighted
+ */
+static void paintNotificationDot(HDC deviceContext, const RECT &itemRect, bool selected) {
+    const TrayMenuDefinition &definition = *activeMenuDefinition;
+    COLORREF itemColor = selected ? definition.selectionBackgroundColor : definition.backgroundColor;
+    COLORREF ringColor = selected ? definition.selectionForegroundColor : itemColor;
+    int diameter = MulDiv(definition.notificationDiameter, activeMenuDpi, USER_DEFAULT_SCREEN_DPI);
+    int textInset = MulDiv(definition.textInset, activeMenuDpi, USER_DEFAULT_SCREEN_DPI);
+    int dotLeft = itemRect.left + (textInset - diameter) / 2;
+    int dotTop = itemRect.top + (itemRect.bottom - itemRect.top - diameter) / 2;
+    double dotRadius = diameter / 2.0;
+    double ringRadius = dotRadius + (selected ? measureStrokeWidth(deviceContext) : 0);
+    int ringMargin = (int) ceil(ringRadius - dotRadius);
+
+    // Drawn pixel by pixel, since the system's own circles are jagged and cannot be a fraction of a pixel wide
+    for (int rowIndex = -ringMargin; rowIndex < diameter + ringMargin; rowIndex++) {
+        for (int columnIndex = -ringMargin; columnIndex < diameter + ringMargin; columnIndex++) {
+            double centerDistance = hypot(columnIndex + 0.5 - dotRadius, rowIndex + 0.5 - dotRadius);
+
+            // A pixel an edge passes through is covered by about as much as the edge lies beyond its center
+            COLORREF pixelColor = blendColors(itemColor, ringColor, ringRadius - centerDistance + 0.5);
+            pixelColor = blendColors(pixelColor, definition.notificationColor, dotRadius - centerDistance + 0.5);
+
+            SetPixelV(deviceContext, dotLeft + columnIndex, dotTop + rowIndex, pixelColor);
+        }
+    }
+}
+
+/**
+ * Measures how thick the strokes of the selected font are, in fractions of a pixel.
+ *
+ * @param deviceContext
+ *            - The device context with the font selected
+ *
+ * @return The stroke width in pixels, or one pixel if the font cannot be measured
+ */
+static double measureStrokeWidth(HDC deviceContext) {
+    // Enlarged, because glyphs are measured in whole pixels, and the letter is one bare stroke in every menu font
+    MAT2 enlargement = {{0, STROKE_MEASURE_SCALE}, {0, 0}, {0, 0}, {0, STROKE_MEASURE_SCALE}};
+    GLYPHMETRICS glyphMetrics = {};
+
+    if (GetGlyphOutlineW(deviceContext, L'l', GGO_METRICS, &glyphMetrics, 0, nullptr, &enlargement) == GDI_ERROR) {
+        return 1;
+    }
+
+    return (double) glyphMetrics.gmBlackBoxX / STROKE_MEASURE_SCALE;
+}
+
+/**
+ * Blends a color over another one.
+ *
+ * @param baseColor
+ *            - The color underneath
+ * @param coverColor
+ *            - The color on top
+ * @param coverage
+ *            - The share the color on top covers, limited to the range from 0 to 1
+ *
+ * @return The blended color
+ */
+static COLORREF blendColors(COLORREF baseColor, COLORREF coverColor, double coverage) {
+    double share = min(max(coverage, 0.0), 1.0);
+    long red = lround(GetRValue(baseColor) + (GetRValue(coverColor) - GetRValue(baseColor)) * share);
+    long green = lround(GetGValue(baseColor) + (GetGValue(coverColor) - GetGValue(baseColor)) * share);
+    long blue = lround(GetBValue(baseColor) + (GetBValue(coverColor) - GetBValue(baseColor)) * share);
+
+    return RGB(red, green, blue);
 }
 
 /**

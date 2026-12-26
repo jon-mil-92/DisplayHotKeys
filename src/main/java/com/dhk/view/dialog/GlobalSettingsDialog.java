@@ -83,6 +83,8 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private ToggleSwitch autoShowInfoOverlaySwitch;
     private JLabel closeToTrayLabel;
     private ToggleSwitch closeToTraySwitch;
+    private JLabel checkForUpdatesLabel;
+    private ToggleSwitch checkForUpdatesSwitch;
     private JLabel closeToTrayNoteLabel;
     private JLabel customizationSectionLabel;
     private JSeparator customizationSeparator;
@@ -99,6 +101,9 @@ public class GlobalSettingsDialog extends OverlayDialog {
     private JLabel infoOverlayDurationLabel;
     private JSlider infoOverlayDurationSlider;
     private JLabel infoOverlayDurationValueLabel;
+    private JLabel updateCheckIntervalLabel;
+    private JSlider updateCheckIntervalSlider;
+    private JLabel updateCheckIntervalValueLabel;
     private JLabel hotKeysSectionLabel;
     private JSeparator hotKeysSeparator;
     private HotKeyRow displayInfoHotKeyRow;
@@ -237,6 +242,15 @@ public class GlobalSettingsDialog extends OverlayDialog {
     }
 
     /**
+     * Gets the switch that turns checking for updates automatically on or off.
+     *
+     * @return The Check for Updates switch
+     */
+    public ToggleSwitch getCheckForUpdatesSwitch() {
+        return checkForUpdatesSwitch;
+    }
+
+    /**
      * Gets the combo box that selects the language the application is shown in.
      *
      * @return The Language combo box
@@ -297,6 +311,15 @@ public class GlobalSettingsDialog extends OverlayDialog {
      */
     public JSlider getInfoOverlayDurationSlider() {
         return infoOverlayDurationSlider;
+    }
+
+    /**
+     * Gets the slider that selects how many hours must pass between queries for the latest version.
+     *
+     * @return The Update Check Interval slider
+     */
+    public JSlider getUpdateCheckIntervalSlider() {
+        return updateCheckIntervalSlider;
     }
 
     /**
@@ -378,11 +401,13 @@ public class GlobalSettingsDialog extends OverlayDialog {
         minimizeToTraySwitch.setEnabled(enabled);
         closeToTraySwitch.setEnabled(enabled && model.isMinimizeToTray());
         autoShowInfoOverlaySwitch.setEnabled(enabled);
+        checkForUpdatesSwitch.setEnabled(enabled);
         languageComboBox.setEnabled(enabled);
         infoOverlayPositionComboBox.setEnabled(enabled);
         infoOverlayScaleSlider.setEnabled(enabled);
         infoOverlayOpacitySlider.setEnabled(enabled);
         infoOverlayDurationSlider.setEnabled(enabled);
+        updateCheckIntervalSlider.setEnabled(enabled);
         displayInfoHotKeyRow.setControlsEnabled(enabled, !model.getDisplayInfoHotKey().getKeys().isEmpty());
 
         for (DisplayAction action : DisplayAction.values()) {
@@ -443,6 +468,11 @@ public class GlobalSettingsDialog extends OverlayDialog {
 
         autoShowInfoOverlaySwitch = new ToggleSwitch(model.isAutoShowInfoOverlay());
 
+        checkForUpdatesLabel = new JLabel(Localizer.getText("settings.checkForUpdates"), SwingConstants.LEFT);
+        new LightweightTooltip(checkForUpdatesLabel).setText(Localizer.getText("settings.checkForUpdates.tooltip"));
+
+        checkForUpdatesSwitch = new ToggleSwitch(model.isCheckForUpdates());
+
         customizationSectionLabel = new JLabel(Localizer.getText("settings.customization"), SwingConstants.LEFT);
         customizationSectionLabel.putClientProperty("FlatLaf.styleClass", "h4");
 
@@ -501,6 +531,15 @@ public class GlobalSettingsDialog extends OverlayDialog {
                 SettingsManager.MAX_INFO_OVERLAY_DURATION, model.getInfoOverlayDuration());
         infoOverlayDurationValueLabel = createSliderValueLabel(infoOverlayDurationSlider,
                 seconds -> Localizer.format("settings.infoOverlayDuration.value", seconds));
+
+        updateCheckIntervalLabel = new JLabel(Localizer.getText("settings.updateCheckInterval"), SwingConstants.LEFT);
+        new LightweightTooltip(updateCheckIntervalLabel)
+                .setText(Localizer.getText("settings.updateCheckInterval.tooltip"));
+
+        updateCheckIntervalSlider = new JSlider(SettingsManager.MIN_UPDATE_CHECK_INTERVAL,
+                SettingsManager.MAX_UPDATE_CHECK_INTERVAL, model.getUpdateCheckInterval());
+        updateCheckIntervalValueLabel = createSliderValueLabel(updateCheckIntervalSlider,
+                hours -> Localizer.format("settings.updateCheckInterval.value", hours));
 
         hotKeysSectionLabel = new JLabel(Localizer.getText("settings.hotKeys"), SwingConstants.LEFT);
         hotKeysSectionLabel.putClientProperty("FlatLaf.styleClass", "h4");
@@ -672,11 +711,13 @@ public class GlobalSettingsDialog extends OverlayDialog {
         addSetting(optionsPanel, optionsPanelConstraints, closeToTraySwitch, 3, 1, 1, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, switchInsets);
 
-        /*
-         * A hidden note takes up no space, so the row collapses whenever minimizing to the tray is on. The note ends
-         * the options the way a switch row does, so it keeps the same space below it
-         */
-        addSetting(optionsPanel, optionsPanelConstraints, closeToTrayNoteLabel, 2, 2, 2, GridBagConstraints.WEST,
+        addSetting(optionsPanel, optionsPanelConstraints, checkForUpdatesLabel, 0, 2, 1, GridBagConstraints.WEST,
+                GridBagConstraints.NONE, labelInsets);
+        addSetting(optionsPanel, optionsPanelConstraints, checkForUpdatesSwitch, 1, 2, 1, GridBagConstraints.WEST,
+                GridBagConstraints.NONE, switchInsets);
+
+        // The note shares its row with a taller switch, so it is anchored to the top to stay right below its own switch
+        addSetting(optionsPanel, optionsPanelConstraints, closeToTrayNoteLabel, 2, 2, 2, GridBagConstraints.NORTHWEST,
                 GridBagConstraints.NONE, new Insets(0, leadingInset, switchTrailingInset, trailingInset));
 
         addSetting(customizationPanel, customizationPanelConstraints, languageLabel, 0, 0, 1, GridBagConstraints.WEST,
@@ -704,6 +745,12 @@ public class GlobalSettingsDialog extends OverlayDialog {
         addSetting(customizationPanel, customizationPanelConstraints, infoOverlayDurationSlider, 1, 4, 1,
                 GridBagConstraints.WEST, GridBagConstraints.NONE, labelInsets);
         addSetting(customizationPanel, customizationPanelConstraints, infoOverlayDurationValueLabel, 2, 4, 1,
+                GridBagConstraints.WEST, GridBagConstraints.NONE, labelInsets);
+        addSetting(customizationPanel, customizationPanelConstraints, updateCheckIntervalLabel, 0, 5, 1,
+                GridBagConstraints.WEST, GridBagConstraints.NONE, labelInsets);
+        addSetting(customizationPanel, customizationPanelConstraints, updateCheckIntervalSlider, 1, 5, 1,
+                GridBagConstraints.WEST, GridBagConstraints.NONE, labelInsets);
+        addSetting(customizationPanel, customizationPanelConstraints, updateCheckIntervalValueLabel, 2, 5, 1,
                 GridBagConstraints.WEST, GridBagConstraints.NONE, labelInsets);
 
         Insets hotKeyRowInsets = new Insets(leadingInset, leadingInset, trailingInset, trailingInset);

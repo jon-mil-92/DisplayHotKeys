@@ -15,6 +15,7 @@
 package com.dhk.controller.button;
 
 import com.dhk.controller.IController;
+import com.dhk.main.UpdateChecker;
 import com.dhk.view.DhkView;
 import com.dhk.view.dialog.AboutDialog;
 
@@ -27,6 +28,7 @@ import com.dhk.view.dialog.AboutDialog;
 public class AboutButtonController extends AbstractButtonController implements IController {
 
     private DhkView view;
+    private UpdateChecker updateChecker;
     private AboutDialog aboutDialog;
 
     /**
@@ -34,9 +36,12 @@ public class AboutButtonController extends AbstractButtonController implements I
      *
      * @param view
      *            - The view for the application
+     * @param updateChecker
+     *            - The checker that resolves the latest version for the dialog
      */
-    public AboutButtonController(DhkView view) {
+    public AboutButtonController(DhkView view, UpdateChecker updateChecker) {
         this.view = view;
+        this.updateChecker = updateChecker;
     }
 
     @Override
@@ -61,7 +66,7 @@ public class AboutButtonController extends AbstractButtonController implements I
      *            - The action to run when the dialog closes (not required)
      */
     public void showAboutDialog(Runnable onCloseAction) {
-        aboutDialog = new AboutDialog(view);
+        aboutDialog = new AboutDialog(view, updateChecker);
         aboutDialog.showAboutDialog(onCloseAction);
     }
 

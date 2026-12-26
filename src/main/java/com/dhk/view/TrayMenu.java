@@ -23,6 +23,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.UIManager;
 
 import com.dhk.localization.Localizer;
+import com.dhk.theme.IconColors;
 import com.dhk.tray.SystemTrayIcon;
 import com.formdev.flatlaf.util.UIScale;
 
@@ -35,6 +36,7 @@ import com.formdev.flatlaf.util.UIScale;
 public class TrayMenu {
 
     private SystemTrayIcon systemTrayIcon;
+    private boolean updateAvailable;
     private Runnable[] itemActions;
 
     /**
@@ -43,10 +45,22 @@ public class TrayMenu {
     private static final String[] ITEM_TEXT_KEYS = {"tray.restore", "tray.settings", "tray.about", "tray.exit"};
 
     /**
+     * Index of the about item, which gets the notification dot because the dialog it opens names the new version.
+     */
+    private static final int ABOUT_ITEM_INDEX = 2;
+
+    /**
+     * Diameter of the notification dot in unscaled pixels, which fits the space before an item's text.
+     */
+    private static final int NOTIFICATION_DIAMETER = 8;
+
+    /**
      * Constructor for the {@link TrayMenu} class.
      *
      * @param systemTrayIcon
      *            - The tray icon the menu belongs to
+     * @param updateAvailable
+     *            - Whether the about item shows the notification dot
      * @param restoreAction
      *            - The action to run when the restore item is selected
      * @param settingsAction
@@ -56,15 +70,16 @@ public class TrayMenu {
      * @param exitAction
      *            - The action to run when the exit item is selected
      */
-    public TrayMenu(SystemTrayIcon systemTrayIcon, Runnable restoreAction, Runnable settingsAction,
-            Runnable aboutAction, Runnable exitAction) {
+    public TrayMenu(SystemTrayIcon systemTrayIcon, boolean updateAvailable, Runnable restoreAction,
+            Runnable settingsAction, Runnable aboutAction, Runnable exitAction) {
         this.systemTrayIcon = systemTrayIcon;
+        this.updateAvailable = updateAvailable;
         this.itemActions = new Runnable[]{restoreAction, settingsAction, aboutAction, exitAction};
     }
 
     /**
      * Hands the items in the selected language and the current theme's menu look to the tray icon, and routes chosen
-     * items to their actions. It is installed again whenever the language or the theme changes.
+     * items to their actions. It is installed again whenever the language, the theme, or the notification dot changes.
      */
     public void install() {
         systemTrayIcon.registerTrayIconListener(this::runItemAction);
@@ -92,6 +107,7 @@ public class TrayMenu {
         menuColors[SystemTrayIcon.MENU_COLOR_SELECTION_FOREGROUND] = themeColor("MenuItem.selectionForeground",
                 background);
         menuColors[SystemTrayIcon.MENU_COLOR_BORDER] = themeColor("PopupMenu.borderColor", foreground);
+        menuColors[SystemTrayIcon.MENU_COLOR_NOTIFICATION] = IconColors.APPLY.getRGB();
 
         int textInset = textInset(firstItem);
 
@@ -104,8 +120,11 @@ public class TrayMenu {
         menuMetrics[SystemTrayIcon.MENU_METRIC_ITEM_HEIGHT] = itemHeight;
         menuMetrics[SystemTrayIcon.MENU_METRIC_TEXT_INSET] = textInset;
         menuMetrics[SystemTrayIcon.MENU_METRIC_FONT_SIZE] = itemFont.getSize();
+        menuMetrics[SystemTrayIcon.MENU_METRIC_NOTIFICATION_DIAMETER] = NOTIFICATION_DIAMETER;
 
-        systemTrayIcon.setMenu(itemTexts, menuColors, menuMetrics, itemFont.getFamily());
+        int notificationItemIndex = updateAvailable ? ABOUT_ITEM_INDEX : SystemTrayIcon.NO_NOTIFICATION_ITEM;
+
+        systemTrayIcon.setMenu(itemTexts, notificationItemIndex, menuColors, menuMetrics, itemFont.getFamily());
     }
 
     /**

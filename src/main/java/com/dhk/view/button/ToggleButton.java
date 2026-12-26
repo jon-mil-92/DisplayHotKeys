@@ -19,6 +19,8 @@ import java.awt.Color;
 import javax.swing.Icon;
 import javax.swing.event.ChangeListener;
 
+import com.dhk.theme.IconLoader;
+
 /**
  * Defines a toggle button whose idle, hover, and held icons are colored by its on state.
  *
@@ -73,14 +75,15 @@ public class ToggleButton extends Button {
         super(iconPath, onIdleColor, onHoverColor, darkOnIdleColor, darkOnHoverColor, properties, enabled);
         setButtonProperties(properties);
 
-        this.onIdleIcon = getSvgIcon(iconPath, properties.getIdleScale(), onIdleColor, darkOnIdleColor);
-        this.offIdleIcon = getSvgIcon(iconPath, properties.getIdleScale(), offIdleColor, darkOffIdleColor);
+        this.onIdleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), onIdleColor, darkOnIdleColor);
+        this.offIdleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), offIdleColor, darkOffIdleColor);
 
-        this.onHoverIcon = getSvgIcon(iconPath, properties.getIdleScale(), onHoverColor, darkOnHoverColor);
-        this.offHoverIcon = getSvgIcon(iconPath, properties.getIdleScale(), offHoverColor, darkOffHoverColor);
+        this.onHoverIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), onHoverColor, darkOnHoverColor);
+        this.offHoverIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), offHoverColor,
+                darkOffHoverColor);
 
-        this.onHeldIcon = getSvgIcon(iconPath, properties.getHeldScale(), onHoverColor, darkOnHoverColor);
-        this.offHeldIcon = getSvgIcon(iconPath, properties.getHeldScale(), offHoverColor, darkOffHoverColor);
+        this.onHeldIcon = IconLoader.getSvgIcon(iconPath, properties.getHeldScale(), onHoverColor, darkOnHoverColor);
+        this.offHeldIcon = IconLoader.getSvgIcon(iconPath, properties.getHeldScale(), offHoverColor, darkOffHoverColor);
 
         this.on = on;
 

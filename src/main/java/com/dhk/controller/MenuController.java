@@ -21,6 +21,7 @@ import com.dhk.controller.button.AboutButtonController;
 import com.dhk.controller.button.AdditionalHotKeysButtonController;
 import com.dhk.controller.button.GlobalSettingsButtonController;
 import com.dhk.controller.button.ThemeButtonController;
+import com.dhk.main.UpdateChecker;
 import com.dhk.model.DhkModel;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
@@ -38,6 +39,7 @@ public class MenuController implements IController {
     private DhkController controller;
     private SettingsManager settingsMgr;
     private HotKeysController hotKeysController;
+    private UpdateChecker updateChecker;
     private AdditionalHotKeysButtonController additionalHotKeysButtonController;
     private GlobalSettingsButtonController globalSettingsButtonController;
     private AboutButtonController aboutButtonController;
@@ -56,14 +58,17 @@ public class MenuController implements IController {
      *            - The settings manager for the application
      * @param hotKeysController
      *            - The controller for hot key management
+     * @param updateChecker
+     *            - The checker that decides when the latest version is queried
      */
     public MenuController(DhkModel model, DhkView view, DhkController controller, SettingsManager settingsMgr,
-            HotKeysController hotKeysController) {
+            HotKeysController hotKeysController, UpdateChecker updateChecker) {
         this.model = model;
         this.view = view;
         this.controller = controller;
         this.settingsMgr = settingsMgr;
         this.hotKeysController = hotKeysController;
+        this.updateChecker = updateChecker;
     }
 
     @Override
@@ -71,8 +76,8 @@ public class MenuController implements IController {
         additionalHotKeysButtonController = new AdditionalHotKeysButtonController(model, view, controller, settingsMgr,
                 hotKeysController);
         globalSettingsButtonController = new GlobalSettingsButtonController(model, view, controller, settingsMgr,
-                hotKeysController);
-        aboutButtonController = new AboutButtonController(view);
+                hotKeysController, updateChecker);
+        aboutButtonController = new AboutButtonController(view, updateChecker);
 
         menuButtonControllers = new ArrayList<>();
         menuButtonControllers.add(additionalHotKeysButtonController);

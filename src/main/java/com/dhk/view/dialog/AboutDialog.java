@@ -14,6 +14,7 @@
  */
 package com.dhk.view.dialog;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Desktop;
 import java.awt.GridBagConstraints;
@@ -24,7 +25,9 @@ import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.function.Consumer;
 
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
@@ -32,10 +35,14 @@ import javax.swing.JPanel;
 import javax.swing.JSeparator;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
 import com.dhk.controller.button.DonateButtonController;
 import com.dhk.localization.Localizer;
+import com.dhk.main.UpdateChecker;
 import com.dhk.main.VersionRetriever;
+import com.dhk.theme.IconColors;
+import com.dhk.theme.IconLoader;
 import com.dhk.view.DhkView;
 
 /**
@@ -46,6 +53,7 @@ import com.dhk.view.DhkView;
  */
 public class AboutDialog extends OverlayDialog {
 
+    private UpdateChecker updateChecker;
     private GridBagLayout mainLayout;
     private GridBagConstraints mainConstraints;
     private JPanel buttonPanel;
@@ -58,6 +66,7 @@ public class AboutDialog extends OverlayDialog {
     private JSeparator versionSeparator;
     private JLabel versionLabel;
     private JLabel latestVersionLabel;
+    private JLabel versionStatusLabel;
     private JLabel developerSectionLabel;
     private JSeparator developerSeparator;
     private JLabel developedByLabel;
@@ -108,13 +117,28 @@ public class AboutDialog extends OverlayDialog {
     private static final int INNER_PADDING = 2;
 
     /**
+     * Space above and below the newer version inside its badge. The current version gets the same, so its line is as
+     * tall before the badge shows.
+     */
+    private static final int BADGE_VERTICAL_PADDING = 1;
+
+    /**
+     * Scale of the version icons, which cancels the look and feel's own scale so one icon unit is one pixel.
+     */
+    private static final float ICON_SCALE = 0.80f;
+
+    /**
      * Constructor for the {@link AboutDialog} class.
      *
      * @param view
      *            - The view for the application
+     * @param updateChecker
+     *            - The checker that resolves the latest version
      */
-    public AboutDialog(DhkView view) {
+    public AboutDialog(DhkView view, UpdateChecker updateChecker) {
         super(view, Localizer.getText("about.title"));
+
+        this.updateChecker = updateChecker;
     }
 
     /**
@@ -125,7 +149,14 @@ public class AboutDialog extends OverlayDialog {
      */
     public void showAboutDialog(Runnable onCloseAction) {
         // A re-initialization rebuilds the dialog without coming through here, so only the user's open looks it up
-        fetchLatestVersion();
+        updateChecker.checkForUpdate(new Consumer<String>() {
+            @Override
+            public void accept(String resolvedVersion) {
+                latestVersion = resolvedVersion;
+                showLatestVersion();
+            }
+        });
+
         showDialog(onCloseAction);
     }
 
@@ -140,30 +171,6 @@ public class AboutDialog extends OverlayDialog {
         initAboutComponents();
         initAboutComponentListeners(aboutDialog);
         addAboutComponents(contentPanel);
-    }
-
-    /**
-     * Fetches the latest released version on a background daemon thread, keeping the blocking network request off the
-     * AWT event dispatching thread, and shows it on the AWT event dispatching thread.
-     */
-    private void fetchLatestVersion() {
-        Thread fetchThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String fetchedVersion = VersionRetriever.getLatestVersion();
-
-                SwingUtilities.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        latestVersion = fetchedVersion;
-                        showLatestVersion();
-                    }
-                });
-            }
-        }, "dhk-latest-version-fetch");
-
-        fetchThread.setDaemon(true);
-        fetchThread.start();
     }
 
     /**
@@ -193,9 +200,7 @@ public class AboutDialog extends OverlayDialog {
         infoPanelLayout = new GridBagLayout();
         infoPanel.setLayout(infoPanelLayout);
 
-        // The single column takes the panel's full width, so each section's separator spans the dialog
         infoPanelConstraints = new GridBagConstraints();
-        infoPanelConstraints.weightx = 1;
     }
 
     /**
@@ -206,11 +211,24 @@ public class AboutDialog extends OverlayDialog {
         versionSectionLabel.putClientProperty("FlatLaf.styleClass", "h4");
         versionSeparator = new JSeparator();
 
-        versionLabel = new JLabel(Localizer.format("about.currentVersion", versionText(VersionRetriever.getVersion())),
-                SwingConstants.LEFT);
+        versionLabel = new JLabel(VersionRetriever.getVersion(), SwingConstants.LEFT);
+        versionLabel.setBorder(BorderFactory.createEmptyBorder(BADGE_VERTICAL_PADDING, INNER_PADDING,
+                BADGE_VERTICAL_PADDING, INNER_PADDING));
 
-        // Placeholder text is the widest state, so the async result never clips in the non-resizable dialog
-        latestVersionLabel = new JLabel(Localizer.getText("about.checkingVersion"), SwingConstants.LEFT);
+        // The arrow to a newer version follows the text, and the look and feel scales the gap between them
+        versionLabel.setHorizontalTextPosition(SwingConstants.LEFT);
+        versionLabel.setIconTextGap(6);
+
+        latestVersionLabel = new JLabel();
+        latestVersionLabel
+                .setBorder(BorderFactory.createEmptyBorder(BADGE_VERTICAL_PADDING, 8, BADGE_VERTICAL_PADDING, 8));
+        latestVersionLabel.putClientProperty("FlatLaf.style", "arc: 999");
+        latestVersionLabel.setBackground(IconColors.APPLY);
+        latestVersionLabel.setForeground(Color.WHITE);
+        latestVersionLabel.setVisible(false);
+
+        versionStatusLabel = new JLabel();
+        versionStatusLabel.setIconTextGap(5);
         showLatestVersion();
 
         developerSectionLabel = new JLabel(Localizer.getText("about.originalDeveloper"), SwingConstants.LEFT);
@@ -234,68 +252,48 @@ public class AboutDialog extends OverlayDialog {
     }
 
     /**
-     * Shows the fetched latest version on the latest-version label, which a dialog rebuilt by a re-initialization
-     * reuses rather than fetching it again.
+     * Shows how the current version compares to the latest one, which a dialog rebuilt by a re-initialization reuses
+     * rather than looking it up again. Only a newer version is shown itself, in a badge beside the current one.
      */
     private void showLatestVersion() {
-        // The fetch can finish before the label is built, which then shows the result as it is built
-        if (latestVersion == null || latestVersionLabel == null) {
+        // The check can finish before the labels are built, which then show the result as they are built
+        if (versionStatusLabel == null) {
             return;
         }
 
-        latestVersionLabel.setText(Localizer.format("about.latestVersion", versionText(latestVersion)));
+        if (latestVersion == null) {
+            showVersionStatus("/status_checking.svg", IconColors.LIGHT_ACCENT, IconColors.DARK_ACCENT,
+                    "about.checkingForUpdates");
+        } else if (VersionRetriever.UNKNOWN_VERSION.equals(latestVersion)) {
+            showVersionStatus("/status_warning.svg", IconColors.SUN, IconColors.SUN, "about.latestVersionUnknown");
+        } else if (UpdateChecker.isNewerVersion(latestVersion, VersionRetriever.getVersion())) {
+            showVersionStatus("/status_update.svg", IconColors.APPLY, IconColors.APPLY, "about.updateAvailable");
 
-        // Emphasize the label when a newer release is available than the current version
-        if (isNewerVersion(latestVersion, VersionRetriever.getVersion())) {
-            latestVersionLabel.putClientProperty("FlatLaf.style", "font: bold; foreground: #00993f");
+            Color arrowColor = UIManager.getColor("Label.disabledForeground");
+            versionLabel.setIcon(IconLoader.getSvgIcon("/version_arrow.svg", ICON_SCALE, arrowColor, arrowColor));
+
+            latestVersionLabel.setText(latestVersion);
+            latestVersionLabel.setVisible(true);
+        } else {
+            showVersionStatus("/status_current.svg", IconColors.APPLY, IconColors.APPLY, "about.upToDate");
         }
     }
 
     /**
-     * Gets a version as the dialog shows it, naming an unresolved version in the selected language.
+     * Shows a status with its icon at the right end of the version line.
      *
-     * @param version
-     *            - The version in "MAJOR.MINOR.PATCH" form, or the unknown version text when it could not be resolved
-     *
-     * @return The version as the dialog shows it
+     * @param iconPath
+     *            - The path to the black icon resource of the status
+     * @param lightColor
+     *            - The color of the icon in the light theme
+     * @param darkColor
+     *            - The color of the icon in the dark theme
+     * @param textKey
+     *            - The message key of the status text
      */
-    private String versionText(String version) {
-        return VersionRetriever.UNKNOWN_VERSION.equals(version) ? Localizer.getText("about.unknownVersion") : version;
-    }
-
-    /**
-     * Determines whether the latest released version is greater than the current version. An unknown or malformed
-     * version on either side is treated as not newer, so the label is emphasized only on a confident comparison.
-     *
-     * @param latestVersion
-     *            - The latest released version in "MAJOR.MINOR.PATCH" form
-     * @param currentVersion
-     *            - The current version in "MAJOR.MINOR.PATCH" form
-     *
-     * @return True if the latest version is greater than the current version, otherwise false
-     */
-    private boolean isNewerVersion(String latestVersion, String currentVersion) {
-        String[] latestParts = latestVersion.split("\\.");
-        String[] currentParts = currentVersion.split("\\.");
-
-        if (latestParts.length != 3 || currentParts.length != 3) {
-            return false;
-        }
-
-        try {
-            for (int componentIndex = 0; componentIndex < 3; componentIndex++) {
-                int latestComponent = Integer.parseInt(latestParts[componentIndex]);
-                int currentComponent = Integer.parseInt(currentParts[componentIndex]);
-
-                if (latestComponent != currentComponent) {
-                    return latestComponent > currentComponent;
-                }
-            }
-        } catch (NumberFormatException _) {
-            return false;
-        }
-
-        return false;
+    private void showVersionStatus(String iconPath, Color lightColor, Color darkColor, String textKey) {
+        versionStatusLabel.setIcon(IconLoader.getSvgIcon(iconPath, ICON_SCALE, lightColor, darkColor));
+        versionStatusLabel.setText(Localizer.getText(textKey));
     }
 
     /**
@@ -405,27 +403,33 @@ public class AboutDialog extends OverlayDialog {
         buttonPanelConstraints.gridy = 0;
         buttonPanel.add(releasesButton, buttonPanelConstraints);
 
-        addInfo(infoPanel, infoPanelConstraints, versionSectionLabel, 0, 0, 1, GridBagConstraints.WEST,
+        addInfo(infoPanel, infoPanelConstraints, versionSectionLabel, 0, 0, 3, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, new Insets(edgeInset, 8, 4, 8));
-        addInfo(infoPanel, infoPanelConstraints, versionSeparator, 0, 1, 1, GridBagConstraints.CENTER,
+        addInfo(infoPanel, infoPanelConstraints, versionSeparator, 0, 1, 3, GridBagConstraints.CENTER,
                 GridBagConstraints.HORIZONTAL, new Insets(0, 8, 4, 8));
         addInfo(infoPanel, infoPanelConstraints, versionLabel, 0, 2, 1, GridBagConstraints.WEST,
-                GridBagConstraints.NONE, new Insets(4, 8, 2, 8));
-        addInfo(infoPanel, infoPanelConstraints, latestVersionLabel, 0, 3, 1, GridBagConstraints.WEST,
-                GridBagConstraints.NONE, new Insets(2, 8, 0, 8));
+                GridBagConstraints.NONE, new Insets(4 - BADGE_VERTICAL_PADDING, 8, 0, 0));
+        addInfo(infoPanel, infoPanelConstraints, latestVersionLabel, 1, 2, 1, GridBagConstraints.WEST,
+                GridBagConstraints.NONE, new Insets(4 - BADGE_VERTICAL_PADDING, 6, 0, 0));
 
-        addInfo(infoPanel, infoPanelConstraints, developerSectionLabel, 0, 4, 1, GridBagConstraints.WEST,
-                GridBagConstraints.NONE, new Insets(sectionInset, 8, 4, 8));
-        addInfo(infoPanel, infoPanelConstraints, developerSeparator, 0, 5, 1, GridBagConstraints.CENTER,
+        // The status takes all the spare width, so it ends where the separator does
+        infoPanelConstraints.weightx = 1;
+        addInfo(infoPanel, infoPanelConstraints, versionStatusLabel, 2, 2, 1, GridBagConstraints.EAST,
+                GridBagConstraints.NONE, new Insets(4 - BADGE_VERTICAL_PADDING, 16, 0, 8));
+        infoPanelConstraints.weightx = 0;
+
+        addInfo(infoPanel, infoPanelConstraints, developerSectionLabel, 0, 3, 3, GridBagConstraints.WEST,
+                GridBagConstraints.NONE, new Insets(sectionInset - BADGE_VERTICAL_PADDING, 8, 4, 8));
+        addInfo(infoPanel, infoPanelConstraints, developerSeparator, 0, 4, 3, GridBagConstraints.CENTER,
                 GridBagConstraints.HORIZONTAL, new Insets(0, 8, 4, 8));
-        addInfo(infoPanel, infoPanelConstraints, developedByLabel, 0, 6, 1, GridBagConstraints.WEST,
+        addInfo(infoPanel, infoPanelConstraints, developedByLabel, 0, 5, 3, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, new Insets(4, 8, 0, 8));
 
-        addInfo(infoPanel, infoPanelConstraints, legalSectionLabel, 0, 7, 1, GridBagConstraints.WEST,
+        addInfo(infoPanel, infoPanelConstraints, legalSectionLabel, 0, 6, 3, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, new Insets(sectionInset, 8, 4, 8));
-        addInfo(infoPanel, infoPanelConstraints, legalSeparator, 0, 8, 1, GridBagConstraints.CENTER,
+        addInfo(infoPanel, infoPanelConstraints, legalSeparator, 0, 7, 3, GridBagConstraints.CENTER,
                 GridBagConstraints.HORIZONTAL, new Insets(0, 8, 4, 8));
-        addInfo(infoPanel, infoPanelConstraints, legalNoticesLabel, 0, 9, 1, GridBagConstraints.WEST,
+        addInfo(infoPanel, infoPanelConstraints, legalNoticesLabel, 0, 8, 3, GridBagConstraints.WEST,
                 GridBagConstraints.NONE, new Insets(4, 8, 0, 8));
 
         mainConstraints.gridx = 0;

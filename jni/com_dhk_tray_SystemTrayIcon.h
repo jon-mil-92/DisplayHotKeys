@@ -19,8 +19,10 @@ extern "C" {
 #define com_dhk_tray_SystemTrayIcon_MENU_COLOR_SELECTION_FOREGROUND 3L
 #undef com_dhk_tray_SystemTrayIcon_MENU_COLOR_BORDER
 #define com_dhk_tray_SystemTrayIcon_MENU_COLOR_BORDER 4L
+#undef com_dhk_tray_SystemTrayIcon_MENU_COLOR_NOTIFICATION
+#define com_dhk_tray_SystemTrayIcon_MENU_COLOR_NOTIFICATION 5L
 #undef com_dhk_tray_SystemTrayIcon_MENU_COLOR_COUNT
-#define com_dhk_tray_SystemTrayIcon_MENU_COLOR_COUNT 5L
+#define com_dhk_tray_SystemTrayIcon_MENU_COLOR_COUNT 6L
 #undef com_dhk_tray_SystemTrayIcon_MENU_METRIC_TRAILING_INSET
 #define com_dhk_tray_SystemTrayIcon_MENU_METRIC_TRAILING_INSET 0L
 #undef com_dhk_tray_SystemTrayIcon_MENU_METRIC_ITEM_HEIGHT
@@ -29,8 +31,12 @@ extern "C" {
 #define com_dhk_tray_SystemTrayIcon_MENU_METRIC_TEXT_INSET 2L
 #undef com_dhk_tray_SystemTrayIcon_MENU_METRIC_FONT_SIZE
 #define com_dhk_tray_SystemTrayIcon_MENU_METRIC_FONT_SIZE 3L
+#undef com_dhk_tray_SystemTrayIcon_MENU_METRIC_NOTIFICATION_DIAMETER
+#define com_dhk_tray_SystemTrayIcon_MENU_METRIC_NOTIFICATION_DIAMETER 4L
 #undef com_dhk_tray_SystemTrayIcon_MENU_METRIC_COUNT
-#define com_dhk_tray_SystemTrayIcon_MENU_METRIC_COUNT 4L
+#define com_dhk_tray_SystemTrayIcon_MENU_METRIC_COUNT 5L
+#undef com_dhk_tray_SystemTrayIcon_NO_NOTIFICATION_ITEM
+#define com_dhk_tray_SystemTrayIcon_NO_NOTIFICATION_ITEM -1L
 /*
  * Class:     com_dhk_tray_SystemTrayIcon
  * Method:    nativeStart
@@ -74,10 +80,10 @@ JNIEXPORT jintArray JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeQueryIconSize
 /*
  * Class:     com_dhk_tray_SystemTrayIcon
  * Method:    nativeSetMenu
- * Signature: ([Ljava/lang/String;[I[ILjava/lang/String;)Z
+ * Signature: ([Ljava/lang/String;I[I[ILjava/lang/String;)Z
  */
 JNIEXPORT jboolean JNICALL Java_com_dhk_tray_SystemTrayIcon_nativeSetMenu
-  (JNIEnv *, jobject, jobjectArray, jintArray, jintArray, jstring);
+  (JNIEnv *, jobject, jobjectArray, jint, jintArray, jintArray, jstring);
 
 /*
  * Class:     com_dhk_tray_SystemTrayIcon
