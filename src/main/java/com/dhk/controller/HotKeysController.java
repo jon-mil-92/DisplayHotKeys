@@ -50,7 +50,6 @@ import com.dhk.view.button.Button;
 import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.dialog.AdditionalHotKeysDialog;
 import com.dhk.view.dialog.GlobalSettingsDialog;
-import com.dhk.view.dialog.OverlayDialog;
 import com.dhk.window.WindowUtil;
 
 /**
@@ -71,7 +70,7 @@ public class HotKeysController implements IController {
     private int currentKeyCount;
     private int maxNumOfSlots;
     private SetDisplay setDisplay;
-    private boolean showReleaseMessage;
+    private volatile boolean showReleaseMessage;
     private boolean anyHotKeySubset;
     private volatile boolean anyHotKeyChanging;
     private DisplayConfig displayConfig;
@@ -249,6 +248,11 @@ public class HotKeysController implements IController {
         setPressedKeys(keyEvent, displayInfoHotKey.getKeys());
         updateHotKeyState(displayInfoHotKey);
 
+        // Keep the window disabled while a key of the finished recording repeats, or Alt + Space would open its menu
+        if (showReleaseMessage) {
+            releaseMessageTimer.restart();
+        }
+
         if (!showReleaseMessage && recordingTarget != null) {
             buildHotKey(keyEvent);
 
@@ -324,8 +328,8 @@ public class HotKeysController implements IController {
      * @return Whether the key event can affect a hot key
      */
     public boolean isKeyEventRelevant(int eventKeyCode) {
-        // If any hot key is in the process of being changed we must handle all key events
-        if (anyHotKeyChanging) {
+        // If any hot key is being changed or shows its release message we must handle all key events
+        if (anyHotKeyChanging || showReleaseMessage) {
             return true;
         }
 
@@ -380,16 +384,6 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Clears the Display Info hot key shown in the given global settings dialog, and saves the cleared hot key.
-     *
-     * @param globalSettingsDialog
-     *            - The global settings dialog showing the Display Info hot key
-     */
-    public void clearDisplayInfoHotKey(GlobalSettingsDialog globalSettingsDialog) {
-        clearHotKey(new RecordingTarget(globalSettingsDialog), globalSettingsDialog);
-    }
-
-    /**
      * Starts recording a new global action hot key, which acts on every display, from the given global settings dialog,
      * which shows the hot key and holds the controls that are disabled while it is recorded.
      *
@@ -403,19 +397,6 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Clears the global hot key of the given action shown in the given global settings dialog, and saves the cleared
-     * hot key.
-     *
-     * @param globalSettingsDialog
-     *            - The global settings dialog showing the global action hot key
-     * @param action
-     *            - The action of the hot key to clear
-     */
-    public void clearGlobalActionHotKey(GlobalSettingsDialog globalSettingsDialog, DisplayAction action) {
-        clearHotKey(new RecordingTarget(globalSettingsDialog, action), globalSettingsDialog);
-    }
-
-    /**
      * Starts recording a new action hot key for the display of the given additional hot keys dialog, which shows the
      * hot key and holds the controls that are disabled while it is recorded.
      *
@@ -426,19 +407,6 @@ public class HotKeysController implements IController {
      */
     public void actionHotKeyChangeEvent(AdditionalHotKeysDialog additionalHotKeysDialog, DisplayAction action) {
         beginHotKeyChange(new RecordingTarget(additionalHotKeysDialog, action));
-    }
-
-    /**
-     * Clears the hot key of the given action for the display of the given additional hot keys dialog, and saves the
-     * cleared hot key.
-     *
-     * @param additionalHotKeysDialog
-     *            - The additional hot keys dialog showing the display's action hot key
-     * @param action
-     *            - The action of the hot key to clear
-     */
-    public void clearActionHotKey(AdditionalHotKeysDialog additionalHotKeysDialog, DisplayAction action) {
-        clearHotKey(new RecordingTarget(additionalHotKeysDialog, action), additionalHotKeysDialog);
     }
 
     /**
@@ -1151,25 +1119,6 @@ public class HotKeysController implements IController {
 
         releaseMessageTimer.setRepeats(false);
         releaseMessageTimer.start();
-    }
-
-    /**
-     * Clears and saves the hot key of the given target, which a dialog row shows, then returns the focus to the dialog
-     * so the Clear Hot Key button it disables does not keep it.
-     *
-     * @param target
-     *            - The Display Info or action hot key to clear
-     * @param dialog
-     *            - The dialog showing the hot key
-     */
-    private void clearHotKey(RecordingTarget target, OverlayDialog dialog) {
-        target.getHotKey().getKeys().clear();
-        target.showHotKeyText();
-        target.getHotKeyRow().getClearHotKeyButton().setEnabled(false);
-        target.saveHotKey();
-        rebuildActiveKeyCodes();
-
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
     }
 
     /**

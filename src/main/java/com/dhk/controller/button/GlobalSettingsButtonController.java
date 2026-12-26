@@ -29,7 +29,6 @@ import com.dhk.model.DisplayAction;
 import com.dhk.settings.SettingsManager;
 import com.dhk.startup.RunOnStartupManager;
 import com.dhk.view.DhkView;
-import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.dialog.ConfirmationDialog;
 import com.dhk.view.dialog.GlobalSettingsDialog;
 import com.dhk.view.dialog.RunOnStartupNoticeDialog;
@@ -123,33 +122,27 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         dialog.getInfoOverlayOpacitySlider().addChangeListener(_ -> infoOverlayOpacitySliderAction(dialog));
         dialog.getInfoOverlayDurationSlider().addChangeListener(_ -> infoOverlayDurationSliderAction(dialog));
 
-        HotKeyRow displayInfoHotKeyRow = dialog.getDisplayInfoHotKeyRow();
-
-        displayInfoHotKeyRow.getChangeHotKeyButton()
+        dialog.getDisplayInfoHotKeyRow().getChangeHotKeyButton()
                 .addActionListener(_ -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
-        displayInfoHotKeyRow.getClearHotKeyButton()
-                .addActionListener(_ -> hotKeysController.clearDisplayInfoHotKey(dialog));
-
-        initStateChangeListeners(displayInfoHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
 
         for (DisplayAction action : DisplayAction.values()) {
-            HotKeyRow actionHotKeyRow = dialog.getActionHotKeyRow(action);
-
-            actionHotKeyRow.getChangeHotKeyButton()
+            dialog.getActionHotKeyRow(action).getChangeHotKeyButton()
                     .addActionListener(_ -> hotKeysController.globalActionHotKeyChangeEvent(dialog, action));
-            actionHotKeyRow.getClearHotKeyButton()
-                    .addActionListener(_ -> hotKeysController.clearGlobalActionHotKey(dialog, action));
-
-            initStateChangeListeners(actionHotKeyRow.getClearHotKeyButton(), dialog.getDefaultFocusComponent());
         }
 
-        dialog.getSyncHdrButton().addActionListener(_ -> syncHdrButtonAction(dialog));
+        ClearGlobalHotKeyButtonController clearGlobalHotKeyButtonController = new ClearGlobalHotKeyButtonController(
+                model, settingsMgr, hotKeysController, dialog);
+        clearGlobalHotKeyButtonController.initController();
+        clearGlobalHotKeyButtonController.initListeners();
 
-        initStateChangeListeners(dialog.getSyncHdrButton(), dialog.getDefaultFocusComponent());
+        SyncHdrButtonController syncHdrButtonController = new SyncHdrButtonController(model, settingsMgr, dialog);
+        syncHdrButtonController.initController();
+        syncHdrButtonController.initListeners();
 
-        dialog.getLinkDpiScalesButton().addActionListener(_ -> linkDpiScalesButtonAction(dialog));
-
-        initStateChangeListeners(dialog.getLinkDpiScalesButton(), dialog.getDefaultFocusComponent());
+        LinkDpiScalesButtonController linkDpiScalesButtonController = new LinkDpiScalesButtonController(model,
+                settingsMgr, dialog);
+        linkDpiScalesButtonController.initController();
+        linkDpiScalesButtonController.initListeners();
 
         // A re-initialization rebuilds the dialog in its window through the controller that replaced this one
         Runnable reopenAction = () -> controller.showGlobalSettingsDialog(onCloseAction);
@@ -517,36 +510,6 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         if (!dialog.getInfoOverlayDurationSlider().getValueIsAdjusting()) {
             settingsMgr.saveIniInfoOverlayDuration(infoOverlayDuration);
         }
-    }
-
-    /**
-     * Toggles whether the global Toggle HDR hot key turns HDR on or off for every display together and saves the new
-     * state, which takes effect at the next press.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Sync HDR button
-     */
-    private void syncHdrButtonAction(GlobalSettingsDialog dialog) {
-        model.setSyncHdr(!model.isSyncHdr());
-        dialog.getSyncHdrButton().setOn(model.isSyncHdr());
-        settingsMgr.saveIniSyncHdr(model.isSyncHdr());
-
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
-    }
-
-    /**
-     * Toggles whether the global DPI scale hot keys move every display together and saves the new state, which takes
-     * effect at the next press.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Link DPI Scales button
-     */
-    private void linkDpiScalesButtonAction(GlobalSettingsDialog dialog) {
-        model.setLinkDpiScales(!model.isLinkDpiScales());
-        dialog.getLinkDpiScalesButton().setOn(model.isLinkDpiScales());
-        settingsMgr.saveIniLinkDpiScales(model.isLinkDpiScales());
-
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
     }
 
 }

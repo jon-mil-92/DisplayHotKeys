@@ -143,11 +143,12 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
     }
 
     /**
-     * Enables or disables every control of the dialog, which is done while a hot key is being recorded so nothing can
-     * be pressed or closed partway through. Each Clear Hot Key button is only enabled while its hot key is set.
+     * Enables or disables the dialog's window and every control in it, which is done while a hot key is being recorded
+     * so nothing can be pressed or closed partway through. Each Clear Hot Key button is only enabled while its hot key
+     * is set.
      *
      * @param enabled
-     *            - Whether the controls should be enabled
+     *            - Whether the window and its controls should be enabled
      */
     public void setControlsEnabled(boolean enabled) {
         controlsEnabled = enabled;
@@ -156,6 +157,8 @@ public class AdditionalHotKeysDialog extends OverlayDialog {
             actionHotKeyRows.get(action).setControlsEnabled(enabled,
                     !model.getActionHotKey(displayIndex, action).getKeys().isEmpty());
         }
+
+        setWindowEnabled(enabled);
     }
 
     /**

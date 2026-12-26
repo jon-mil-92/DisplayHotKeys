@@ -68,7 +68,7 @@ public class MenuController implements IController {
 
     @Override
     public void initController() {
-        additionalHotKeysButtonController = new AdditionalHotKeysButtonController(model, view, controller,
+        additionalHotKeysButtonController = new AdditionalHotKeysButtonController(model, view, controller, settingsMgr,
                 hotKeysController);
         globalSettingsButtonController = new GlobalSettingsButtonController(model, view, controller, settingsMgr,
                 hotKeysController);
