@@ -341,6 +341,7 @@ The theme can be changed between "Light Mode" and "Dark Mode" by clicking the "C
 - [x] &thinsp; Create a custom icon set.
 - [x] &thinsp; Add HDR hot keys.
 - [x] &thinsp; Add settings import and export.
+- [x] &thinsp; Add update notifications.
 
 See [open issues] for a full list of proposed features (and known issues).
 
