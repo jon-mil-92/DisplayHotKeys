@@ -26,9 +26,9 @@ import com.dhk.localization.Localizer;
 public class HotKey {
 
     private List<Key> keys;
+    private boolean changingHotKey;
     private boolean hotKeyPressed;
     private boolean hotKeyHeldDown;
-    private boolean changingHotKey;
 
     /**
      * Constructor for the {@link HotKey} class.

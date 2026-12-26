@@ -32,9 +32,9 @@ import com.dhk.window.WindowUtil;
  */
 public class WindowController implements IController, WindowListener {
 
-    private MinimizeToTray minimizeToTray;
     private DhkModel model;
     private DhkView view;
+    private MinimizeToTray minimizeToTray;
 
     /**
      * Constructor for the {@link WindowController} class.

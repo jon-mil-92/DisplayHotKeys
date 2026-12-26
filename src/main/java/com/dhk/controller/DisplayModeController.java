@@ -31,8 +31,8 @@ import com.dhk.window.WindowUtil;
  */
 public class DisplayModeController implements IController {
 
-    private DhkView view;
     private DhkModel model;
+    private DhkView view;
     private SettingsManager settingsMgr;
 
     /**

@@ -50,6 +50,15 @@ public class Localizer {
     }
 
     /**
+     * Gets the language the application's text is supplied in.
+     *
+     * @return The selected language
+     */
+    public static Language getLanguage() {
+        return selectedLanguage;
+    }
+
+    /**
      * Selects the language the application's text is supplied in, along with the font that draws its script. The font
      * takes effect the next time the theme is set up, which every rebuild of the application does.
      *
@@ -65,15 +74,6 @@ public class Localizer {
         selectedLanguage = language;
 
         FlatLaf.setPreferredFontFamily(language.getFontFamily());
-    }
-
-    /**
-     * Gets the language the application's text is supplied in.
-     *
-     * @return The selected language
-     */
-    public static Language getLanguage() {
-        return selectedLanguage;
     }
 
     /**

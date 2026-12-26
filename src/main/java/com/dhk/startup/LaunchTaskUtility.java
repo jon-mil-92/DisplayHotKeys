@@ -34,31 +34,14 @@ import com.dhk.main.VersionRetriever;
 public class LaunchTaskUtility {
 
     /**
+     * Path of the packaged executable the task runs, or null in a development run that has none.
+     */
+    private static final String APP_EXE_PATH = resolveAppExePath();
+
+    /**
      * Name the scheduled task is registered under.
      */
     private static final String TASK_NAME = "Display Hot Keys";
-
-    /**
-     * Command line utility that queries and registers scheduled tasks.
-     */
-    private static final String TASK_COMMAND = "schtasks";
-
-    /**
-     * Exit code the task command returns when it succeeds.
-     */
-    private static final int TASK_COMMAND_SUCCESS = 0;
-
-    /**
-     * Priority the task runs the application at, which gives it the normal processor, disk, and memory priority of an
-     * application started from Explorer. The scheduler's default of 7 runs the application as a background process.
-     */
-    private static final String NORMAL_TASK_PRIORITY = "4";
-
-    /**
-     * Priority the scheduler gives a task by default, which runs the application as a background process. A task that
-     * records a version and carries no priority element was set to this by the user.
-     */
-    private static final String BACKGROUND_TASK_PRIORITY = "7";
 
     /**
      * Opening tag of the task definition's triggers block.
@@ -79,6 +62,18 @@ public class LaunchTaskUtility {
      * Element that marks the enclosing trigger as disabled.
      */
     private static final String DISABLED_ELEMENT = "<Enabled>false</Enabled>";
+
+    /**
+     * Priority the task runs the application at, which gives it the normal processor, disk, and memory priority of an
+     * application started from Explorer. The scheduler's default of 7 runs the application as a background process.
+     */
+    private static final String NORMAL_TASK_PRIORITY = "4";
+
+    /**
+     * Priority the scheduler gives a task by default, which runs the application as a background process. A task that
+     * records a version and carries no priority element was set to this by the user.
+     */
+    private static final String BACKGROUND_TASK_PRIORITY = "7";
 
     /**
      * Opening tag of the task definition's priority. The scheduler stores its background default of 7 as no priority
@@ -109,14 +104,19 @@ public class LaunchTaskUtility {
     private static final String BYTE_ORDER_MARK = "\uFEFF";
 
     /**
-     * Path of the packaged executable the task runs, or null in a development run that has none.
-     */
-    private static final String APP_EXE_PATH = resolveAppExePath();
-
-    /**
      * Version of this application, which the task records so a task registered by another version is rewritten.
      */
     private static final String APP_VERSION = VersionRetriever.getVersion();
+
+    /**
+     * Command line utility that queries and registers scheduled tasks.
+     */
+    private static final String TASK_COMMAND = "schtasks";
+
+    /**
+     * Exit code the task command returns when it succeeds.
+     */
+    private static final int TASK_COMMAND_SUCCESS = 0;
 
     /**
      * Default constructor for the {@link LaunchTaskUtility} class.
@@ -215,38 +215,6 @@ public class LaunchTaskUtility {
     }
 
     /**
-     * Runs the task command line utility with the given arguments.
-     *
-     * @param taskArguments
-     *            - The arguments to pass to the task command line utility
-     *
-     * @return The command's output, or null if the command failed
-     */
-    private static String runTaskCommand(String... taskArguments) {
-        List<String> taskCommand = new ArrayList<>();
-        taskCommand.add(TASK_COMMAND);
-        taskCommand.addAll(Arrays.asList(taskArguments));
-
-        ProcessBuilder taskCommandBuilder = new ProcessBuilder(taskCommand);
-        taskCommandBuilder.redirectErrorStream(true);
-
-        try {
-            Process taskProcess = taskCommandBuilder.start();
-
-            // Read the whole output before waiting, so the utility never blocks on a full pipe
-            String taskOutput = new String(taskProcess.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-
-            return taskProcess.waitFor() == TASK_COMMAND_SUCCESS ? taskOutput : null;
-        } catch (IOException _) {
-            return null;
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-
-            return null;
-        }
-    }
-
-    /**
      * Determines whether the task is registered and already matches the running executable, the wanted logon trigger
      * state, the wanted instance policy, and this application's version. The scheduler rewrites the whitespace of the
      * definition it stores, so each built element is matched without its own.
@@ -279,47 +247,6 @@ public class LaunchTaskUtility {
         }
 
         return isTriggerEnabled(taskXml) == runOnStartup;
-    }
-
-    /**
-     * Builds the command element, which holds the path of the executable the task runs.
-     *
-     * @return The command XML
-     */
-    private static String buildCommand() {
-        return "      <Command>" + escapeXml(APP_EXE_PATH) + "</Command>\n";
-    }
-
-    /**
-     * Escapes the characters that would otherwise terminate or corrupt the enclosing XML element, since an installation
-     * path may legitimately contain an ampersand.
-     *
-     * @param text
-     *            - The text to escape
-     *
-     * @return The escaped text
-     */
-    private static String escapeXml(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-    }
-
-    /**
-     * Builds the multiple instances policy element. The task starts a second instance in parallel so it reaches the
-     * single-instance check and reports that the application is already running, instead of dropping the launch.
-     *
-     * @return The multiple instances policy XML
-     */
-    private static String buildMultipleInstancesPolicy() {
-        return "    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>\n";
-    }
-
-    /**
-     * Builds the version element, which records the version of the application that registered the task.
-     *
-     * @return The version XML
-     */
-    private static String buildVersion() {
-        return "    " + VERSION_OPEN_ELEMENT + APP_VERSION + VERSION_CLOSE_ELEMENT + "\n";
     }
 
     /**
@@ -497,6 +424,25 @@ public class LaunchTaskUtility {
     }
 
     /**
+     * Builds the version element, which records the version of the application that registered the task.
+     *
+     * @return The version XML
+     */
+    private static String buildVersion() {
+        return "    " + VERSION_OPEN_ELEMENT + APP_VERSION + VERSION_CLOSE_ELEMENT + "\n";
+    }
+
+    /**
+     * Builds the multiple instances policy element. The task starts a second instance in parallel so it reaches the
+     * single-instance check and reports that the application is already running, instead of dropping the launch.
+     *
+     * @return The multiple instances policy XML
+     */
+    private static String buildMultipleInstancesPolicy() {
+        return "    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>\n";
+    }
+
+    /**
      * Builds the priority element, which sets the processor, disk, and memory priority of the application it starts.
      *
      * @param priority
@@ -525,6 +471,60 @@ public class LaunchTaskUtility {
         logonTrigger.append("    </LogonTrigger>\n");
 
         return logonTrigger.toString();
+    }
+
+    /**
+     * Builds the command element, which holds the path of the executable the task runs.
+     *
+     * @return The command XML
+     */
+    private static String buildCommand() {
+        return "      <Command>" + escapeXml(APP_EXE_PATH) + "</Command>\n";
+    }
+
+    /**
+     * Escapes the characters that would otherwise terminate or corrupt the enclosing XML element, since an installation
+     * path may legitimately contain an ampersand.
+     *
+     * @param text
+     *            - The text to escape
+     *
+     * @return The escaped text
+     */
+    private static String escapeXml(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /**
+     * Runs the task command line utility with the given arguments.
+     *
+     * @param taskArguments
+     *            - The arguments to pass to the task command line utility
+     *
+     * @return The command's output, or null if the command failed
+     */
+    private static String runTaskCommand(String... taskArguments) {
+        List<String> taskCommand = new ArrayList<>();
+        taskCommand.add(TASK_COMMAND);
+        taskCommand.addAll(Arrays.asList(taskArguments));
+
+        ProcessBuilder taskCommandBuilder = new ProcessBuilder(taskCommand);
+        taskCommandBuilder.redirectErrorStream(true);
+
+        try {
+            Process taskProcess = taskCommandBuilder.start();
+
+            // Read the whole output before waiting, so the utility never blocks on a full pipe
+            String taskOutput = new String(taskProcess.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+            return taskProcess.waitFor() == TASK_COMMAND_SUCCESS ? taskOutput : null;
+        } catch (IOException _) {
+            return null;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+
+            return null;
+        }
     }
 
 }

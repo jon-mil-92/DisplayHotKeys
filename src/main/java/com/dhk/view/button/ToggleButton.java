@@ -26,13 +26,13 @@ import javax.swing.event.ChangeListener;
  */
 public class ToggleButton extends Button {
 
+    private boolean on;
     private Icon onIdleIcon;
     private Icon offIdleIcon;
     private Icon onHoverIcon;
     private Icon offHoverIcon;
     private Icon onHeldIcon;
     private Icon offHeldIcon;
-    private boolean on;
 
     /**
      * Serialization version of the {@link ToggleButton} class.

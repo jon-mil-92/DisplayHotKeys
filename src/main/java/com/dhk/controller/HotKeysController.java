@@ -63,24 +63,30 @@ import com.dhk.window.WindowUtil;
  */
 public class HotKeysController implements IController {
 
-    private DhkView view;
     private DhkModel model;
+    private DhkView view;
     private DhkController controller;
     private SettingsManager settingsMgr;
-    private DisplayConfig displayConfig;
-    private SetDisplay setDisplay;
-    private HotKey hotKeyBackup;
-    private RecordingTarget recordingTarget;
-    private Timer idleTimer;
-    private Timer releaseMessageTimer;
-    private AppRefresher appRefresher;
+    private HotKeyDispatcher hotKeyDispatcher;
     private int currentKeyCount;
     private int maxNumOfSlots;
+    private SetDisplay setDisplay;
     private boolean showReleaseMessage;
     private boolean anyHotKeySubset;
     private volatile boolean anyHotKeyChanging;
+    private DisplayConfig displayConfig;
+    private AppRefresher appRefresher;
+    private Timer idleTimer;
+    private Timer releaseMessageTimer;
+    private RecordingTarget recordingTarget;
     private volatile Set<Integer> activeKeyCodes;
-    private HotKeyDispatcher hotKeyDispatcher;
+    private HotKey hotKeyBackup;
+
+    /**
+     * Key under which the presses of the global action hot keys, which act on every display, are collected next to the
+     * presses of each display's own action hot keys.
+     */
+    private static final int ALL_DISPLAYS = -1;
 
     /**
      * Message key of the Change Hot Key button's text while no hot key is being recorded.
@@ -126,12 +132,6 @@ public class HotKeysController implements IController {
      * Most keys a single hot key can combine.
      */
     private static final int MAX_KEY_COUNT = 3;
-
-    /**
-     * Key under which the presses of the global action hot keys, which act on every display, are collected next to the
-     * presses of each display's own action hot keys.
-     */
-    private static final int ALL_DISPLAYS = -1;
 
     /**
      * Constructor for the {@link HotKeysController} class.
@@ -284,30 +284,6 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Collects a press of an action hot key for the given display, or for every display under {@link #ALL_DISPLAYS}, so
-     * every action pressed together is applied once all hot keys have been scanned.
-     *
-     * @param action
-     *            - The action of the pressed hot key
-     * @param displayIndex
-     *            - The index of the display the hot key belongs to, or {@link #ALL_DISPLAYS} for a global hot key
-     * @param hdrToggleDisplays
-     *            - The indexes of the displays to toggle HDR for
-     * @param displayToDpiStepMap
-     *            - The number of percentages to move the DPI scale by for each targeted display index
-     */
-    private void collectActionPress(DisplayAction action, int displayIndex, Set<Integer> hdrToggleDisplays,
-            Map<Integer, Integer> displayToDpiStepMap) {
-        if (action == DisplayAction.TOGGLE_HDR) {
-            hdrToggleDisplays.add(displayIndex);
-            return;
-        }
-
-        // Both steps can complete on one press, so their step counts add up and a press of both still counts at 0
-        displayToDpiStepMap.merge(displayIndex, action.getDpiScaleStepCount(), Integer::sum);
-    }
-
-    /**
      * Handles a key release the hot key dispatcher hands on, ending a hot key change once its keys are all released.
      * Runs on the EDT, in the order the keys were released.
      *
@@ -393,55 +369,6 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Restores the key states held as of the key events already handled onto the freshly rebuilt model, so a hot key
-     * can match again without releasing every key. A fully held combo is marked held down so it is never re-applied.
-     */
-    private void seedHeldKeyStates() {
-        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
-                seedHeldKeyState(model.getSlot(displayIndex, slotIndex).getHotKey());
-            }
-        }
-
-        for (HotKey uniqueHotKey : getUniqueHotKeys()) {
-            seedHeldKeyState(uniqueHotKey);
-        }
-    }
-
-    /**
-     * Restores the held key states onto the given hot key, marking a fully held combo as held down so it is not fired
-     * again on the next event.
-     *
-     * @param hotKey
-     *            - The hot key to restore the held key states onto
-     */
-    private void seedHeldKeyState(HotKey hotKey) {
-        List<Key> keys = hotKey.getKeys();
-        boolean allKeysPressed = !keys.isEmpty();
-
-        for (int keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
-            boolean keyHeld = hotKeyDispatcher.isKeyHeld(keys.get(keyIndex).getKey());
-            keys.get(keyIndex).setKeyPressed(keyHeld);
-            allKeysPressed &= keyHeld;
-        }
-
-        hotKey.setHotKeyPressed(allKeysPressed);
-        hotKey.setHotKeyHeldDown(allKeysPressed);
-    }
-
-    /**
-     * Starts recording a new hot key for the specified slot.
-     *
-     * @param displayIndex
-     *            - The index of the display to update the hot key for
-     * @param slotIndex
-     *            - The index of the slot to change the hot key for
-     */
-    private void slotHotKeyChangeEvent(int displayIndex, int slotIndex) {
-        beginHotKeyChange(new RecordingTarget(displayIndex, slotIndex));
-    }
-
-    /**
      * Starts recording a new Display Info hot key from the given global settings dialog, which shows the hot key and
      * holds the controls that are disabled while it is recorded.
      *
@@ -515,22 +442,52 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Clears and saves the hot key of the given target, which a dialog row shows, then returns the focus to the dialog
-     * so the Clear Hot Key button it disables does not keep it.
-     *
-     * @param target
-     *            - The Display Info or action hot key to clear
-     * @param dialog
-     *            - The dialog showing the hot key
+     * Restores the key states held as of the key events already handled onto the freshly rebuilt model, so a hot key
+     * can match again without releasing every key. A fully held combo is marked held down so it is never re-applied.
      */
-    private void clearHotKey(RecordingTarget target, OverlayDialog dialog) {
-        target.getHotKey().getKeys().clear();
-        target.showHotKeyText();
-        target.getHotKeyRow().getClearHotKeyButton().setEnabled(false);
-        target.saveHotKey();
-        rebuildActiveKeyCodes();
+    private void seedHeldKeyStates() {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
+            for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
+                seedHeldKeyState(model.getSlot(displayIndex, slotIndex).getHotKey());
+            }
+        }
 
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
+        for (HotKey uniqueHotKey : getUniqueHotKeys()) {
+            seedHeldKeyState(uniqueHotKey);
+        }
+    }
+
+    /**
+     * Restores the held key states onto the given hot key, marking a fully held combo as held down so it is not fired
+     * again on the next event.
+     *
+     * @param hotKey
+     *            - The hot key to restore the held key states onto
+     */
+    private void seedHeldKeyState(HotKey hotKey) {
+        List<Key> keys = hotKey.getKeys();
+        boolean allKeysPressed = !keys.isEmpty();
+
+        for (int keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
+            boolean keyHeld = hotKeyDispatcher.isKeyHeld(keys.get(keyIndex).getKey());
+            keys.get(keyIndex).setKeyPressed(keyHeld);
+            allKeysPressed &= keyHeld;
+        }
+
+        hotKey.setHotKeyPressed(allKeysPressed);
+        hotKey.setHotKeyHeldDown(allKeysPressed);
+    }
+
+    /**
+     * Starts recording a new hot key for the specified slot.
+     *
+     * @param displayIndex
+     *            - The index of the display to update the hot key for
+     * @param slotIndex
+     *            - The index of the slot to change the hot key for
+     */
+    private void slotHotKeyChangeEvent(int displayIndex, int slotIndex) {
+        beginHotKeyChange(new RecordingTarget(displayIndex, slotIndex));
     }
 
     /**
@@ -566,6 +523,71 @@ public class HotKeysController implements IController {
     }
 
     /**
+     * Starts a timer to leave the "changing hot key" state when the user is idle while changing a hot key.
+     *
+     * @param milliseconds
+     *            - The timeout value
+     */
+    private void startIdleTimer(int milliseconds) {
+        idleTimer = new Timer(milliseconds, new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                leaveChangingHotKeyState();
+            }
+        });
+
+        idleTimer.setRepeats(false);
+        idleTimer.start();
+    }
+
+    /**
+     * Leaves the "changing hot key" state for the hot key being recorded, keeping the recorded hot key when it is
+     * usable and restoring the backed up hot key otherwise, then saves whichever hot key results.
+     */
+    private void leaveChangingHotKeyState() {
+        currentKeyCount = 0;
+
+        if (idleTimer != null) {
+            idleTimer.stop();
+            idleTimer = null;
+        }
+
+        RecordingTarget target = recordingTarget;
+
+        if (target == null) {
+            return;
+        }
+
+        // If the user did not type any keys before the idle timeout or any hot key is a subset of another
+        if (target.getHotKey().getKeys().isEmpty() || anyHotKeySubset) {
+            if (anyHotKeySubset) {
+                target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_NOT_SET_KEY));
+            }
+
+            target.setHotKey(hotKeyBackup);
+            target.showHotKeyText();
+            anyHotKeySubset = false;
+        } else {
+            target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_SET_KEY));
+        }
+
+        target.getHotKey().setChangingHotKey(false);
+        target.showRecording(false);
+        recordingTarget = null;
+        anyHotKeyChanging = false;
+
+        target.saveHotKey();
+
+        // Hot key definitions may have changed; rebuild the membership cache
+        rebuildActiveKeyCodes();
+
+        if (!showReleaseMessage) {
+            target.getChangeHotKeyButton().setText(Localizer.getText(CHANGE_HOT_KEY_KEY));
+            target.enableControls();
+        }
+    }
+
+    /**
      * Updates the keys and state of the given hot key for a key press, and checks whether the press completes the hot
      * key, so the hot key acts once on the press that completes it rather than again while it is held down.
      *
@@ -596,22 +618,6 @@ public class HotKeysController implements IController {
         for (int keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
             if (keyEvent.getVirtualKeyCode() == keys.get(keyIndex).getKey()) {
                 keys.get(keyIndex).setKeyPressed(true);
-            }
-        }
-    }
-
-    /**
-     * Sets hot key keys as not pressed if the given key event matches a key in the hot key.
-     *
-     * @param keyEvent
-     *            - The key event that occurred
-     * @param keys
-     *            - The array list of keys for a hot key
-     */
-    private void setReleasedKeys(NativeKeyEvent keyEvent, List<Key> keys) {
-        for (int keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
-            if (keyEvent.getVirtualKeyCode() == keys.get(keyIndex).getKey()) {
-                keys.get(keyIndex).setKeyPressed(false);
             }
         }
     }
@@ -651,6 +657,30 @@ public class HotKeysController implements IController {
         }
 
         return allKeysPressed;
+    }
+
+    /**
+     * Collects a press of an action hot key for the given display, or for every display under {@link #ALL_DISPLAYS}, so
+     * every action pressed together is applied once all hot keys have been scanned.
+     *
+     * @param action
+     *            - The action of the pressed hot key
+     * @param displayIndex
+     *            - The index of the display the hot key belongs to, or {@link #ALL_DISPLAYS} for a global hot key
+     * @param hdrToggleDisplays
+     *            - The indexes of the displays to toggle HDR for
+     * @param displayToDpiStepMap
+     *            - The number of percentages to move the DPI scale by for each targeted display index
+     */
+    private void collectActionPress(DisplayAction action, int displayIndex, Set<Integer> hdrToggleDisplays,
+            Map<Integer, Integer> displayToDpiStepMap) {
+        if (action == DisplayAction.TOGGLE_HDR) {
+            hdrToggleDisplays.add(displayIndex);
+            return;
+        }
+
+        // Both steps can complete on one press, so their step counts add up and a press of both still counts at 0
+        displayToDpiStepMap.merge(displayIndex, action.getDpiScaleStepCount(), Integer::sum);
     }
 
     /**
@@ -712,50 +742,6 @@ public class HotKeysController implements IController {
         for (HotKey uniqueHotKey : getUniqueHotKeys()) {
             if (uniqueHotKey != recordedHotKey && recordedHotKey.overlaps(uniqueHotKey)) {
                 return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Gets every hot key that must be unique, which is each display's action hot keys, the Display Info hot key, and
-     * the global action hot keys. None of them may overlap any other hot key.
-     *
-     * @return The hot keys that must be unique
-     */
-    private List<HotKey> getUniqueHotKeys() {
-        List<HotKey> uniqueHotKeys = new ArrayList<>();
-
-        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            for (DisplayAction action : DisplayAction.values()) {
-                uniqueHotKeys.add(model.getActionHotKey(displayIndex, action));
-            }
-        }
-
-        uniqueHotKeys.add(model.getDisplayInfoHotKey());
-
-        for (DisplayAction action : DisplayAction.values()) {
-            uniqueHotKeys.add(model.getGlobalActionHotKey(action));
-        }
-
-        return uniqueHotKeys;
-    }
-
-    /**
-     * Checks whether the given hot key overlaps the hot key of any slot of any display, active or not.
-     *
-     * @param hotKey
-     *            - The hot key to check
-     *
-     * @return Whether the given hot key overlaps any slot hot key
-     */
-    private boolean overlapsAnySlotHotKey(HotKey hotKey) {
-        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
-                if (hotKey.overlaps(model.getSlot(displayIndex, slotIndex).getHotKey())) {
-                    return true;
-                }
             }
         }
 
@@ -872,6 +858,50 @@ public class HotKeysController implements IController {
      */
     private boolean isSameHotKey(List<Key> keys, List<Key> otherKeys) {
         return keys.size() == otherKeys.size() && keys.containsAll(otherKeys);
+    }
+
+    /**
+     * Checks whether the given hot key overlaps the hot key of any slot of any display, active or not.
+     *
+     * @param hotKey
+     *            - The hot key to check
+     *
+     * @return Whether the given hot key overlaps any slot hot key
+     */
+    private boolean overlapsAnySlotHotKey(HotKey hotKey) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
+            for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
+                if (hotKey.overlaps(model.getSlot(displayIndex, slotIndex).getHotKey())) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Gets every hot key that must be unique, which is each display's action hot keys, the Display Info hot key, and
+     * the global action hot keys. None of them may overlap any other hot key.
+     *
+     * @return The hot keys that must be unique
+     */
+    private List<HotKey> getUniqueHotKeys() {
+        List<HotKey> uniqueHotKeys = new ArrayList<>();
+
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
+            for (DisplayAction action : DisplayAction.values()) {
+                uniqueHotKeys.add(model.getActionHotKey(displayIndex, action));
+            }
+        }
+
+        uniqueHotKeys.add(model.getDisplayInfoHotKey());
+
+        for (DisplayAction action : DisplayAction.values()) {
+            uniqueHotKeys.add(model.getGlobalActionHotKey(action));
+        }
+
+        return uniqueHotKeys;
     }
 
     /**
@@ -1085,49 +1115,18 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Leaves the "changing hot key" state for the hot key being recorded, keeping the recorded hot key when it is
-     * usable and restoring the backed up hot key otherwise, then saves whichever hot key results.
+     * Sets hot key keys as not pressed if the given key event matches a key in the hot key.
+     *
+     * @param keyEvent
+     *            - The key event that occurred
+     * @param keys
+     *            - The array list of keys for a hot key
      */
-    private void leaveChangingHotKeyState() {
-        currentKeyCount = 0;
-
-        if (idleTimer != null) {
-            idleTimer.stop();
-            idleTimer = null;
-        }
-
-        RecordingTarget target = recordingTarget;
-
-        if (target == null) {
-            return;
-        }
-
-        // If the user did not type any keys before the idle timeout or any hot key is a subset of another
-        if (target.getHotKey().getKeys().isEmpty() || anyHotKeySubset) {
-            if (anyHotKeySubset) {
-                target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_NOT_SET_KEY));
+    private void setReleasedKeys(NativeKeyEvent keyEvent, List<Key> keys) {
+        for (int keyIndex = 0; keyIndex < keys.size(); keyIndex++) {
+            if (keyEvent.getVirtualKeyCode() == keys.get(keyIndex).getKey()) {
+                keys.get(keyIndex).setKeyPressed(false);
             }
-
-            target.setHotKey(hotKeyBackup);
-            target.showHotKeyText();
-            anyHotKeySubset = false;
-        } else {
-            target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_SET_KEY));
-        }
-
-        target.getHotKey().setChangingHotKey(false);
-        target.showRecording(false);
-        recordingTarget = null;
-        anyHotKeyChanging = false;
-
-        target.saveHotKey();
-
-        // Hot key definitions may have changed; rebuild the membership cache
-        rebuildActiveKeyCodes();
-
-        if (!showReleaseMessage) {
-            target.getChangeHotKeyButton().setText(Localizer.getText(CHANGE_HOT_KEY_KEY));
-            target.enableControls();
         }
     }
 
@@ -1155,21 +1154,22 @@ public class HotKeysController implements IController {
     }
 
     /**
-     * Starts a timer to leave the "changing hot key" state when the user is idle while changing a hot key.
+     * Clears and saves the hot key of the given target, which a dialog row shows, then returns the focus to the dialog
+     * so the Clear Hot Key button it disables does not keep it.
      *
-     * @param milliseconds
-     *            - The timeout value
+     * @param target
+     *            - The Display Info or action hot key to clear
+     * @param dialog
+     *            - The dialog showing the hot key
      */
-    private void startIdleTimer(int milliseconds) {
-        idleTimer = new Timer(milliseconds, new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                leaveChangingHotKeyState();
-            }
-        });
+    private void clearHotKey(RecordingTarget target, OverlayDialog dialog) {
+        target.getHotKey().getKeys().clear();
+        target.showHotKeyText();
+        target.getHotKeyRow().getClearHotKeyButton().setEnabled(false);
+        target.saveHotKey();
+        rebuildActiveKeyCodes();
 
-        idleTimer.setRepeats(false);
-        idleTimer.start();
+        dialog.getDefaultFocusComponent().requestFocusInWindow();
     }
 
     /**
@@ -1277,41 +1277,12 @@ public class HotKeysController implements IController {
      */
     private class RecordingTarget {
 
-        private Kind kind;
         private int displayIndex;
         private int slotIndex;
         private GlobalSettingsDialog globalSettingsDialog;
         private AdditionalHotKeysDialog additionalHotKeysDialog;
         private DisplayAction action;
-
-        /**
-         * The kinds of hot key that can be recorded, each kept in its own place in the model and the settings file.
-         *
-         * @author Jonathan R. Miller
-         */
-        private enum Kind {
-
-            /**
-             * A slot's hot key, which applies the slot's display settings.
-             */
-            SLOT,
-
-            /**
-             * The Display Info hot key, which shows the applied settings of every display.
-             */
-            DISPLAY_INFO,
-
-            /**
-             * A display's action hot key, which performs its action on that display.
-             */
-            DISPLAY_ACTION,
-
-            /**
-             * A global action hot key, which performs its action on every display.
-             */
-            GLOBAL_ACTION
-
-        }
+        private Kind kind;
 
         /**
          * Constructor for the {@link RecordingTarget} class, targeting the hot key of a slot.
@@ -1494,6 +1465,35 @@ public class HotKeysController implements IController {
                 case DISPLAY_INFO, GLOBAL_ACTION -> globalSettingsDialog.setControlsEnabled(true);
                 case DISPLAY_ACTION -> additionalHotKeysDialog.setControlsEnabled(true);
             }
+        }
+
+        /**
+         * The kinds of hot key that can be recorded, each kept in its own place in the model and the settings file.
+         *
+         * @author Jonathan R. Miller
+         */
+        private enum Kind {
+
+            /**
+             * A slot's hot key, which applies the slot's display settings.
+             */
+            SLOT,
+
+            /**
+             * The Display Info hot key, which shows the applied settings of every display.
+             */
+            DISPLAY_INFO,
+
+            /**
+             * A display's action hot key, which performs its action on that display.
+             */
+            DISPLAY_ACTION,
+
+            /**
+             * A global action hot key, which performs its action on every display.
+             */
+            GLOBAL_ACTION
+
         }
 
     }

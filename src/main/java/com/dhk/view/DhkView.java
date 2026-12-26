@@ -61,16 +61,21 @@ import com.formdev.flatlaf.ui.FlatUIUtils;
 public class DhkView implements IView {
 
     private DhkModel model;
-    private DisplayConfig displayConfig;
     private JFrame frame;
     private JPanel mainPanel;
     private JPanel displayPanel;
     private JPanel menuPanel;
     private GridBagConstraints mainPanelConstraints;
     private JLabel selectedDisplayLabel;
+    private CenteredComboBox<Integer> displayIds;
     private JLabel numberOfActiveSlotsLabel;
-    private JLabel clearSlotHeader;
+    private Map<Integer, CenteredComboBox<Integer>> numberOfActiveSlotsMap;
+    private Button additionalHotKeysButton;
+    private Button globalSettingsButton;
+    private Button aboutButton;
+    private ThemeableButton themeButton;
     private JSeparator slotTableSeparator;
+    private Button clearAllButton;
     private JLabel applySlotHeader;
     private JLabel resolutionHeader;
     private JLabel refreshRateHeader;
@@ -80,37 +85,14 @@ public class DhkView implements IView {
     private JLabel hotKeyHeader;
     private JLabel clearHotKeyHeader;
     private JLabel changeHotKeyHeader;
-    private CenteredComboBox<Integer> displayIds;
-    private Map<Integer, List<Slot>> displayMap;
-    private Map<Integer, CenteredComboBox<Integer>> numberOfActiveSlotsMap;
+    private JLabel clearSlotHeader;
     private CenteredComboBox<Integer> noDisplayIdsPlaceholder;
     private CenteredComboBox<Integer> noActiveSlotsPlaceholder;
-    private Button clearAllButton;
-    private Button additionalHotKeysButton;
-    private Button globalSettingsButton;
-    private Button aboutButton;
-    private ThemeableButton themeButton;
+    private boolean startMinimizedToTray;
+    private DisplayConfig displayConfig;
+    private Map<Integer, List<Slot>> displayMap;
     private List<Button> buttons;
     private int shownDisplayIndex;
-    private boolean startMinimizedToTray;
-
-    /**
-     * Main panel row of the first slot, which sits below the top controls, the slot table separator, and the column
-     * headers.
-     */
-    private static final int FIRST_SLOT_GRID_Y = 3;
-
-    /**
-     * Message key of each orientation mode's name, indexed by the orientation mode a slot stores.
-     */
-    private static final String[] ORIENTATION_MODE_KEYS = {"orientation.landscape", "orientation.portrait",
-            "orientation.landscapeFlipped", "orientation.portraitFlipped"};
-
-    /**
-     * Message key of each scaling mode's name, indexed by the scaling mode a slot stores.
-     */
-    private static final String[] SCALING_MODE_KEYS = {"scalingMode.preserved", "scalingMode.stretched",
-            "scalingMode.centered"};
 
     /**
      * Message key of the slot table's resolution column header, which the display info overlay reuses as a label.
@@ -136,6 +118,24 @@ public class DhkView implements IView {
      * Message key of the slot table's orientation column header, which the display info overlay reuses as a label.
      */
     static final String ORIENTATION_HEADER_KEY = "column.orientation";
+
+    /**
+     * Message key of each orientation mode's name, indexed by the orientation mode a slot stores.
+     */
+    private static final String[] ORIENTATION_MODE_KEYS = {"orientation.landscape", "orientation.portrait",
+            "orientation.landscapeFlipped", "orientation.portraitFlipped"};
+
+    /**
+     * Message key of each scaling mode's name, indexed by the scaling mode a slot stores.
+     */
+    private static final String[] SCALING_MODE_KEYS = {"scalingMode.preserved", "scalingMode.stretched",
+            "scalingMode.centered"};
+
+    /**
+     * Main panel row of the first slot, which sits below the top controls, the slot table separator, and the column
+     * headers.
+     */
+    private static final int FIRST_SLOT_GRID_Y = 3;
 
     /**
      * Constructor for the {@link DhkView} class.
@@ -209,33 +209,6 @@ public class DhkView implements IView {
     }
 
     /**
-     * Packs the newly created frame and fits it to the default display, then shows it unless it is bound for the tray.
-     */
-    private void showNewFrame() {
-        frame.pack();
-
-        /*
-         * Cap the packed size to the display's working area (reserving room for any needed scroll bars) before
-         * computing the location, so the frame fits on screen immediately. The fit settles once the frame is on screen
-         */
-        WindowUtil.fitFrame(frame);
-
-        /*
-         * Make the frame visible after all components are added and the frame is packed. Showing the frame earlier can
-         * cause transient artifacts (ghost copies) during repaint. A frame bound for the tray is never shown at all,
-         * since showing and then hiding it flashes an unpainted window for as long as the tray takes to come up
-         */
-        if (startMinimizedToTray) {
-            return;
-        }
-
-        frame.setVisible(true);
-
-        // Showing alone cannot take the foreground at launch
-        frame.toFront();
-    }
-
-    /**
      * Re-initializes the view inside the existing frame, keeping the selected display. Any drop-down, confirmation, or
      * notice still open is closed first, since it would act on the state the re-initialization replaces.
      */
@@ -248,18 +221,6 @@ public class DhkView implements IView {
         int previousSelectedDisplayIndex = (displayIds != null) ? displayIds.getSelectedIndex() : 0;
 
         initView(previousSelectedDisplayIndex);
-    }
-
-    /**
-     * Closes every confirmation and notice still open, each of which then reports that it closed unanswered. The frame
-     * and the dialogs fitted like it are rebuilt in place instead, so they are left open.
-     */
-    private void closeTransientDialogs() {
-        for (Window window : Window.getWindows()) {
-            if (window instanceof JDialog && window.isShowing() && !WindowUtil.isFitted(window)) {
-                window.dispose();
-            }
-        }
     }
 
     /**
@@ -670,6 +631,45 @@ public class DhkView implements IView {
     }
 
     /**
+     * Packs the newly created frame and fits it to the default display, then shows it unless it is bound for the tray.
+     */
+    private void showNewFrame() {
+        frame.pack();
+
+        /*
+         * Cap the packed size to the display's working area (reserving room for any needed scroll bars) before
+         * computing the location, so the frame fits on screen immediately. The fit settles once the frame is on screen
+         */
+        WindowUtil.fitFrame(frame);
+
+        /*
+         * Make the frame visible after all components are added and the frame is packed. Showing the frame earlier can
+         * cause transient artifacts (ghost copies) during repaint. A frame bound for the tray is never shown at all,
+         * since showing and then hiding it flashes an unpainted window for as long as the tray takes to come up
+         */
+        if (startMinimizedToTray) {
+            return;
+        }
+
+        frame.setVisible(true);
+
+        // Showing alone cannot take the foreground at launch
+        frame.toFront();
+    }
+
+    /**
+     * Closes every confirmation and notice still open, each of which then reports that it closed unanswered. The frame
+     * and the dialogs fitted like it are rebuilt in place instead, so they are left open.
+     */
+    private void closeTransientDialogs() {
+        for (Window window : Window.getWindows()) {
+            if (window instanceof JDialog && window.isShowing() && !WindowUtil.isFitted(window)) {
+                window.dispose();
+            }
+        }
+    }
+
+    /**
      * Updates the DPI scale percentages combo box for the specified slot to reflect the percentages Windows supports
      * for the slot's currently selected resolution. This is called when a new resolution is selected so the DPI Scale
      * combo box always offers a valid set of percentages for that resolution.
@@ -758,15 +758,6 @@ public class DhkView implements IView {
     }
 
     /**
-     * Gets the clear all button.
-     *
-     * @return The clear all button
-     */
-    public Button getClearAllButton() {
-        return clearAllButton;
-    }
-
-    /**
      * Gets the additional hot keys button.
      *
      * @return The additional hot keys button
@@ -800,6 +791,15 @@ public class DhkView implements IView {
      */
     public ThemeableButton getThemeButton() {
         return themeButton;
+    }
+
+    /**
+     * Gets the clear all button.
+     *
+     * @return The clear all button
+     */
+    public Button getClearAllButton() {
+        return clearAllButton;
     }
 
     /**

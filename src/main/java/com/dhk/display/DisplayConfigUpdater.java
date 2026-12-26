@@ -29,8 +29,8 @@ import com.dhk.view.DhkView;
  */
 public class DisplayConfigUpdater implements DisplayChangeListener {
 
-    private final AppRefresher appRefresher;
     private final DhkController controller;
+    private final AppRefresher appRefresher;
     private boolean cleanedUp;
 
     /**

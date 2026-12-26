@@ -31,9 +31,9 @@ import com.dhk.controller.HotKeysController;
  */
 public class HotKeyDispatcher implements NativeKeyListener {
 
-    private final Set<Integer> heldKeyCodes;
-    private final Set<Integer> dispatchedKeyCodes;
     private volatile HotKeysController hotKeysController;
+    private final Set<Integer> dispatchedKeyCodes;
+    private final Set<Integer> heldKeyCodes;
 
     /**
      * Default constructor for the {@link HotKeyDispatcher} class.

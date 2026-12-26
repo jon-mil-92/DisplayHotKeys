@@ -89,21 +89,21 @@ public class HotKeyRow {
     }
 
     /**
-     * Gets the button that starts recording a new hot key.
-     *
-     * @return The Change Hot Key button
-     */
-    public JButton getChangeHotKeyButton() {
-        return changeHotKeyButton;
-    }
-
-    /**
      * Gets the button that clears the hot key.
      *
      * @return The Clear Hot Key button
      */
     public Button getClearHotKeyButton() {
         return clearHotKeyButton;
+    }
+
+    /**
+     * Gets the button that starts recording a new hot key.
+     *
+     * @return The Change Hot Key button
+     */
+    public JButton getChangeHotKeyButton() {
+        return changeHotKeyButton;
     }
 
     /**

@@ -52,6 +52,12 @@ public class VersionRetriever {
     public static final String UNKNOWN_VERSION = "Unknown";
 
     /**
+     * Lifetime of a cached version, which keeps repeat lookups within GitHub's limit of 60 unauthenticated requests per
+     * hour.
+     */
+    private static final long CACHE_TTL_NANOS = Duration.ofMinutes(5).toNanos();
+
+    /**
      * GitHub API endpoint that returns the latest release of the application.
      */
     private static final URI LATEST_RELEASE_URI = URI
@@ -62,12 +68,6 @@ public class VersionRetriever {
      * endpoint to resolve the label quickly.
      */
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
-
-    /**
-     * Lifetime of a cached version, which keeps repeat lookups within GitHub's limit of 60 unauthenticated requests per
-     * hour.
-     */
-    private static final long CACHE_TTL_NANOS = Duration.ofMinutes(5).toNanos();
 
     /**
      * Extracts the untrusted tag_name value from the release JSON, bounded to a safe length.

@@ -42,18 +42,14 @@ public class SettingsValidator {
     private String[] displayIds;
     private Map<String, DisplayMode[]> landscapeDisplayModesMap;
     private Map<String, DisplayMode[]> portraitDisplayModesMap;
-    private List<Integer> validkeyCodes;
     private boolean repairedProperty;
+    private List<Integer> validkeyCodes;
 
     /**
-     * Key code saved in place of each key a hot key does not use.
+     * Value {@link #getPositiveIntProperty(String, String)} returns for a missing or malformed property, which every
+     * range check rejects because no stored value is negative.
      */
-    private static final int UNSET_KEY_CODE = 0;
-
-    /**
-     * Scaling mode values a slot may store, which stand for preserved, stretched, and centered.
-     */
-    private static final String[] VALID_SCALING_MODES = {"0", "1", "2"};
+    private static final int INVALID_INT_PROPERTY = -1;
 
     /**
      * Display mode written to a repaired slot when its display reports no modes for the slot's orientation.
@@ -61,10 +57,14 @@ public class SettingsValidator {
     private static final DisplayMode DEFAULT_DISPLAY_MODE = new DisplayMode(0, 0, 0, 0);
 
     /**
-     * Value {@link #getPositiveIntProperty(String, String)} returns for a missing or malformed property, which every
-     * range check rejects because no stored value is negative.
+     * Scaling mode values a slot may store, which stand for preserved, stretched, and centered.
      */
-    private static final int INVALID_INT_PROPERTY = -1;
+    private static final String[] VALID_SCALING_MODES = {"0", "1", "2"};
+
+    /**
+     * Key code saved in place of each key a hot key does not use.
+     */
+    private static final int UNSET_KEY_CODE = 0;
 
     /**
      * Constructor for the {@link SettingsValidator} class.
@@ -138,74 +138,6 @@ public class SettingsValidator {
         keyCodeList.removeIf(n -> (n == 0));
 
         return keyCodeList;
-    }
-
-    /**
-     * Repairs a property by writing the given value to the in-memory settings file object, and remembers that a repair
-     * was made so the caller knows to persist the settings file.
-     *
-     * @param section
-     *            - The settings file section that holds the property
-     * @param key
-     *            - The name of the property to repair
-     * @param value
-     *            - The value to write for the property
-     */
-    private void repairProperty(String section, String key, Object value) {
-        ini.put(section, key, String.valueOf(value));
-
-        repairedProperty = true;
-    }
-
-    /**
-     * Checks if a given string is a string representation of a positive integer.
-     *
-     * @param intString
-     *            - The supposed string representation of a positive integer
-     *
-     * @return Whether or not the given string is a string representation of a positive integer
-     */
-    private boolean isPositiveInt(String intString) {
-        String maxIntString = Integer.toString(Integer.MAX_VALUE);
-
-        if (intString.isEmpty() || intString.length() > maxIntString.length()) {
-            return false;
-        }
-
-        for (int charIndex = 0; charIndex < intString.length(); charIndex++) {
-            if (Character.digit(intString.charAt(charIndex), 10) < 0) {
-                return false;
-            }
-        }
-
-        if (intString.length() == maxIntString.length()) {
-            for (int charIndex = 0; charIndex < maxIntString.length(); charIndex++) {
-                char intStringChar = intString.charAt(charIndex);
-                char maxIntChar = maxIntString.charAt(charIndex);
-
-                if (intStringChar > maxIntChar) {
-                    return false;
-                }
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Reads a property that must hold a positive integer, so each validation parses the value only once.
-     *
-     * @param section
-     *            - The settings file section that holds the property
-     * @param key
-     *            - The name of the property to read
-     *
-     * @return The property's value, or {@link #INVALID_INT_PROPERTY} if it is missing or not a positive integer
-     */
-    private int getPositiveIntProperty(String section, String key) {
-        String intString = ini.get(section, key);
-
-        return (intString != null && isPositiveInt(intString)) ? Integer.parseInt(intString) : INVALID_INT_PROPERTY;
     }
 
     /**
@@ -414,6 +346,22 @@ public class SettingsValidator {
     }
 
     /**
+     * Reads a property that must hold a positive integer, so each validation parses the value only once.
+     *
+     * @param section
+     *            - The settings file section that holds the property
+     * @param key
+     *            - The name of the property to read
+     *
+     * @return The property's value, or {@link #INVALID_INT_PROPERTY} if it is missing or not a positive integer
+     */
+    private int getPositiveIntProperty(String section, String key) {
+        String intString = ini.get(section, key);
+
+        return (intString != null && isPositiveInt(intString)) ? Integer.parseInt(intString) : INVALID_INT_PROPERTY;
+    }
+
+    /**
      * Validates the display mode for each slot in the settings file, resetting a missing or malformed mode (such as a
      * pre-fractional one without the numerator/denominator pair) to the default. A well-formed mode is kept even when
      * the display does not currently offer it, since a display that is off or still waking reports only some modes.
@@ -608,6 +556,58 @@ public class SettingsValidator {
                 repairProperty(iniSection, SettingsManager.keyProperty(keyId), UNSET_KEY_CODE);
             }
         }
+    }
+
+    /**
+     * Checks if a given string is a string representation of a positive integer.
+     *
+     * @param intString
+     *            - The supposed string representation of a positive integer
+     *
+     * @return Whether or not the given string is a string representation of a positive integer
+     */
+    private boolean isPositiveInt(String intString) {
+        String maxIntString = Integer.toString(Integer.MAX_VALUE);
+
+        if (intString.isEmpty() || intString.length() > maxIntString.length()) {
+            return false;
+        }
+
+        for (int charIndex = 0; charIndex < intString.length(); charIndex++) {
+            if (Character.digit(intString.charAt(charIndex), 10) < 0) {
+                return false;
+            }
+        }
+
+        if (intString.length() == maxIntString.length()) {
+            for (int charIndex = 0; charIndex < maxIntString.length(); charIndex++) {
+                char intStringChar = intString.charAt(charIndex);
+                char maxIntChar = maxIntString.charAt(charIndex);
+
+                if (intStringChar > maxIntChar) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Repairs a property by writing the given value to the in-memory settings file object, and remembers that a repair
+     * was made so the caller knows to persist the settings file.
+     *
+     * @param section
+     *            - The settings file section that holds the property
+     * @param key
+     *            - The name of the property to repair
+     * @param value
+     *            - The value to write for the property
+     */
+    private void repairProperty(String section, String key, Object value) {
+        ini.put(section, key, String.valueOf(value));
+
+        repairedProperty = true;
     }
 
 }

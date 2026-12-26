@@ -40,12 +40,12 @@ public abstract class OverlayDialog implements IView {
 
     private DhkView view;
     private String title;
-    private Component originalGlassPane;
-    private Component darkeningGlassPane;
-    private JDialog dialog;
-    private WindowAdapter windowListener;
     private Runnable reopenAction;
+    private Component originalGlassPane;
+    private JDialog dialog;
     private boolean dialogClosed;
+    private Component darkeningGlassPane;
+    private WindowAdapter windowListener;
 
     /**
      * Overlay dialog on screen, so a re-initialization can rebuild it inside its window. At most one is open, because
@@ -170,13 +170,6 @@ public abstract class OverlayDialog implements IView {
     }
 
     /**
-     * Detaches this dialog's window listener from its window, which stays on screen for the dialog that takes it over.
-     */
-    private void releaseWindow() {
-        dialog.removeWindowListener(windowListener);
-    }
-
-    /**
      * Builds the dialog's scrolling content and window listener in its window, then darkens the main frame behind it.
      *
      * @param onCloseAction
@@ -284,6 +277,13 @@ public abstract class OverlayDialog implements IView {
         view.getFrame().setGlassPane(originalGlassPane);
 
         dialog.dispose();
+    }
+
+    /**
+     * Detaches this dialog's window listener from its window, which stays on screen for the dialog that takes it over.
+     */
+    private void releaseWindow() {
+        dialog.removeWindowListener(windowListener);
     }
 
     /**
