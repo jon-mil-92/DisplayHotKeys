@@ -118,9 +118,9 @@ public class SettingsManager {
     static final String AUTO_SHOW_INFO_OVERLAY_PROPERTY = "autoShowInfoOverlay";
 
     /**
-     * Application property holding whether GitHub is checked for updates automatically.
+     * Application property holding the hours that must pass between automatic checks for updates.
      */
-    static final String CHECK_FOR_UPDATES_PROPERTY = "checkForUpdates";
+    static final String UPDATE_CHECK_INTERVAL_PROPERTY = "updateCheckInterval";
 
     /**
      * Application property holding whether the global Toggle HDR hot key gives every display the same HDR state.
@@ -151,11 +151,6 @@ public class SettingsManager {
      * Application property holding the number of seconds the info overlay stays visible.
      */
     static final String INFO_OVERLAY_DURATION_PROPERTY = "infoOverlayDuration";
-
-    /**
-     * Application property holding the hours that must pass between queries for the latest version.
-     */
-    static final String UPDATE_CHECK_INTERVAL_PROPERTY = "updateCheckInterval";
 
     /**
      * Slot property holding the width of the slot's resolution.
@@ -218,14 +213,10 @@ public class SettingsManager {
     public static final int MAX_INFO_OVERLAY_DURATION = 20;
 
     /**
-     * Fewest hours between queries for the latest version, which is as long as GitHub's rate limit window.
+     * Hours that can be set between automatic checks for updates, which stand for never, hourly, daily, weekly, and
+     * monthly. They are sorted, so a value's index can be found with a binary search.
      */
-    public static final int MIN_UPDATE_CHECK_INTERVAL = 1;
-
-    /**
-     * Most hours between queries for the latest version.
-     */
-    public static final int MAX_UPDATE_CHECK_INTERVAL = 24;
+    public static final int[] UPDATE_CHECK_INTERVALS = {0, 1, 24, 168, 720};
 
     /**
      * Slot property holding the slot's DPI scale percentage.
@@ -602,22 +593,22 @@ public class SettingsManager {
     }
 
     /**
-     * Gets the check for updates property value from the settings file object.
+     * Gets the update check interval property value from the settings file object.
      *
-     * @return The value for the check for updates property
+     * @return The value for the update check interval property
      */
-    public boolean getIniCheckForUpdates() {
-        return ini.getBoolean(APPLICATION_SECTION, CHECK_FOR_UPDATES_PROPERTY);
+    public int getIniUpdateCheckInterval() {
+        return ini.getInt(APPLICATION_SECTION, UPDATE_CHECK_INTERVAL_PROPERTY);
     }
 
     /**
-     * Sets the check for updates property value in the settings file object.
+     * Sets the update check interval property value in the settings file object.
      *
-     * @param checkForUpdates
-     *            - The new value for the check for updates property
+     * @param updateCheckInterval
+     *            - The new value for the update check interval property
      */
-    public void saveIniCheckForUpdates(boolean checkForUpdates) {
-        ini.put(APPLICATION_SECTION, CHECK_FOR_UPDATES_PROPERTY, checkForUpdates);
+    public void saveIniUpdateCheckInterval(int updateCheckInterval) {
+        ini.put(APPLICATION_SECTION, UPDATE_CHECK_INTERVAL_PROPERTY, updateCheckInterval);
 
         updateSettingsFile();
     }
@@ -744,27 +735,6 @@ public class SettingsManager {
      */
     public void saveIniInfoOverlayDuration(int infoOverlayDuration) {
         ini.put(APPLICATION_SECTION, INFO_OVERLAY_DURATION_PROPERTY, infoOverlayDuration);
-
-        updateSettingsFile();
-    }
-
-    /**
-     * Gets the update check interval property value from the settings file object.
-     *
-     * @return The value for the update check interval property
-     */
-    public int getIniUpdateCheckInterval() {
-        return ini.getInt(APPLICATION_SECTION, UPDATE_CHECK_INTERVAL_PROPERTY);
-    }
-
-    /**
-     * Sets the update check interval property value in the settings file object.
-     *
-     * @param updateCheckInterval
-     *            - The new value for the update check interval property
-     */
-    public void saveIniUpdateCheckInterval(int updateCheckInterval) {
-        ini.put(APPLICATION_SECTION, UPDATE_CHECK_INTERVAL_PROPERTY, updateCheckInterval);
 
         updateSettingsFile();
     }

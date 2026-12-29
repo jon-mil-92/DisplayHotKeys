@@ -31,9 +31,8 @@ import javax.swing.Timer;
 import com.dhk.model.DhkModel;
 
 /**
- * Decides when GitHub is queried for the latest version, for the automatic check and the "About App" dialog alike. No
- * query is sent before the user's interval has passed since the last one, which also holds across restarts because the
- * outcome is saved.
+ * Decides when GitHub is queried for the latest version, for the automatic check and the "About App" dialog alike. Both
+ * share the outcome of the last query, which is saved so that a restart does not query again too soon.
  *
  * @author Jonathan R. Miller
  */
@@ -46,7 +45,7 @@ public class UpdateChecker {
     private boolean lastQueryConnected;
     private long waitUntilMillis;
     private String latestVersion;
-    private volatile boolean newerVersionKnown;
+    private volatile boolean updateAvailable;
 
     /**
      * Delay before the first automatic check, which keeps the network and the saved outcome out of the launch.
@@ -63,6 +62,11 @@ public class UpdateChecker {
      * Number of milliseconds in a minute, which the elapsed time is compared in.
      */
     private static final int MILLIS_PER_MINUTE = 60_000;
+
+    /**
+     * Hours that must pass before the "About App" dialog queries again, which is as long as GitHub's rate limit window.
+     */
+    private static final int ABOUT_QUERY_HOURS = 1;
 
     /**
      * Path of the file that keeps the last query's outcome. It is internal to the application, so it stays out of the
@@ -107,15 +111,13 @@ public class UpdateChecker {
     }
 
     /**
-     * Starts checking automatically for as long as the application runs, whenever checking for updates is on.
+     * Starts checking for updates automatically for as long as the application runs.
      */
     public void start() {
         Timer checkTimer = new Timer(RECHECK_MINUTES * MILLIS_PER_MINUTE, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                if (model.isCheckForUpdates()) {
-                    checkForUpdate(null);
-                }
+                checkForUpdates();
             }
         });
 
@@ -124,44 +126,33 @@ public class UpdateChecker {
     }
 
     /**
-     * Resolves the latest version on a background daemon thread, which queries GitHub only when a query is due and
-     * otherwise reuses the last known version. Must be called on the AWT event dispatching thread.
-     *
-     * @param versionAction
-     *            - The action to give the latest version to on the AWT event dispatching thread (not required)
+     * Checks for updates automatically, which queries GitHub only once the user's hours have passed and never when the
+     * automatic check is off. Must be called on the AWT event dispatching thread.
      */
-    public void checkForUpdate(Consumer<String> versionAction) {
-        final int intervalMinutes = model.getUpdateCheckInterval() * 60;
-
-        Thread checkThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String resolvedVersion = resolveLatestVersion(intervalMinutes);
-
-                SwingUtilities.invokeLater(new Runnable() {
-                    @Override
-                    public void run() {
-                        availabilityAction.run();
-
-                        if (versionAction != null) {
-                            versionAction.accept(resolvedVersion);
-                        }
-                    }
-                });
-            }
-        }, "dhk-update-check");
-
-        checkThread.setDaemon(true);
-        checkThread.start();
+    public void checkForUpdates() {
+        if (model.isUpdateCheckEnabled()) {
+            startCheckThread(model.getUpdateCheckInterval(), null);
+        }
     }
 
     /**
-     * Determines whether the user should be told about an update, which needs checking for updates to be on.
+     * Finds the latest version for the "About App" dialog, whether or not the automatic check is on. Must be called on
+     * the AWT event dispatching thread.
      *
-     * @return True if a newer version is known and checking for updates is on, otherwise false
+     * @param versionAction
+     *            - The action to give the latest version to on the AWT event dispatching thread
+     */
+    public void findLatestVersion(Consumer<String> versionAction) {
+        startCheckThread(ABOUT_QUERY_HOURS, versionAction);
+    }
+
+    /**
+     * Determines whether the latest known version is newer than this one.
+     *
+     * @return True if an update is known to be available, otherwise false
      */
     public boolean isUpdateAvailable() {
-        return newerVersionKnown && model.isCheckForUpdates();
+        return updateAvailable;
     }
 
     /**
@@ -207,6 +198,40 @@ public class UpdateChecker {
 
         outcomeFile.delete();
         outcomeFile.getParentFile().delete();
+    }
+
+    /**
+     * Resolves the latest version on a background daemon thread, which queries GitHub only when a query is due and
+     * otherwise reuses the last known version.
+     *
+     * @param queryHours
+     *            - The hours that must pass between queries
+     * @param versionAction
+     *            - The action to give the latest version to on the AWT event dispatching thread (not required)
+     */
+    private void startCheckThread(int queryHours, Consumer<String> versionAction) {
+        final int intervalMinutes = queryHours * 60;
+
+        Thread checkThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String resolvedVersion = resolveLatestVersion(intervalMinutes);
+
+                SwingUtilities.invokeLater(new Runnable() {
+                    @Override
+                    public void run() {
+                        availabilityAction.run();
+
+                        if (versionAction != null) {
+                            versionAction.accept(resolvedVersion);
+                        }
+                    }
+                });
+            }
+        }, "dhk-update-check");
+
+        checkThread.setDaemon(true);
+        checkThread.start();
     }
 
     /**
@@ -306,7 +331,7 @@ public class UpdateChecker {
     private void setLatestVersion(String latestVersion) {
         this.latestVersion = latestVersion;
 
-        newerVersionKnown = isNewerVersion(latestVersion, VersionRetriever.getVersion());
+        updateAvailable = isNewerVersion(latestVersion, VersionRetriever.getVersion());
     }
 
     /**

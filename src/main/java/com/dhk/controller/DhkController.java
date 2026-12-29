@@ -103,7 +103,7 @@ public class DhkController implements IController {
         updateChecker = new UpdateChecker(model, new Runnable() {
             @Override
             public void run() {
-                updateAvailabilityChanged();
+                refreshNotificationDots();
             }
         });
         updateChecker.start();
@@ -228,7 +228,7 @@ public class DhkController implements IController {
         initListeners();
 
         // The rebuilt About button starts without its dot, and the settings may have been edited or imported
-        updateAvailabilityChanged();
+        refreshNotificationDots();
     }
 
     /**
@@ -329,11 +329,11 @@ public class DhkController implements IController {
      * Shows or hides every notification dot, which are on the About button, the tray icon, and the tray's about item,
      * after what is known about an update or the setting for it may have changed.
      */
-    public void updateAvailabilityChanged() {
-        boolean updateAvailable = updateChecker.isUpdateAvailable();
+    public void refreshNotificationDots() {
+        boolean updateNotified = model.isUpdateCheckEnabled() && updateChecker.isUpdateAvailable();
 
-        view.getAboutButton().setNotificationShown(updateAvailable);
-        minimizeToTray.setUpdateAvailable(updateAvailable);
+        view.getAboutButton().setNotificationShown(updateNotified);
+        minimizeToTray.setUpdateAvailable(updateNotified);
     }
 
     /**

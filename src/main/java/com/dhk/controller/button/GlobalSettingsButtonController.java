@@ -118,16 +118,15 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         dialog.getMinimizeToTraySwitch().addActionListener(_ -> minimizeToTraySwitchAction(dialog));
         dialog.getCloseToTraySwitch().addActionListener(_ -> closeToTraySwitchAction(dialog));
         dialog.getAutoShowInfoOverlaySwitch().addActionListener(_ -> autoShowInfoOverlaySwitchAction(dialog));
-        dialog.getCheckForUpdatesSwitch().addActionListener(_ -> checkForUpdatesSwitchAction(dialog));
 
         // A click selects the language before the drop-down closes, so the confirmation waits until it has closed
         dialog.getLanguageComboBox()
                 .addActionListener(_ -> SwingUtilities.invokeLater(() -> languageComboBoxAction(dialog)));
+        dialog.getCheckForUpdatesComboBox().addActionListener(_ -> checkForUpdatesComboBoxAction(dialog));
         dialog.getInfoOverlayPositionComboBox().addActionListener(_ -> infoOverlayPositionComboBoxAction(dialog));
         dialog.getInfoOverlayScaleSlider().addChangeListener(_ -> infoOverlayScaleSliderAction(dialog));
         dialog.getInfoOverlayOpacitySlider().addChangeListener(_ -> infoOverlayOpacitySliderAction(dialog));
         dialog.getInfoOverlayDurationSlider().addChangeListener(_ -> infoOverlayDurationSliderAction(dialog));
-        dialog.getUpdateCheckIntervalSlider().addChangeListener(_ -> updateCheckIntervalSliderAction(dialog));
 
         dialog.getDisplayInfoHotKeyRow().getChangeHotKeyButton()
                 .addActionListener(_ -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
@@ -416,27 +415,6 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
     }
 
     /**
-     * Saves whether updates are checked for automatically, and shows or hides the notification dots to match. Turning
-     * it on also checks at once, which queries GitHub only when the interval has passed.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Check for Updates switch
-     */
-    private void checkForUpdatesSwitchAction(GlobalSettingsDialog dialog) {
-        boolean checkForUpdates = dialog.getCheckForUpdatesSwitch().isSelected();
-
-        model.setCheckForUpdates(checkForUpdates);
-        settingsMgr.saveIniCheckForUpdates(checkForUpdates);
-        controller.updateAvailabilityChanged();
-
-        if (checkForUpdates) {
-            updateChecker.checkForUpdate(null);
-        }
-
-        dialog.getDefaultFocusComponent().requestFocusInWindow();
-    }
-
-    /**
      * Asks the user to confirm the selected language, then saves it and rebuilds the application in it, which rebuilds
      * the dialog in the new language. A declined change puts the previous language back in the combo box.
      *
@@ -468,6 +446,25 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         settingsMgr.saveIniLanguage(language);
 
         controller.changeLanguage(language);
+    }
+
+    /**
+     * Saves how often updates are checked for, and shows or hides the notification dots to match. It also checks at
+     * once, which queries GitHub only when the selected time has passed.
+     *
+     * @param dialog
+     *            - The global settings dialog showing the Check for Updates combo box
+     */
+    private void checkForUpdatesComboBoxAction(GlobalSettingsDialog dialog) {
+        int selectedIndex = dialog.getCheckForUpdatesComboBox().getSelectedIndex();
+        int updateCheckInterval = SettingsManager.UPDATE_CHECK_INTERVALS[selectedIndex];
+
+        model.setUpdateCheckInterval(updateCheckInterval);
+        settingsMgr.saveIniUpdateCheckInterval(updateCheckInterval);
+        controller.refreshNotificationDots();
+        updateChecker.checkForUpdates();
+
+        dialog.getDefaultFocusComponent().requestFocusInWindow();
     }
 
     /**
@@ -537,23 +534,6 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
 
         if (!dialog.getInfoOverlayDurationSlider().getValueIsAdjusting()) {
             settingsMgr.saveIniInfoOverlayDuration(infoOverlayDuration);
-        }
-    }
-
-    /**
-     * Applies the selected update check interval, which the next check compares with, and saves it once the slider
-     * settles so a drag writes the settings file only once.
-     *
-     * @param dialog
-     *            - The global settings dialog showing the Update Check Interval slider
-     */
-    private void updateCheckIntervalSliderAction(GlobalSettingsDialog dialog) {
-        int updateCheckInterval = dialog.getUpdateCheckIntervalSlider().getValue();
-
-        model.setUpdateCheckInterval(updateCheckInterval);
-
-        if (!dialog.getUpdateCheckIntervalSlider().getValueIsAdjusting()) {
-            settingsMgr.saveIniUpdateCheckInterval(updateCheckInterval);
         }
     }
 
