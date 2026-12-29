@@ -149,7 +149,7 @@ public class AboutDialog extends OverlayDialog {
      */
     public void showAboutDialog(Runnable onCloseAction) {
         // A re-initialization rebuilds the dialog without coming through here, so only the user's open looks it up
-        updateChecker.checkForUpdate(new Consumer<String>() {
+        updateChecker.findLatestVersion(new Consumer<String>() {
             @Override
             public void accept(String resolvedVersion) {
                 latestVersion = resolvedVersion;

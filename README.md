@@ -266,9 +266,11 @@ Opens a window with global app settings. The window can also be opened by clicki
 
 * "Autoshow Info Overlay" shows each display's applied settings in an info overlay whenever a hot key slot is applied or the display configuration changes.
 
-* "Check for Updates" checks GitHub for a newer version automatically. When there is one, a green notification dot is shown on the "About App" button, on the system tray icon, and beside "About" in the system tray menu. This option is on by default.
-
 * "Language" changes the language of the application. See "Changing the Language" for details.
+
+* "Check for Updates" changes how often the application automatically checks for a newer version. The available options are "Never", "Hourly", "Daily", "Weekly", and "Monthly", and the default is "Daily".
+  * When set to anything other than "Never", a green notification dot is shown on the "About App" button, the system tray icon, and "About" in the system tray menu if an update check finds a newer version.
+  * When set to "Never", there are no automatic update checks and the green notification dot is not shown. You can still check for a newer version by opening the "About App" window.
 
 * "Info Overlay Position" chooses whether the info overlay appears in the top-left corner, top-right corner, center, bottom-left corner, or bottom-right corner of each display. The default is the top-right corner.
 
@@ -277,8 +279,6 @@ Opens a window with global app settings. The window can also be opened by clicki
 * "Info Overlay Opacity" changes the opacity of the info overlay from 0% to 100% in steps of 10%, where 0% makes it invisible. The default is 100%.
 
 * "Info Overlay Duration" changes how long the info overlay stays visible, from 1 to 20 seconds. The default is 5 seconds.
-
-* "Update Check Interval" changes how much time must pass before GitHub is checked for a newer version again, from 1 to 24 hours. It applies to the automatic check and to the "About App" window. The default is 24 hours.
 
 * "Show Info Overlay" sets a hot key that shows each display's applied settings on demand. The info overlay also shows whether HDR is on or off for each display, or "Unsupported" for a display that does not support HDR.
 
@@ -409,7 +409,7 @@ None of these are malicious — they are simply what Display Hot Keys must do to
 
 * It never records, saves, or sends your key presses. Each key press is only compared with your hot keys.
 
-* It never sends any of your data anywhere. Its only network request is the latest version check that it makes to GitHub, at most once per "Update Check Interval". It runs automatically while "Check for Updates" is toggled on, and otherwise only when the "About App" window opens.
+* It never sends any of your data anywhere. Its only network request is the latest version check that it makes to GitHub, at most once an hour. It runs automatically as often as "Check for Updates" is set to, and otherwise only when the "About App" window opens.
 
 * It never downloads or runs code from the internet.
 
