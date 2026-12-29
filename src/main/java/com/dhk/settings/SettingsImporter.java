@@ -24,8 +24,8 @@ import com.dhk.model.HotKey;
 import com.dhk.model.Key;
 
 /**
- * Imports the settings of another settings file into the in-memory settings file object. Only settings that already
- * exist there are imported, so everything this version or this computer does not have is ignored.
+ * Imports the settings of another settings file into the application's settings. Only settings that the application
+ * already has are imported, so settings and displays unknown to this version or this computer are ignored.
  *
  * @author Jonathan R. Miller
  */
@@ -36,7 +36,7 @@ class SettingsImporter {
     private IniFile ini;
 
     /**
-     * Value written for a missing part of an imported slot or hot key, which validation replaces with the default.
+     * Value written for a missing part of an imported slot or hot key, so validation resets it to the default.
      */
     private static final String INVALID_VALUE = "";
 
@@ -44,7 +44,7 @@ class SettingsImporter {
      * Constructor for the {@link SettingsImporter} class.
      *
      * @param settingsMgr
-     *            - The manager for the settings file that receives the settings
+     *            - The settings manager for the application, which holds the settings to import into
      * @param importedIni
      *            - The settings file to import
      */
@@ -55,8 +55,8 @@ class SettingsImporter {
     }
 
     /**
-     * Imports every setting that both files have. The caller saves the settings and re-initializes the application,
-     * which validates them.
+     * Imports every setting that both files have. The caller saves the settings, and the re-initialization that follows
+     * repairs any invalid value.
      *
      * @return True if any setting was imported, otherwise false
      */
@@ -77,7 +77,7 @@ class SettingsImporter {
 
         clearTakenDevicePaths();
 
-        // The imported device paths can change which saved display each connected display is
+        // The imported device paths can change the IDs of the connected displays, which name their hot key sections
         settingsMgr.updateConnectedDisplays();
         clearConflictingHotKeys();
 
@@ -85,8 +85,8 @@ class SettingsImporter {
     }
 
     /**
-     * Imports the settings of one section. A slot or hot key is imported as a whole, so its imported and current values
-     * never mix, while each global setting and saved display stands on its own.
+     * Imports the settings of one section. A slot or hot key is replaced as a whole, so its imported and current values
+     * never mix, while each global setting and saved display is imported on its own.
      *
      * @param section
      *            - The name of the section
@@ -96,15 +96,19 @@ class SettingsImporter {
      * @return True if any setting was imported, otherwise false
      */
     private boolean importSection(String section, Map<String, String> importedSettings) {
-        boolean importedAsWhole = !section.equals(SettingsManager.APPLICATION_SECTION)
+        boolean importWholeSection = !section.equals(SettingsManager.APPLICATION_SECTION)
                 && !section.equals(SettingsManager.DISPLAYS_SECTION);
         boolean settingImported = false;
 
         for (Map.Entry<String, String> setting : ini.getSection(section).entrySet()) {
             String importedValue = importedSettings.get(setting.getKey());
 
-            if (importedValue != null || importedAsWhole) {
-                setting.setValue(importedValue != null ? importedValue : INVALID_VALUE);
+            if (importedValue != null) {
+                setting.setValue(importedValue);
+                settingImported = true;
+            } else if (importWholeSection) {
+                // The imported file lacks this value, and keeping the current one would mix two slots or two hot keys
+                setting.setValue(INVALID_VALUE);
                 settingImported = true;
             }
         }
@@ -113,8 +117,8 @@ class SettingsImporter {
     }
 
     /**
-     * Clears the device path of each saved display the imported file does not have when an imported display took that
-     * path over. Its ID would otherwise count as connected there, and its display would be given a new ID.
+     * Clears the device path of each saved display that the imported file lacks when an imported display has taken that
+     * path. Its ID could otherwise count as connected there, and the display would get a new ID when it reconnects.
      */
     private void clearTakenDevicePaths() {
         Map<String, String> savedDevicePaths = ini.getSection(SettingsManager.DISPLAYS_SECTION);
@@ -141,50 +145,51 @@ class SettingsImporter {
     }
 
     /**
-     * Clears every hot key that conflicts with an imported one, since conflicting hot keys can never be recorded
-     * either. An imported hot key wins over one the file does not have, and the first of two imported ones wins.
+     * Clears every hot key that conflicts with an imported one, since recording does not allow a conflict either. An
+     * imported hot key wins over one the imported file lacks, and the first of two imported ones wins.
      */
     private void clearConflictingHotKeys() {
         List<String> hotKeySections = SettingsManager.getHotKeySections(settingsMgr.getDisplayConfig().getDisplayIds());
         SettingsValidator validator = new SettingsValidator(settingsMgr);
 
         // An invalid value could hide a conflict, so the hot keys are repaired before they are compared
-        for (String section : hotKeySections) {
-            validator.validateHotKey(section);
+        for (String hotKeySection : hotKeySections) {
+            validator.validateHotKey(hotKeySection);
         }
 
         for (int sectionIndex = 0; sectionIndex < hotKeySections.size(); sectionIndex++) {
-            String section = hotKeySections.get(sectionIndex);
+            String hotKeySection = hotKeySections.get(sectionIndex);
 
-            if (importedIni.getSection(section) == null) {
+            if (importedIni.getSection(hotKeySection) == null) {
                 continue;
             }
 
-            for (int otherIndex = 0; otherIndex < hotKeySections.size(); otherIndex++) {
-                String otherSection = hotKeySections.get(otherIndex);
-                boolean sectionWins = otherIndex > sectionIndex || importedIni.getSection(otherSection) == null;
+            for (int otherSectionIndex = 0; otherSectionIndex < hotKeySections.size(); otherSectionIndex++) {
+                String otherHotKeySection = hotKeySections.get(otherSectionIndex);
+                boolean hotKeyWins = otherSectionIndex > sectionIndex
+                        || importedIni.getSection(otherHotKeySection) == null;
 
-                if (sectionWins && isHotKeyConflict(section, otherSection)) {
-                    settingsMgr.saveIniHotKey(otherSection, new HotKey(new ArrayList<>()));
+                if (hotKeyWins && isHotKeyConflict(hotKeySection, otherHotKeySection)) {
+                    settingsMgr.saveIniHotKey(otherHotKeySection, new HotKey(new ArrayList<>()));
                 }
             }
         }
     }
 
     /**
-     * Checks whether two hot keys conflict by the rule for recording one. Neither may hold every key of the other,
-     * except that slots of different displays may share an identical hot key.
+     * Checks whether two hot keys conflict by the same rule as recording one. They conflict when either holds every key
+     * of the other, except that slots of different displays may share an identical hot key.
      *
-     * @param section
+     * @param hotKeySection
      *            - The section of the first hot key
-     * @param otherSection
+     * @param otherHotKeySection
      *            - The section of the second hot key
      *
      * @return Whether the two hot keys conflict
      */
-    private boolean isHotKeyConflict(String section, String otherSection) {
-        HotKey hotKey = settingsMgr.getIniHotKey(section);
-        HotKey otherHotKey = settingsMgr.getIniHotKey(otherSection);
+    private boolean isHotKeyConflict(String hotKeySection, String otherHotKeySection) {
+        HotKey hotKey = settingsMgr.getIniHotKey(hotKeySection);
+        HotKey otherHotKey = settingsMgr.getIniHotKey(otherHotKeySection);
 
         if (!hotKey.overlaps(otherHotKey)) {
             return false;
@@ -192,27 +197,27 @@ class SettingsImporter {
 
         List<Key> keys = hotKey.getKeys();
         List<Key> otherKeys = otherHotKey.getKeys();
-        boolean identical = keys.containsAll(otherKeys) && otherKeys.containsAll(keys);
+        boolean identicalHotKeys = keys.containsAll(otherKeys) && otherKeys.containsAll(keys);
 
-        return !identical || !areSlotsOfDifferentDisplays(section, otherSection);
+        return !identicalHotKeys || !canShareHotKey(hotKeySection, otherHotKeySection);
     }
 
     /**
-     * Checks whether two hot key sections are slots that belong to different displays.
+     * Checks whether two hot key sections can share an identical hot key, which only slots of different displays can.
      *
-     * @param section
-     *            - The first section
-     * @param otherSection
-     *            - The second section
+     * @param hotKeySection
+     *            - The section of the first hot key
+     * @param otherHotKeySection
+     *            - The section of the second hot key
      *
-     * @return Whether both sections are slots and their displays differ
+     * @return Whether the two sections can share an identical hot key
      */
-    private boolean areSlotsOfDifferentDisplays(String section, String otherSection) {
-        int displayIdEnd = section.indexOf(SettingsManager.SLOT_SECTION_INFIX);
-        int otherDisplayIdEnd = otherSection.indexOf(SettingsManager.SLOT_SECTION_INFIX);
+    private boolean canShareHotKey(String hotKeySection, String otherHotKeySection) {
+        int displayIdEnd = hotKeySection.indexOf(SettingsManager.SLOT_SECTION_INFIX);
+        int otherDisplayIdEnd = otherHotKeySection.indexOf(SettingsManager.SLOT_SECTION_INFIX);
 
         return displayIdEnd != -1 && otherDisplayIdEnd != -1
-                && !section.substring(0, displayIdEnd).equals(otherSection.substring(0, otherDisplayIdEnd));
+                && !hotKeySection.substring(0, displayIdEnd).equals(otherHotKeySection.substring(0, otherDisplayIdEnd));
     }
 
 }
