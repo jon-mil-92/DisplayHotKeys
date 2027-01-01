@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -27,8 +27,8 @@ import javax.swing.SwingUtilities;
  */
 public class SystemTrayIcon {
 
-    private TrayIconListener trayIconListener;
-    private TrayIconRenderer trayIconRenderer;
+    private ITrayIconListener trayIconListener;
+    private ITrayIconRenderer trayIconRenderer;
     private int appliedIconWidth;
     private int appliedIconHeight;
     private volatile Rectangle reportedIconSize;
@@ -129,7 +129,7 @@ public class SystemTrayIcon {
      * @param listener
      *            - The listener to notify
      */
-    public void registerTrayIconListener(TrayIconListener listener) {
+    public void registerTrayIconListener(ITrayIconListener listener) {
         this.trayIconListener = listener;
     }
 
@@ -219,7 +219,7 @@ public class SystemTrayIcon {
      *
      * @return Whether the icon started, which includes a start still waiting on a busy shell
      */
-    public boolean start(String tooltip, TrayIconRenderer renderer) {
+    public boolean start(String tooltip, ITrayIconRenderer renderer) {
         trayIconRenderer = renderer;
 
         Rectangle iconSize = resolveIconSize();
@@ -314,11 +314,11 @@ public class SystemTrayIcon {
      *            - The index of the chosen item, in the order the items were supplied
      */
     private void onMenuItemSelected(int itemIndex) {
-        final TrayIconListener listener = this.trayIconListener;
+        final ITrayIconListener listener = this.trayIconListener;
 
         if (listener != null) {
             // Forward to the EDT so every item action runs on the EDT
-            SwingUtilities.invokeLater(() -> listener.menuItemSelected(itemIndex));
+            SwingUtilities.invokeLater(() -> listener.onMenuItemSelected(itemIndex));
         }
     }
 

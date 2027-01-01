@@ -1,6 +1,6 @@
 #define MyAppName "Display Hot Keys"
-#define MyAppVersion "5.5.1"
-#define MyAppCopyright "Copyright (C) 2024-2026 Jonathan R. Miller"
+#define MyAppVersion "5.5.2"
+#define MyAppCopyright "Copyright (C) 2024-2027 Jonathan R. Miller"
 #define MyAppPublisher "Jonathan R. Miller"
 #define MyAppURL "https://github.com/jon-mil-92/DisplayHotKeys"
 #define MyAppExeName "DisplayHotKeys.exe"

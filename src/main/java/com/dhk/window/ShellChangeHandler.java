@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -27,7 +27,7 @@ import javax.swing.SwingUtilities;
  *
  * @author Jonathan R. Miller
  */
-public class ShellChangeHandler implements ShellRestartListener, WorkingAreaChangeListener {
+public class ShellChangeHandler implements IShellRestartListener, IWorkingAreaChangeListener {
 
     /**
      * Default constructor for the {@link ShellChangeHandler} class.
@@ -36,12 +36,12 @@ public class ShellChangeHandler implements ShellRestartListener, WorkingAreaChan
     }
 
     @Override
-    public void shellRestarted() {
+    public void onShellRestarted() {
         refitAllWindows(false);
     }
 
     @Override
-    public void workingAreaChanged() {
+    public void onWorkingAreaChanged() {
         refitAllWindows(true);
     }
 

@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -151,6 +151,11 @@ public class SettingsManager {
      * Application property holding the number of seconds the info overlay stays visible.
      */
     static final String INFO_OVERLAY_DURATION_PROPERTY = "infoOverlayDuration";
+
+    /**
+     * Application property holding the ID of the display selected in the main window.
+     */
+    static final String SELECTED_DISPLAY_PROPERTY = "selectedDisplay";
 
     /**
      * Slot property holding the width of the slot's resolution.
@@ -737,6 +742,46 @@ public class SettingsManager {
         ini.put(APPLICATION_SECTION, INFO_OVERLAY_DURATION_PROPERTY, infoOverlayDuration);
 
         updateSettingsFile();
+    }
+
+    /**
+     * Gets the selected display property value from the settings file object.
+     *
+     * @return The ID of the selected display
+     */
+    public String getIniSelectedDisplay() {
+        return ini.get(APPLICATION_SECTION, SELECTED_DISPLAY_PROPERTY);
+    }
+
+    /**
+     * Sets the selected display property value in the settings file object.
+     *
+     * @param selectedDisplay
+     *            - The ID of the selected display
+     */
+    public void saveIniSelectedDisplay(String selectedDisplay) {
+        ini.put(APPLICATION_SECTION, SELECTED_DISPLAY_PROPERTY, selectedDisplay);
+
+        updateSettingsFile();
+    }
+
+    /**
+     * Gets the index of the saved selected display among the connected displays, which are ordered by number. The
+     * display with the lowest number takes the place of a saved one that is not connected.
+     *
+     * @return The index of the display to select, or 0 when no display is connected
+     */
+    public int getSelectedDisplayIndex() {
+        String[] connectedDisplayIds = displayConfig.getDisplayIds();
+        String selectedDisplay = getIniSelectedDisplay();
+
+        for (int displayIndex = 0; displayIndex < connectedDisplayIds.length; displayIndex++) {
+            if (connectedDisplayIds[displayIndex].equals(selectedDisplay)) {
+                return displayIndex;
+            }
+        }
+
+        return 0;
     }
 
     /**

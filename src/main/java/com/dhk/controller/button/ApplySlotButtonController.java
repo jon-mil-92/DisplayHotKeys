@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -25,6 +25,7 @@ import com.dhk.model.DhkModel;
 import com.dhk.model.Slot;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.button.Button;
 
 /**
  * Controls the Apply Slot button. Listeners are added to the corresponding view component so that when the Apply Slot
@@ -71,18 +72,12 @@ public class ApplySlotButtonController extends AbstractButtonController implemen
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
+            Button applySlotButton = view.getSlot(slotIndex).getApplySlotButton();
 
-            for (int j = 0; j < model.getMaxNumOfSlots(); j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getApplySlotButton()
-                        .addActionListener(_ -> applySlotButtonAction(displayIndex, slotIndex));
-
-                initStateChangeListeners(view.getSlot(displayIndex, slotIndex).getApplySlotButton(),
-                        view.getDefaultFocusComponent());
-            }
+            applySlotButton.addActionListener(_ -> onApplySlotButtonClicked(slotIndex));
+            initStateChangeListeners(applySlotButton, view.getDefaultFocusComponent());
         }
     }
 
@@ -93,17 +88,17 @@ public class ApplySlotButtonController extends AbstractButtonController implemen
     /**
      * Immediately applies the associated slot display settings.
      *
-     * @param displayIndex
-     *            - The index of the display to set the display settings for
      * @param slotIndex
      *            - The index of the slot to set the display settings for
      */
-    private void applySlotButtonAction(int displayIndex, int slotIndex) {
+    private void onApplySlotButtonClicked(int slotIndex) {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+
         // The displays may have changed since the last refresh, so the display is found where it is now
         settingsMgr.updateConnectedDisplays();
 
         // Dismiss a showing tray menu and display info panels, since both were placed against the old geometry
-        controller.displayConfigurationChanged();
+        controller.onDisplayConfigurationChanged();
 
         Slot appliedSlot = model.getSlot(displayIndex, slotIndex);
         String devicePath = displayConfig.getDevicePath(model.getDisplayIds()[displayIndex]);

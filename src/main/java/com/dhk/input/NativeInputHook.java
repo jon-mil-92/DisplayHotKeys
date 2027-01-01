@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -26,8 +26,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class NativeInputHook {
 
     private volatile boolean running;
-    private final List<NativeKeyListener> keyListeners;
-    private final List<NativeMouseListener> mouseListeners;
+    private final List<INativeKeyListener> keyListeners;
+    private final List<INativeMouseListener> mouseListeners;
 
     static {
         try {
@@ -97,7 +97,7 @@ public class NativeInputHook {
      * @param listener
      *            - The listener to add
      */
-    public void addKeyListener(NativeKeyListener listener) {
+    public void addKeyListener(INativeKeyListener listener) {
         keyListeners.add(listener);
     }
 
@@ -107,7 +107,7 @@ public class NativeInputHook {
      * @param listener
      *            - The listener to remove
      */
-    public void removeKeyListener(NativeKeyListener listener) {
+    public void removeKeyListener(INativeKeyListener listener) {
         keyListeners.remove(listener);
     }
 
@@ -117,7 +117,7 @@ public class NativeInputHook {
      * @param listener
      *            - The listener to add
      */
-    public void addMouseListener(NativeMouseListener listener) {
+    public void addMouseListener(INativeMouseListener listener) {
         mouseListeners.add(listener);
     }
 
@@ -127,7 +127,7 @@ public class NativeInputHook {
      * @param listener
      *            - The listener to remove
      */
-    public void removeMouseListener(NativeMouseListener listener) {
+    public void removeMouseListener(INativeMouseListener listener) {
         mouseListeners.remove(listener);
     }
 
@@ -148,13 +148,13 @@ public class NativeInputHook {
 
         NativeKeyEvent keyEvent = new NativeKeyEvent(virtualKeyCode);
 
-        for (NativeKeyListener listener : keyListeners) {
+        for (INativeKeyListener listener : keyListeners) {
             // Contained per listener, including an Error, so one failing listener never stops the rest from being told
             try {
                 if (isPressed) {
-                    listener.keyPressed(keyEvent);
+                    listener.onKeyPressed(keyEvent);
                 } else {
-                    listener.keyReleased(keyEvent);
+                    listener.onKeyReleased(keyEvent);
                 }
             } catch (Throwable e) {
                 e.printStackTrace();
@@ -170,13 +170,13 @@ public class NativeInputHook {
      *            - Whether the button was pressed rather than released
      */
     private void onMouseEvent(boolean isPressed) {
-        for (NativeMouseListener listener : mouseListeners) {
+        for (INativeMouseListener listener : mouseListeners) {
             // Contained per listener, including an Error, so one failing listener never stops the rest from being told
             try {
                 if (isPressed) {
-                    listener.mousePressed();
+                    listener.onMousePressed();
                 } else {
-                    listener.mouseReleased();
+                    listener.onMouseReleased();
                 }
             } catch (Throwable e) {
                 e.printStackTrace();

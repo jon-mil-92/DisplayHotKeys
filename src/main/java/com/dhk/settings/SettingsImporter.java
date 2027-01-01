@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -34,6 +34,12 @@ class SettingsImporter {
     private SettingsManager settingsMgr;
     private IniFile importedIni;
     private IniFile ini;
+
+    /**
+     * Application properties never imported, since they describe this computer and not how the application is set up.
+     */
+    private static final Set<String> EXCLUDED_PROPERTIES = Set.of(SettingsManager.SELECTED_DISPLAY_PROPERTY,
+            SettingsManager.INSTALL_ID_PROPERTY);
 
     /**
      * Value written for a missing part of an imported slot or hot key, so validation resets it to the default.
@@ -77,8 +83,11 @@ class SettingsImporter {
 
         clearTakenDevicePaths();
 
+        String selectedDevicePath = settingsMgr.getDisplayConfig().getDevicePath(settingsMgr.getIniSelectedDisplay());
+
         // The imported device paths can change the IDs of the connected displays, which name their hot key sections
         settingsMgr.updateConnectedDisplays();
+        keepSelectedDisplay(selectedDevicePath);
         clearConflictingHotKeys();
 
         return true;
@@ -101,6 +110,10 @@ class SettingsImporter {
         boolean settingImported = false;
 
         for (Map.Entry<String, String> setting : ini.getSection(section).entrySet()) {
+            if (EXCLUDED_PROPERTIES.contains(setting.getKey())) {
+                continue;
+            }
+
             String importedValue = importedSettings.get(setting.getKey());
 
             if (importedValue != null) {
@@ -140,6 +153,24 @@ class SettingsImporter {
             if (!importedDevicePaths.containsKey(savedDisplay.getKey())
                     && takenDevicePaths.contains(savedDisplay.getValue())) {
                 savedDisplay.setValue("");
+            }
+        }
+    }
+
+    /**
+     * Keeps the display on the given device path selected, since the imported device paths can change its ID.
+     *
+     * @param selectedDevicePath
+     *            - The device path of the display selected before the import, or an empty string when it has none
+     */
+    private void keepSelectedDisplay(String selectedDevicePath) {
+        if (selectedDevicePath.isEmpty()) {
+            return;
+        }
+
+        for (String displayId : settingsMgr.getDisplayConfig().getDisplayIds()) {
+            if (selectedDevicePath.equals(settingsMgr.getDisplayConfig().getDevicePath(displayId))) {
+                settingsMgr.saveIniSelectedDisplay(displayId);
             }
         }
     }

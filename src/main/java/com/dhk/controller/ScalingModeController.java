@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -52,15 +52,10 @@ public class ScalingModeController implements IController {
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
 
-            for (int j = 0; j < model.getMaxNumOfSlots(); j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getScalingModes()
-                        .addActionListener(_ -> saveSlotScalingMode(displayIndex, slotIndex));
-            }
+            view.getSlot(slotIndex).getScalingModes().addActionListener(_ -> onScalingModeSelected(slotIndex));
         }
     }
 
@@ -71,15 +66,14 @@ public class ScalingModeController implements IController {
     /**
      * Updates the model's scaling mode for the specified slot with the selected scaling mode from the view.
      *
-     * @param displayIndex
-     *            - The index of the display to update the scaling mode for
      * @param slotIndex
      *            - The index of the slot update the scaling mode for
      */
-    private void saveSlotScalingMode(int displayIndex, int slotIndex) {
+    private void onScalingModeSelected(int slotIndex) {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
         String displayId = model.getDisplayIds()[displayIndex];
         int slotId = slotIndex + 1;
-        int selectedScalingMode = view.getSlot(displayIndex, slotIndex).getScalingModes().getSelectedIndex();
+        int selectedScalingMode = view.getSlot(slotIndex).getScalingModes().getSelectedIndex();
 
         model.getSlot(displayIndex, slotIndex).setScalingMode(selectedScalingMode);
         settingsMgr.saveIniSlotScalingMode(displayId, slotId, selectedScalingMode);

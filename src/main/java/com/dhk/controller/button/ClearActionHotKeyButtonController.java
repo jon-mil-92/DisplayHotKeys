@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -65,7 +65,7 @@ public class ClearActionHotKeyButtonController extends AbstractButtonController 
         for (DisplayAction action : DisplayAction.values()) {
             HotKeyRow actionHotKeyRow = additionalHotKeysDialog.getActionHotKeyRow(action);
 
-            actionHotKeyRow.getClearHotKeyButton().addActionListener(_ -> clearActionHotKeyButtonAction(action));
+            actionHotKeyRow.getClearHotKeyButton().addActionListener(_ -> onClearActionHotKeyButtonClicked(action));
 
             initStateChangeListeners(actionHotKeyRow.getClearHotKeyButton(),
                     additionalHotKeysDialog.getDefaultFocusComponent());
@@ -83,7 +83,7 @@ public class ClearActionHotKeyButtonController extends AbstractButtonController 
      * @param action
      *            - The action of the hot key to clear
      */
-    private void clearActionHotKeyButtonAction(DisplayAction action) {
+    private void onClearActionHotKeyButtonClicked(DisplayAction action) {
         int displayIndex = additionalHotKeysDialog.getDisplayIndex();
         HotKey hotKey = model.getActionHotKey(displayIndex, action);
         HotKeyRow actionHotKeyRow = additionalHotKeysDialog.getActionHotKeyRow(action);

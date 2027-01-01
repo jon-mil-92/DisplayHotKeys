@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -29,7 +29,7 @@ import com.dhk.controller.HotKeysController;
  *
  * @author Jonathan R. Miller
  */
-public class HotKeyDispatcher implements NativeKeyListener {
+public class HotKeyDispatcher implements INativeKeyListener {
 
     private volatile HotKeysController hotKeysController;
     private final Set<Integer> dispatchedKeyCodes;
@@ -55,7 +55,7 @@ public class HotKeyDispatcher implements NativeKeyListener {
     }
 
     @Override
-    public void keyPressed(NativeKeyEvent keyEvent) {
+    public void onKeyPressed(NativeKeyEvent keyEvent) {
         if (keyEvent == null || !isRelevant(keyEvent.getVirtualKeyCode())) {
             return;
         }
@@ -66,12 +66,12 @@ public class HotKeyDispatcher implements NativeKeyListener {
         // The held keys change in the same EDT task that handles the press, so a re-initialization sees both or neither
         SwingUtilities.invokeLater(() -> {
             heldKeyCodes.add(keyCode);
-            hotKeysController.hotKeyPressed(keyEvent);
+            hotKeysController.onKeyPressed(keyEvent);
         });
     }
 
     @Override
-    public void keyReleased(NativeKeyEvent keyEvent) {
+    public void onKeyReleased(NativeKeyEvent keyEvent) {
         if (keyEvent == null) {
             return;
         }
@@ -85,7 +85,7 @@ public class HotKeyDispatcher implements NativeKeyListener {
 
         SwingUtilities.invokeLater(() -> {
             heldKeyCodes.remove(keyCode);
-            hotKeysController.hotKeyReleased(keyEvent);
+            hotKeysController.onKeyReleased(keyEvent);
         });
     }
 

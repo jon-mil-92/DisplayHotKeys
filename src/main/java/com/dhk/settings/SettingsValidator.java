@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -102,6 +102,7 @@ public class SettingsValidator {
         validateInfoOverlayOpacity();
         validateInfoOverlayDuration();
         validateLanguage();
+        validateSelectedDisplay();
         validateNumOfSlots();
         validateOrientationModes();
         validateDisplayModes();
@@ -321,6 +322,19 @@ public class SettingsValidator {
 
         if (!installId.equals(ini.get(SettingsManager.APPLICATION_SECTION, SettingsManager.INSTALL_ID_PROPERTY))) {
             repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.INSTALL_ID_PROPERTY, installId);
+        }
+    }
+
+    /**
+     * Validates the selectedDisplay property, writing the connected display with the lowest number when it is missing.
+     * The ID of a display that is not connected is valid, because displays drop out briefly when the PC wakes.
+     */
+    private void validateSelectedDisplay() {
+        String selectedDisplay = settingsMgr.getIniSelectedDisplay();
+
+        if ((selectedDisplay == null || selectedDisplay.isEmpty()) && displayIds.length > 0) {
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.SELECTED_DISPLAY_PROPERTY,
+                    displayIds[0]);
         }
     }
 

@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -19,6 +19,7 @@ import com.dhk.controller.IController;
 import com.dhk.model.DhkModel;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.button.Button;
 import com.dhk.window.WindowUtil;
 
 /**
@@ -60,23 +61,12 @@ public class ClearHotKeyButtonController extends AbstractButtonController implem
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
+            Button clearHotKeyButton = view.getSlot(slotIndex).getClearHotKeyButton();
 
-            for (int j = 0; j < model.getMaxNumOfSlots(); j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getClearHotKeyButton()
-                        .addActionListener(_ -> clearHotKeyButtonAction(displayIndex, slotIndex));
-
-                initStateChangeListeners(view.getSlot(displayIndex, slotIndex).getClearHotKeyButton(),
-                        view.getDefaultFocusComponent());
-
-                // Enable the clear hot key buttons for the hot keys that are set
-                if (!model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().isEmpty()) {
-                    view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(true);
-                }
-            }
+            clearHotKeyButton.addActionListener(_ -> onClearHotKeyButtonClicked(slotIndex));
+            initStateChangeListeners(clearHotKeyButton, view.getDefaultFocusComponent());
         }
     }
 
@@ -85,21 +75,20 @@ public class ClearHotKeyButtonController extends AbstractButtonController implem
     }
 
     /**
-     * Clears the hot key for the specified slot for the given display.
+     * Clears the hot key for the specified slot of the selected display.
      *
-     * @param displayIndex
-     *            - The index of the display to clear the hot key for
      * @param slotIndex
      *            - The index of the slot to clear the hot key for
      */
-    private void clearHotKeyButtonAction(int displayIndex, int slotIndex) {
+    private void onClearHotKeyButtonClicked(int slotIndex) {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
         String displayId = model.getDisplayIds()[displayIndex];
         int slotId = slotIndex + 1;
 
         model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().clear();
-        view.getSlot(displayIndex, slotIndex).getHotKey()
+        view.getSlot(slotIndex).getHotKey()
                 .setText(model.getSlot(displayIndex, slotIndex).getHotKey().getHotKeyString());
-        view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(false);
+        view.getSlot(slotIndex).getClearHotKeyButton().setEnabled(false);
         settingsMgr.saveIniSlotHotKey(displayId, slotId, model.getSlot(displayIndex, slotIndex).getHotKey());
         WindowUtil.refitWindow(view.getFrame());
 

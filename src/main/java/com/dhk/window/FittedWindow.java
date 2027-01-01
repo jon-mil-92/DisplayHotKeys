@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -168,7 +168,7 @@ final class FittedWindow {
     /**
      * Notes that the left mouse button was pressed, which holds back every pending fit until it is released.
      */
-    static void leftMouseButtonPressed() {
+    static void onLeftMouseButtonPressed() {
         leftMouseButtonDown = true;
     }
 
@@ -176,7 +176,7 @@ final class FittedWindow {
      * Notes that the left mouse button was released and checks every frame and dialog with a pending fit, which a drag
      * held back.
      */
-    static void leftMouseButtonReleased() {
+    static void onLeftMouseButtonReleased() {
         leftMouseButtonDown = false;
 
         for (Window window : Window.getWindows()) {
@@ -208,7 +208,7 @@ final class FittedWindow {
         });
 
         // AWT changes the window's scale and replaces its drawing surface before it reports a new configuration
-        window.addPropertyChangeListener("graphicsConfiguration", this::configurationChanged);
+        window.addPropertyChangeListener("graphicsConfiguration", this::onGraphicsConfigurationChanged);
     }
 
     /**
@@ -218,7 +218,7 @@ final class FittedWindow {
      * @param configurationChangeEvent
      *            - The event that reports the window's new configuration
      */
-    private void configurationChanged(PropertyChangeEvent configurationChangeEvent) {
+    private void onGraphicsConfigurationChanged(PropertyChangeEvent configurationChangeEvent) {
         // AWT never repaints the window on its new surface
         window.repaint();
 
@@ -309,7 +309,7 @@ final class FittedWindow {
      *
      * @return The location rule
      */
-    private static LocationRule atStartLocation() {
+    private static ILocationRule atStartLocation() {
         return (_, startLocation, _) -> startLocation;
     }
 
@@ -418,7 +418,7 @@ final class FittedWindow {
      * @param locationRule
      *            - The rule that decides where the window goes on the display
      */
-    private void fit(DisplayArea display, LocationRule locationRule) {
+    private void fit(DisplayArea display, ILocationRule locationRule) {
         WindowBounds startBounds = WindowPlacement.windowBounds(window);
         boolean placeable = display != null && startBounds != null;
 
@@ -857,7 +857,7 @@ final class FittedWindow {
      *
      * @return The location rule
      */
-    private static LocationRule atPlacement(RecordedPlacement placement) {
+    private static ILocationRule atPlacement(RecordedPlacement placement) {
         double leftFraction = (placement != null) ? placement.leftFraction() : 0.5;
         double topFraction = (placement != null) ? placement.topFraction() : 0.5;
 
@@ -881,7 +881,7 @@ final class FittedWindow {
      * @return The clamped top-left location
      */
     private static Point targetLocation(Rectangle workingArea, Point startLocation, Dimension windowSize,
-            LocationRule locationRule) {
+            ILocationRule locationRule) {
         Point preferredLocation = locationRule.locate(workingArea, startLocation, windowSize);
         int maxLeft = workingArea.x + Math.max(0, workingArea.width - windowSize.width);
         int maxTop = workingArea.y + Math.max(0, workingArea.height - windowSize.height);
@@ -918,7 +918,7 @@ final class FittedWindow {
      *
      * @return The location rule
      */
-    private static LocationRule centeredOn(Rectangle centerBounds) {
+    private static ILocationRule centeredOn(Rectangle centerBounds) {
         return (_, _, windowSize) -> new Point((int) Math.round(centerBounds.getCenterX() - windowSize.width / 2.0),
                 (int) Math.round(centerBounds.getCenterY() - windowSize.height / 2.0));
     }
@@ -943,7 +943,7 @@ final class FittedWindow {
      * Rule that decides where a fitted frame or dialog goes on its display, in the logical pixels of AWT.
      */
     @FunctionalInterface
-    private interface LocationRule {
+    private interface ILocationRule {
 
         /**
          * Returns the top-left location for a window of the given size, before it is clamped into the working area.

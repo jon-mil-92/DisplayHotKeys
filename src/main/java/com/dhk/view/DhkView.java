@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -23,9 +23,7 @@ import java.awt.Insets;
 import java.awt.Toolkit;
 import java.awt.Window;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -41,6 +39,7 @@ import com.dhk.display.DisplayModeUtil;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
+import com.dhk.model.HotKey;
 import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
 import com.dhk.theme.IconColors;
@@ -70,7 +69,7 @@ public class DhkView implements IView {
     private JLabel selectedDisplayLabel;
     private CenteredComboBox<Integer> displayIds;
     private JLabel numberOfActiveSlotsLabel;
-    private Map<Integer, CenteredComboBox<Integer>> numberOfActiveSlotsMap;
+    private CenteredComboBox<Integer> numberOfActiveSlots;
     private Button additionalHotKeysButton;
     private Button globalSettingsButton;
     private NotificationButton aboutButton;
@@ -91,7 +90,7 @@ public class DhkView implements IView {
     private CenteredComboBox<Integer> noActiveSlotsPlaceholder;
     private boolean startMinimizedToTray;
     private DisplayConfig displayConfig;
-    private Map<Integer, List<Slot>> displayMap;
+    private List<Slot> slots;
     private List<Button> buttons;
     private int shownDisplayIndex;
 
@@ -159,21 +158,9 @@ public class DhkView implements IView {
     /**
      * Initializes the view of the application. The first call creates the frame, and every later call rebuilds the
      * panels and view components inside that same frame, so a re-initialization never replaces the window on screen.
-     *
-     * @param selectedDisplayIndex
-     *            - The index of the display to select in the new view; clamped to the current number of connected
-     *            displays so the selection is preserved across re-initialization even if displays were added or removed
      */
-    public void initView(int selectedDisplayIndex) {
+    public void initView() {
         boolean firstBuild = (frame == null);
-
-        /*
-         * Clamp the requested selection to a valid display index. When displays were removed since the previous view
-         * was built the requested index may now be out of range; fall back to index 0 when no displays are connected
-         */
-        int desiredDisplayIndex = (model.getNumOfConnectedDisplays() > 0)
-                ? Math.clamp(selectedDisplayIndex, 0, model.getNumOfConnectedDisplays() - 1)
-                : 0;
 
         /*
          * Decide the tray handoff before the frame is ever shown, so a frame bound for the tray is never flashed. Only
@@ -184,10 +171,9 @@ public class DhkView implements IView {
 
         // Reset view state used by component initialization, so no rebuild keeps the components it replaced
         displayConfig = model.getDisplayConfig();
-        displayMap = new HashMap<>();
-        numberOfActiveSlotsMap = new HashMap<>();
+        slots = new ArrayList<>();
         buttons = new ArrayList<>();
-        shownDisplayIndex = desiredDisplayIndex;
+        shownDisplayIndex = model.getSelectedDisplayIndex();
 
         if (firstBuild) {
             frame = new JFrame("Display Hot Keys");
@@ -218,22 +204,15 @@ public class DhkView implements IView {
         MenuSelectionManager.defaultManager().clearSelectedPath();
         closeTransientDialogs();
 
-        // Capture the currently selected display so it stays selected after the view is rebuilt
-        int previousSelectedDisplayIndex = (displayIds != null) ? displayIds.getSelectedIndex() : 0;
-
-        initView(previousSelectedDisplayIndex);
+        initView();
     }
 
     /**
-     * Shows the given display's active slots and hides its inactive slots. Hidden slots stay in the main panel, so
+     * Shows the active slots of the shown display and hides the inactive ones. Hidden slots stay in the main panel, so
      * their combo boxes keep sizing the columns and showing a slot never resizes a column.
-     *
-     * @param displayIndex
-     *            - The index of the display whose slots are in the main panel
      */
-    public void showActiveSlots(int displayIndex) {
-        List<Slot> slots = displayMap.get(displayIndex);
-        int numOfActiveSlots = model.getNumOfSlotsForDisplay(displayIndex);
+    public void showActiveSlots() {
+        int numOfActiveSlots = model.getNumOfSlotsForDisplay(shownDisplayIndex);
 
         for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
             slots.get(slotIndex).setVisible(slotIndex < numOfActiveSlots);
@@ -241,8 +220,8 @@ public class DhkView implements IView {
     }
 
     /**
-     * Shows the given display's number of active slots combo box and slots in place of the shown display's, then
-     * refreshes the frame. Nothing changes when the given display is already shown.
+     * Shows the saved settings of the given display in the slots in place of the shown display's, then refreshes the
+     * frame. Nothing changes when the given display is already shown.
      *
      * @param displayIndex
      *            - The index of the display to show
@@ -252,18 +231,8 @@ public class DhkView implements IView {
             return;
         }
 
-        // The number of active slots combo box is the display panel's last component, so the new one is appended
-        displayPanel.remove(numberOfActiveSlotsMap.get(shownDisplayIndex));
-        displayPanel.add(numberOfActiveSlotsMap.get(displayIndex));
-
-        for (Slot shownSlot : displayMap.get(shownDisplayIndex)) {
-            for (Component rowComponent : shownSlot.getRowComponents()) {
-                mainPanel.remove(rowComponent);
-            }
-        }
-
-        addSlots(displayIndex);
         shownDisplayIndex = displayIndex;
+        fillSlots();
 
         WindowUtil.refitWindow(frame);
     }
@@ -301,23 +270,16 @@ public class DhkView implements IView {
                 ? new CenteredComboBox<>(generateDisplayIds())
                 : noDisplayIdsPlaceholder;
 
-        // Select the preserved display before the dependent components are added so the view is built for it directly
+        // Select the remembered display before the dependent components are added so the view is built for it directly
         if (model.getNumOfConnectedDisplays() > 0) {
             displayIds.setSelectedIndex(shownDisplayIndex);
         }
 
         numberOfActiveSlotsLabel = new JLabel(Localizer.getText("main.activeSlots"), SwingConstants.LEFT);
 
-        if (model.getNumOfConnectedDisplays() > 0) {
-            for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-                CenteredComboBox<Integer> numberOfActiveSlots = new CenteredComboBox<>(generateNumOfSlotsValues());
-                numberOfActiveSlots.setSelectedItem(model.getNumOfSlotsForDisplay(displayIndex));
-
-                numberOfActiveSlotsMap.put(displayIndex, numberOfActiveSlots);
-            }
-        } else {
-            numberOfActiveSlotsMap.put(-1, noActiveSlotsPlaceholder);
-        }
+        numberOfActiveSlots = model.getNumOfConnectedDisplays() > 0
+                ? new CenteredComboBox<>()
+                : noActiveSlotsPlaceholder;
 
         ButtonProperties clearAllButtonProps = new ButtonProperties(Localizer.getText("main.clearAllSlots"),
                 new Dimension(38, 21), 0.80f, 0.68f);
@@ -387,12 +349,14 @@ public class DhkView implements IView {
         clearSlotHeader = new JLabel("", SwingConstants.CENTER);
         makeLabelBold(clearSlotHeader);
 
-        initSlotComponents();
-        addNonSlotComponents();
-
+        // Every display shares one set of slots, so a launch or rebuild never waits on the displays that are not shown
         if (model.getNumOfConnectedDisplays() > 0) {
-            addSlots(shownDisplayIndex);
+            createSlots();
+            fillSlots();
         }
+
+        addNonSlotComponents();
+        addSlots();
     }
 
     /**
@@ -409,21 +373,6 @@ public class DhkView implements IView {
         }
 
         return displayIds;
-    }
-
-    /**
-     * Generates the array of number of active slots values.
-     *
-     * @return The array of number of active slots values
-     */
-    private Integer[] generateNumOfSlotsValues() {
-        Integer[] numberOfSlots = new Integer[model.getMaxNumOfSlots()];
-
-        for (int value = 1; value <= model.getMaxNumOfSlots(); value++) {
-            numberOfSlots[value - 1] = value;
-        }
-
-        return numberOfSlots;
     }
 
     /**
@@ -454,77 +403,89 @@ public class DhkView implements IView {
     }
 
     /**
-     * Initializes the components for each slot.
+     * Creates every slot, active or not, which one display after another shows its saved settings in.
      */
-    private void initSlotComponents() {
-        if (model.getNumOfConnectedDisplays() > 0) {
-            String[] displayIds = model.getDisplayIds();
-            String[] scalingModeNames = getScalingModeNames();
-            String[] orientationModeNames = getOrientationModeNames();
+    private void createSlots() {
+        // Every combo box in a column takes the width of the column's widest combo box, shown or hidden
+        List<CenteredComboBox<?>> resolutionColumn = new ArrayList<>();
+        List<CenteredComboBox<?>> refreshRateColumn = new ArrayList<>();
+        List<CenteredComboBox<?>> dpiScaleColumn = new ArrayList<>();
+        List<CenteredComboBox<?>> scalingModeColumn = new ArrayList<>();
+        List<CenteredComboBox<?>> orientationColumn = new ArrayList<>();
 
-            for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-                List<Slot> slots = new ArrayList<>();
+        for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
+            Slot slot = new Slot(slotIndex);
 
-                /*
-                 * Every combo box in a column takes the width of the column's widest combo box, shown or hidden. Each
-                 * display gets its own columns, since only one display's slots are in the main panel at a time
-                 */
-                List<CenteredComboBox<?>> resolutionColumn = new ArrayList<>();
-                List<CenteredComboBox<?>> refreshRateColumn = new ArrayList<>();
-                List<CenteredComboBox<?>> dpiScaleColumn = new ArrayList<>();
-                List<CenteredComboBox<?>> scalingModeColumn = new ArrayList<>();
-                List<CenteredComboBox<?>> orientationColumn = new ArrayList<>();
+            slot.getResolutions().joinColumn(resolutionColumn);
+            slot.getRefreshRates().joinColumn(refreshRateColumn);
+            slot.getDpiScalePercentages().joinColumn(dpiScaleColumn);
+            slot.getScalingModes().joinColumn(scalingModeColumn);
+            slot.getOrientationModes().joinColumn(orientationColumn);
 
-                for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
-                    int slotOrientationMode = model.getSlot(displayIndex, slotIndex).getOrientationMode();
-                    boolean landscapeOrientation = slotOrientationMode == 0 || slotOrientationMode == 2;
-                    DisplayMode[] displayModes = landscapeOrientation
-                            ? displayConfig.getLandscapeDisplayModes(displayIds[displayIndex])
-                            : displayConfig.getPortraitDisplayModes(displayIds[displayIndex]);
-                    DisplayMode slotDisplayMode = model.getSlot(displayIndex, slotIndex).getDisplayMode();
-
-                    // Offer only the DPI scale percentages Windows supports for the slot's stored resolution
-                    Integer[] dpiScalePercentages = displayConfig
-                            .getSupportedDpiScalePercentages(slotDisplayMode.width(), slotDisplayMode.height());
-
-                    /*
-                     * Split the stored display mode across the resolution and refresh rate combo boxes, populating the
-                     * refresh rates from the stored resolution so only its supported rates are offered
-                     */
-                    Resolution slotResolution = slotDisplayMode.getResolution();
-
-                    slots.add(new Slot(slotIndex, displayIndex, displayModes, dpiScalePercentages, scalingModeNames,
-                            orientationModeNames));
-
-                    slots.get(slotIndex).getResolutions().joinColumn(resolutionColumn);
-                    slots.get(slotIndex).getRefreshRates().joinColumn(refreshRateColumn);
-                    slots.get(slotIndex).getDpiScalePercentages().joinColumn(dpiScaleColumn);
-                    slots.get(slotIndex).getScalingModes().joinColumn(scalingModeColumn);
-                    slots.get(slotIndex).getOrientationModes().joinColumn(orientationColumn);
-
-                    slots.get(slotIndex).getResolutions().setSelectedItem(slotResolution);
-
-                    slots.get(slotIndex)
-                            .setRefreshRates(DisplayModeUtil.refreshRatesForResolution(displayModes, slotResolution));
-
-                    slots.get(slotIndex).getRefreshRates().setSelectedItem(slotDisplayMode.getRefreshRate());
-
-                    slots.get(slotIndex).getDpiScalePercentages()
-                            .setSelectedItem(model.getSlot(displayIndex, slotIndex).getDpiScalePercentage());
-
-                    slots.get(slotIndex).getScalingModes()
-                            .setSelectedIndex(model.getSlot(displayIndex, slotIndex).getScalingMode());
-
-                    slots.get(slotIndex).getOrientationModes()
-                            .setSelectedIndex(model.getSlot(displayIndex, slotIndex).getOrientationMode());
-
-                    slots.get(slotIndex).getHotKey()
-                            .setText(model.getSlot(displayIndex, slotIndex).getHotKey().getHotKeyString());
-                }
-
-                displayMap.put(displayIndex, slots);
-            }
+            slots.add(slot);
         }
+    }
+
+    /**
+     * Fills the number of active slots combo box and every slot with the saved settings of the shown display.
+     */
+    private void fillSlots() {
+        String displayId = model.getDisplayIds()[shownDisplayIndex];
+        String[] scalingModeNames = getScalingModeNames();
+        String[] orientationModeNames = getOrientationModeNames();
+
+        numberOfActiveSlots.setItems(generateNumOfSlotsValues(), model.getNumOfSlotsForDisplay(shownDisplayIndex));
+
+        for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
+            Slot slot = slots.get(slotIndex);
+            int scalingMode = model.getSlot(shownDisplayIndex, slotIndex).getScalingMode();
+            int orientationMode = model.getSlot(shownDisplayIndex, slotIndex).getOrientationMode();
+            HotKey hotKey = model.getSlot(shownDisplayIndex, slotIndex).getHotKey();
+
+            boolean landscapeOrientation = orientationMode == 0 || orientationMode == 2;
+            DisplayMode[] displayModes = landscapeOrientation
+                    ? displayConfig.getLandscapeDisplayModes(displayId)
+                    : displayConfig.getPortraitDisplayModes(displayId);
+            DisplayMode slotDisplayMode = model.getSlot(shownDisplayIndex, slotIndex).getDisplayMode();
+
+            // Offer only the DPI scale percentages Windows supports for the slot's stored resolution
+            Integer[] dpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(slotDisplayMode.width(),
+                    slotDisplayMode.height());
+
+            /*
+             * Split the stored display mode across the resolution and refresh rate combo boxes, populating the refresh
+             * rates from the stored resolution so only its supported rates are offered
+             */
+            Resolution slotResolution = slotDisplayMode.getResolution();
+
+            slot.setSupportedDisplayModes(displayModes);
+            slot.getResolutions().setItems(DisplayModeUtil.distinctResolutions(displayModes), slotResolution);
+            slot.getRefreshRates().setItems(DisplayModeUtil.refreshRatesForResolution(displayModes, slotResolution),
+                    slotDisplayMode.getRefreshRate());
+            slot.getDpiScalePercentages().setItems(dpiScalePercentages,
+                    model.getSlot(shownDisplayIndex, slotIndex).getDpiScalePercentage());
+            slot.getScalingModes().setItems(scalingModeNames, scalingModeNames[scalingMode]);
+            slot.getOrientationModes().setItems(orientationModeNames, orientationModeNames[orientationMode]);
+            slot.getHotKey().setText(hotKey.getHotKeyString());
+            slot.getClearHotKeyButton().setEnabled(!hotKey.getKeys().isEmpty());
+        }
+
+        showActiveSlots();
+    }
+
+    /**
+     * Generates the array of number of active slots values.
+     *
+     * @return The array of number of active slots values
+     */
+    private Integer[] generateNumOfSlotsValues() {
+        Integer[] numberOfSlots = new Integer[model.getMaxNumOfSlots()];
+
+        for (int value = 1; value <= model.getMaxNumOfSlots(); value++) {
+            numberOfSlots[value - 1] = value;
+        }
+
+        return numberOfSlots;
     }
 
     /**
@@ -534,12 +495,7 @@ public class DhkView implements IView {
         displayPanel.add(selectedDisplayLabel);
         displayPanel.add(displayIds);
         displayPanel.add(numberOfActiveSlotsLabel);
-
-        if (model.getNumOfConnectedDisplays() > 0) {
-            displayPanel.add(numberOfActiveSlotsMap.get(displayIds.getSelectedIndex()));
-        } else {
-            displayPanel.add(numberOfActiveSlotsMap.get(displayIds.getSelectedItem()));
-        }
+        displayPanel.add(numberOfActiveSlots);
 
         menuPanel.add(additionalHotKeysButton);
         menuPanel.add(globalSettingsButton);
@@ -599,14 +555,9 @@ public class DhkView implements IView {
     }
 
     /**
-     * Adds every slot of the given display to the main panel, one row per slot, and shows only its active slots.
-     *
-     * @param displayIndex
-     *            - The index of the display to add the slots of
+     * Adds every slot to the main panel, one row per slot.
      */
-    private void addSlots(int displayIndex) {
-        List<Slot> slots = displayMap.get(displayIndex);
-
+    private void addSlots() {
         mainPanelConstraints.anchor = GridBagConstraints.CENTER;
         mainPanelConstraints.gridwidth = 1;
 
@@ -627,8 +578,6 @@ public class DhkView implements IView {
                 mainPanel.add(rowComponent, mainPanelConstraints);
             }
         }
-
-        showActiveSlots(displayIndex);
     }
 
     /**
@@ -675,14 +624,11 @@ public class DhkView implements IView {
      * for the slot's currently selected resolution. This is called when a new resolution is selected so the DPI Scale
      * combo box always offers a valid set of percentages for that resolution.
      *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
      * @param slotIndex
      *            - The index of the slot to update the DPI scale percentages for
      */
-    public void updateSlotDpiScalePercentages(int displayIndex, int slotIndex) {
-        Resolution selectedResolution = (Resolution) getSlot(displayIndex, slotIndex).getResolutions()
-                .getSelectedItem();
+    public void updateSlotDpiScalePercentages(int slotIndex) {
+        Resolution selectedResolution = (Resolution) getSlot(slotIndex).getResolutions().getSelectedItem();
 
         if (selectedResolution == null) {
             return;
@@ -691,7 +637,7 @@ public class DhkView implements IView {
         Integer[] dpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(selectedResolution.width(),
                 selectedResolution.height());
 
-        getSlot(displayIndex, slotIndex).setDpiScalePercentages(dpiScalePercentages);
+        getSlot(slotIndex).setDpiScalePercentages(dpiScalePercentages);
     }
 
     /**
@@ -699,23 +645,20 @@ public class DhkView implements IView {
      * resolution supports. This is called when a new resolution is selected so the Refresh Rate combo box always offers
      * a valid set of rates for that resolution.
      *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
      * @param slotIndex
      *            - The index of the slot to update the refresh rates for
      */
-    public void updateSlotRefreshRates(int displayIndex, int slotIndex) {
-        Resolution selectedResolution = (Resolution) getSlot(displayIndex, slotIndex).getResolutions()
-                .getSelectedItem();
+    public void updateSlotRefreshRates(int slotIndex) {
+        Resolution selectedResolution = (Resolution) getSlot(slotIndex).getResolutions().getSelectedItem();
 
         if (selectedResolution == null) {
             return;
         }
 
-        RefreshRate[] refreshRates = DisplayModeUtil.refreshRatesForResolution(
-                getSlot(displayIndex, slotIndex).getSupportedDisplayModes(), selectedResolution);
+        RefreshRate[] refreshRates = DisplayModeUtil
+                .refreshRatesForResolution(getSlot(slotIndex).getSupportedDisplayModes(), selectedResolution);
 
-        getSlot(displayIndex, slotIndex).setRefreshRates(refreshRates);
+        getSlot(slotIndex).setRefreshRates(refreshRates);
     }
 
     /**
@@ -747,15 +690,12 @@ public class DhkView implements IView {
     }
 
     /**
-     * Gets the number of active slots combo box for the given display index.
+     * Gets the number of active slots combo box of the shown display.
      *
-     * @param displayIndex
-     *            - The index of the display to get the number of active slots combo box for
-     *
-     * @return The number of active slots combo box for the given display index
+     * @return The number of active slots combo box
      */
-    public CenteredComboBox<Integer> getNumberOfActiveSlots(int displayIndex) {
-        return numberOfActiveSlotsMap.get(displayIndex);
+    public CenteredComboBox<Integer> getNumberOfActiveSlots() {
+        return numberOfActiveSlots;
     }
 
     /**
@@ -804,54 +744,42 @@ public class DhkView implements IView {
     }
 
     /**
-     * Gets the list of buttons used by the view, including toolbar buttons and buttons from all active slots.
+     * Gets the list of buttons shown in the view, which are the toolbar buttons and the buttons of the shown display's
+     * active slots.
      *
-     * @return The list of buttons used by the view
+     * @return The list of buttons shown in the view
      */
     public List<Button> getButtons() {
-        List<Button> allButtons = new ArrayList<>();
+        List<Button> shownButtons = new ArrayList<>(buttons);
 
-        try {
-            if (buttons != null) {
-                allButtons.addAll(buttons);
+        if (model.getNumOfConnectedDisplays() > 0) {
+            for (int slotIndex = 0; slotIndex < model.getNumOfSlotsForDisplay(shownDisplayIndex); slotIndex++) {
+                shownButtons.addAll(getSlot(slotIndex).getButtons());
             }
-
-            if (displayMap != null && model.getNumOfConnectedDisplays() > 0) {
-                for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-                    List<Slot> slots = displayMap.get(displayIndex);
-
-                    if (slots != null) {
-                        int activeSlots = model.getNumOfSlotsForDisplay(displayIndex);
-
-                        for (int slotIndex = 0; slotIndex < activeSlots; slotIndex++) {
-                            List<Button> slotButtons = slots.get(slotIndex).getButtons();
-
-                            if (slotButtons != null) {
-                                allButtons.addAll(slotButtons);
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
 
-        return allButtons;
+        return shownButtons;
     }
 
     /**
-     * Gets the specified slot.
+     * Gets the number of slots in the view, active or not, which is 0 while no display is connected.
      *
-     * @param displayIndex
-     *            - The index of the display to get the slot for
+     * @return The number of slots in the view
+     */
+    public int getNumOfSlots() {
+        return slots.size();
+    }
+
+    /**
+     * Gets the specified slot, which shows the saved settings of the shown display.
+     *
      * @param slotIndex
      *            - The index of the slot to get
      *
      * @return The specified slot
      */
-    public Slot getSlot(int displayIndex, int slotIndex) {
-        return displayMap.get(displayIndex).get(slotIndex);
+    public Slot getSlot(int slotIndex) {
+        return slots.get(slotIndex);
     }
 
 }

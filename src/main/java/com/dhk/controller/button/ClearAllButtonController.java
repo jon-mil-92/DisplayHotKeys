@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -71,7 +71,7 @@ public class ClearAllButtonController extends AbstractButtonController implement
 
     @Override
     public void initListeners() {
-        view.getClearAllButton().addActionListener(_ -> clearAllButtonAction());
+        view.getClearAllButton().addActionListener(_ -> onClearAllButtonClicked());
 
         initStateChangeListeners(view.getClearAllButton(), view.getDefaultFocusComponent());
     }
@@ -83,7 +83,7 @@ public class ClearAllButtonController extends AbstractButtonController implement
     /**
      * Clears all slots for the selected display and then update the UI.
      */
-    private void clearAllButtonAction() {
+    private void onClearAllButtonClicked() {
         view.getDefaultFocusComponent().requestFocusInWindow();
 
         if (getUserConfirmation() == JOptionPane.YES_OPTION) {
@@ -122,7 +122,7 @@ public class ClearAllButtonController extends AbstractButtonController implement
             // Flag the slot as clearing so the orientation combo box change does not raise the confirmation dialog
             model.getSlot(displayIndex, slotIndex).setClearingSlot(true);
             model.getSlot(displayIndex, slotIndex).setOrientationMode(0);
-            view.getSlot(displayIndex, slotIndex).getOrientationModes().setSelectedIndex(0);
+            view.getSlot(slotIndex).getOrientationModes().setSelectedIndex(0);
             settingsMgr.saveIniSlotOrientationMode(displayId, slotId, 0);
             model.getSlot(displayIndex, slotIndex).setClearingSlot(false);
         }
@@ -141,8 +141,8 @@ public class ClearAllButtonController extends AbstractButtonController implement
             DisplayMode defaultDisplayMode = displayModes[0];
 
             model.getSlot(displayIndex, slotIndex).setDisplayMode(defaultDisplayMode);
-            view.getSlot(displayIndex, slotIndex).getResolutions().setSelectedIndex(0);
-            view.getSlot(displayIndex, slotIndex).getRefreshRates().setSelectedIndex(0);
+            view.getSlot(slotIndex).getResolutions().setSelectedIndex(0);
+            view.getSlot(slotIndex).getRefreshRates().setSelectedIndex(0);
             settingsMgr.saveIniSlotDisplayMode(displayId, slotId, defaultDisplayMode);
         }
     }
@@ -158,7 +158,7 @@ public class ClearAllButtonController extends AbstractButtonController implement
             int slotId = slotIndex + 1;
 
             model.getSlot(displayIndex, slotIndex).setDpiScalePercentage(100);
-            view.getSlot(displayIndex, slotIndex).getDpiScalePercentages().setSelectedIndex(0);
+            view.getSlot(slotIndex).getDpiScalePercentages().setSelectedIndex(0);
             settingsMgr.saveIniSlotDpiScalePercentage(displayId, slotId, 100);
         }
     }
@@ -174,7 +174,7 @@ public class ClearAllButtonController extends AbstractButtonController implement
             int slotId = slotIndex + 1;
 
             model.getSlot(displayIndex, slotIndex).setScalingMode(0);
-            view.getSlot(displayIndex, slotIndex).getScalingModes().setSelectedIndex(0);
+            view.getSlot(slotIndex).getScalingModes().setSelectedIndex(0);
             settingsMgr.saveIniSlotScalingMode(displayId, slotId, 0);
         }
     }
@@ -190,9 +190,9 @@ public class ClearAllButtonController extends AbstractButtonController implement
             int slotId = slotIndex + 1;
 
             model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().clear();
-            view.getSlot(displayIndex, slotIndex).getHotKey()
+            view.getSlot(slotIndex).getHotKey()
                     .setText(model.getSlot(displayIndex, slotIndex).getHotKey().getHotKeyString());
-            view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(false);
+            view.getSlot(slotIndex).getClearHotKeyButton().setEnabled(false);
             settingsMgr.saveIniSlotHotKey(displayId, slotId, model.getSlot(displayIndex, slotIndex).getHotKey());
         }
     }

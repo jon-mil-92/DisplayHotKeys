@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -43,6 +43,7 @@ public class DhkModel {
     private int infoOverlayScale;
     private int infoOverlayOpacity;
     private int infoOverlayDuration;
+    private int selectedDisplayIndex;
     private DisplayConfig displayConfig;
     private int maxNumOfSlots;
     private String[] displayIds;
@@ -82,6 +83,7 @@ public class DhkModel {
         infoOverlayScale = settingsMgr.getIniInfoOverlayScale();
         infoOverlayOpacity = settingsMgr.getIniInfoOverlayOpacity();
         infoOverlayDuration = settingsMgr.getIniInfoOverlayDuration();
+        selectedDisplayIndex = settingsMgr.getSelectedDisplayIndex();
         displayConfig = settingsMgr.getDisplayConfig();
         maxNumOfSlots = settingsMgr.getMaxNumOfSlots();
         displayIds = settingsMgr.getDisplayIds();
@@ -113,6 +115,16 @@ public class DhkModel {
 
             displays.add(new Display(displayId, numOfSlots, slots, actionHotKeys));
         }
+    }
+
+    /**
+     * Gets the index of the display to select when the view is built. A display selected afterwards is only saved, so
+     * the view's combo box holds the current selection.
+     *
+     * @return The index of the display to select when the view is built
+     */
+    public int getSelectedDisplayIndex() {
+        return selectedDisplayIndex;
     }
 
     /**

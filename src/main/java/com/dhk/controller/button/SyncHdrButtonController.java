@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -54,7 +54,7 @@ public class SyncHdrButtonController extends AbstractButtonController implements
 
     @Override
     public void initListeners() {
-        globalSettingsDialog.getSyncHdrButton().addActionListener(_ -> syncHdrButtonAction());
+        globalSettingsDialog.getSyncHdrButton().addActionListener(_ -> onSyncHdrButtonClicked());
 
         initStateChangeListeners(globalSettingsDialog.getSyncHdrButton(),
                 globalSettingsDialog.getDefaultFocusComponent());
@@ -68,7 +68,7 @@ public class SyncHdrButtonController extends AbstractButtonController implements
      * Toggles whether the global Toggle HDR hot key turns HDR on or off for every display together and saves the new
      * state, which takes effect at the next press.
      */
-    private void syncHdrButtonAction() {
+    private void onSyncHdrButtonClicked() {
         model.setSyncHdr(!model.isSyncHdr());
         globalSettingsDialog.getSyncHdrButton().setOn(model.isSyncHdr());
         settingsMgr.saveIniSyncHdr(model.isSyncHdr());

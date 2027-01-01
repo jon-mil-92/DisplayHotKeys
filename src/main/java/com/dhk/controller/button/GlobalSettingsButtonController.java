@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -114,26 +114,26 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
         settingsFileButtonController.initController();
         settingsFileButtonController.initListeners();
 
-        dialog.getRunOnStartupSwitch().addActionListener(_ -> runOnStartupSwitchAction(dialog));
-        dialog.getMinimizeToTraySwitch().addActionListener(_ -> minimizeToTraySwitchAction(dialog));
-        dialog.getCloseToTraySwitch().addActionListener(_ -> closeToTraySwitchAction(dialog));
-        dialog.getAutoShowInfoOverlaySwitch().addActionListener(_ -> autoShowInfoOverlaySwitchAction(dialog));
+        dialog.getRunOnStartupSwitch().addActionListener(_ -> onRunOnStartupSwitchToggled(dialog));
+        dialog.getMinimizeToTraySwitch().addActionListener(_ -> onMinimizeToTraySwitchToggled(dialog));
+        dialog.getCloseToTraySwitch().addActionListener(_ -> onCloseToTraySwitchToggled(dialog));
+        dialog.getAutoShowInfoOverlaySwitch().addActionListener(_ -> onAutoShowInfoOverlaySwitchToggled(dialog));
 
         // A click selects the language before the drop-down closes, so the confirmation waits until it has closed
         dialog.getLanguageComboBox()
-                .addActionListener(_ -> SwingUtilities.invokeLater(() -> languageComboBoxAction(dialog)));
-        dialog.getCheckForUpdatesComboBox().addActionListener(_ -> checkForUpdatesComboBoxAction(dialog));
-        dialog.getInfoOverlayPositionComboBox().addActionListener(_ -> infoOverlayPositionComboBoxAction(dialog));
-        dialog.getInfoOverlayScaleSlider().addChangeListener(_ -> infoOverlayScaleSliderAction(dialog));
-        dialog.getInfoOverlayOpacitySlider().addChangeListener(_ -> infoOverlayOpacitySliderAction(dialog));
-        dialog.getInfoOverlayDurationSlider().addChangeListener(_ -> infoOverlayDurationSliderAction(dialog));
+                .addActionListener(_ -> SwingUtilities.invokeLater(() -> onLanguageSelected(dialog)));
+        dialog.getCheckForUpdatesComboBox().addActionListener(_ -> onCheckForUpdatesSelected(dialog));
+        dialog.getInfoOverlayPositionComboBox().addActionListener(_ -> onInfoOverlayPositionSelected(dialog));
+        dialog.getInfoOverlayScaleSlider().addChangeListener(_ -> onInfoOverlayScaleChanged(dialog));
+        dialog.getInfoOverlayOpacitySlider().addChangeListener(_ -> onInfoOverlayOpacityChanged(dialog));
+        dialog.getInfoOverlayDurationSlider().addChangeListener(_ -> onInfoOverlayDurationChanged(dialog));
 
         dialog.getDisplayInfoHotKeyRow().getChangeHotKeyButton()
-                .addActionListener(_ -> hotKeysController.displayInfoHotKeyChangeEvent(dialog));
+                .addActionListener(_ -> hotKeysController.onChangeDisplayInfoHotKeyButtonClicked(dialog));
 
         for (DisplayAction action : DisplayAction.values()) {
             dialog.getActionHotKeyRow(action).getChangeHotKeyButton()
-                    .addActionListener(_ -> hotKeysController.globalActionHotKeyChangeEvent(dialog, action));
+                    .addActionListener(_ -> hotKeysController.onChangeGlobalActionHotKeyButtonClicked(dialog, action));
         }
 
         ClearGlobalHotKeyButtonController clearGlobalHotKeyButtonController = new ClearGlobalHotKeyButtonController(
@@ -222,7 +222,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Run on Startup switch
      */
-    private void runOnStartupSwitchAction(GlobalSettingsDialog dialog) {
+    private void onRunOnStartupSwitchToggled(GlobalSettingsDialog dialog) {
         boolean runOnStartup = dialog.getRunOnStartupSwitch().isSelected();
 
         model.setRunOnStartup(runOnStartup);
@@ -260,7 +260,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override
                     public void run() {
-                        finishRunOnStartupSwitchAction(runOnStartup, applied);
+                        finishRunOnStartupChange(runOnStartup, applied);
                     }
                 });
             }
@@ -295,7 +295,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param applied
      *            - Whether that state was applied
      */
-    private void finishRunOnStartupSwitchAction(boolean runOnStartup, boolean applied) {
+    private void finishRunOnStartupChange(boolean runOnStartup, boolean applied) {
         setApplyingRunOnStartup(false);
 
         /*
@@ -372,7 +372,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Minimize to Tray switch
      */
-    private void minimizeToTraySwitchAction(GlobalSettingsDialog dialog) {
+    private void onMinimizeToTraySwitchToggled(GlobalSettingsDialog dialog) {
         boolean minimizeToTray = dialog.getMinimizeToTraySwitch().isSelected();
 
         model.setMinimizeToTray(minimizeToTray);
@@ -389,7 +389,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Close to Tray switch
      */
-    private void closeToTraySwitchAction(GlobalSettingsDialog dialog) {
+    private void onCloseToTraySwitchToggled(GlobalSettingsDialog dialog) {
         boolean closeToTray = dialog.getCloseToTraySwitch().isSelected();
 
         model.setCloseToTray(closeToTray);
@@ -405,7 +405,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Auto Show Info Overlay switch
      */
-    private void autoShowInfoOverlaySwitchAction(GlobalSettingsDialog dialog) {
+    private void onAutoShowInfoOverlaySwitchToggled(GlobalSettingsDialog dialog) {
         boolean autoShowInfoOverlay = dialog.getAutoShowInfoOverlaySwitch().isSelected();
 
         model.setAutoShowInfoOverlay(autoShowInfoOverlay);
@@ -421,7 +421,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Language combo box
      */
-    private void languageComboBoxAction(GlobalSettingsDialog dialog) {
+    private void onLanguageSelected(GlobalSettingsDialog dialog) {
         Language language = (Language) dialog.getLanguageComboBox().getSelectedItem();
 
         // Putting the previous language back fires this action again, which then finds nothing to change
@@ -455,7 +455,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Check for Updates combo box
      */
-    private void checkForUpdatesComboBoxAction(GlobalSettingsDialog dialog) {
+    private void onCheckForUpdatesSelected(GlobalSettingsDialog dialog) {
         int selectedIndex = dialog.getCheckForUpdatesComboBox().getSelectedIndex();
         int updateCheckInterval = SettingsManager.UPDATE_CHECK_INTERVALS[selectedIndex];
 
@@ -473,7 +473,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Info Overlay Position combo box
      */
-    private void infoOverlayPositionComboBoxAction(GlobalSettingsDialog dialog) {
+    private void onInfoOverlayPositionSelected(GlobalSettingsDialog dialog) {
         int infoOverlayPosition = dialog.getInfoOverlayPositionComboBox().getSelectedIndex();
 
         model.setInfoOverlayPosition(infoOverlayPosition);
@@ -490,7 +490,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Info Overlay Scale slider
      */
-    private void infoOverlayScaleSliderAction(GlobalSettingsDialog dialog) {
+    private void onInfoOverlayScaleChanged(GlobalSettingsDialog dialog) {
         int infoOverlayScale = dialog.getInfoOverlayScale();
 
         model.setInfoOverlayScale(infoOverlayScale);
@@ -508,7 +508,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Info Overlay Opacity slider
      */
-    private void infoOverlayOpacitySliderAction(GlobalSettingsDialog dialog) {
+    private void onInfoOverlayOpacityChanged(GlobalSettingsDialog dialog) {
         int infoOverlayOpacity = dialog.getInfoOverlayOpacity();
 
         model.setInfoOverlayOpacity(infoOverlayOpacity);
@@ -526,7 +526,7 @@ public class GlobalSettingsButtonController extends AbstractButtonController imp
      * @param dialog
      *            - The global settings dialog showing the Info Overlay Duration slider
      */
-    private void infoOverlayDurationSliderAction(GlobalSettingsDialog dialog) {
+    private void onInfoOverlayDurationChanged(GlobalSettingsDialog dialog) {
         int infoOverlayDuration = dialog.getInfoOverlayDurationSlider().getValue();
 
         model.setInfoOverlayDuration(infoOverlayDuration);

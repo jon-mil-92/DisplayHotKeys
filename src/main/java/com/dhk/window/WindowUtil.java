@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -26,8 +26,8 @@ import javax.swing.JScrollPane;
 import javax.swing.RootPaneContainer;
 import javax.swing.SwingUtilities;
 
+import com.dhk.input.INativeMouseListener;
 import com.dhk.input.NativeInputHook;
-import com.dhk.input.NativeMouseListener;
 
 /**
  * Provides placement and fitting utilities for the main frame and the dialogs across displays. Each is capped to its
@@ -126,15 +126,15 @@ public class WindowUtil {
      *            - The shared native input hook that reports the real left-button press and release
      */
     public static void trackLeftMouseButton(NativeInputHook nativeInputHook) {
-        nativeInputHook.addMouseListener(new NativeMouseListener() {
+        nativeInputHook.addMouseListener(new INativeMouseListener() {
             @Override
-            public void mousePressed() {
-                SwingUtilities.invokeLater(FittedWindow::leftMouseButtonPressed);
+            public void onMousePressed() {
+                SwingUtilities.invokeLater(FittedWindow::onLeftMouseButtonPressed);
             }
 
             @Override
-            public void mouseReleased() {
-                SwingUtilities.invokeLater(FittedWindow::leftMouseButtonReleased);
+            public void onMouseReleased() {
+                SwingUtilities.invokeLater(FittedWindow::onLeftMouseButtonReleased);
             }
         });
     }

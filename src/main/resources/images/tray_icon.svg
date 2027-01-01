@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Display Hot Keys logo. Copyright © 2024-2026 Jonathan R. Miller. Licensed under version 3 of the GNU General Public License with the additional terms in ADDITIONAL_TERMS.txt. -->
+<!-- Display Hot Keys logo. Copyright © 2024-2027 Jonathan R. Miller. Licensed under version 3 of the GNU General Public License with the additional terms in ADDITIONAL_TERMS.txt. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="248" height="248" viewBox="0 0 248 248">
   <path d="M0,208 L0,40 A40,40 0 0 1 40,0 L208,0 A40,40 0 0 1 248,40 L248,208 A40,40 0 0 1 239.376,232.81 L8.624,232.81 A40,40 0 0 1 0,208 Z" fill="#4A6BA8"/>
   <path d="M44,188 L204,188 L239.376,232.81 A40,40 0 0 1 208,248 L40,248 A40,40 0 0 1 8.624,232.81 Z" fill="#26395E"/>

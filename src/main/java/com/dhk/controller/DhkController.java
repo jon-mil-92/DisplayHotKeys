@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -84,7 +84,7 @@ public class DhkController implements IController {
         this.settingsMgr = settingsMgr;
 
         model.initModel(settingsMgr);
-        view.initView(0);
+        view.initView();
 
         // Adopt the JVM-lifetime hooks and permanent hot key dispatcher, waiting out any install time still remaining
         hookInstaller.awaitInstall();
@@ -142,7 +142,7 @@ public class DhkController implements IController {
         controllers.add(new NumberOfSlotsController(model, view, settingsMgr));
         controllers.add(new OrientationController(model, view, this, settingsMgr));
         controllers.add(new ScalingModeController(model, view, settingsMgr));
-        controllers.add(new SelectedDisplayController(view));
+        controllers.add(new SelectedDisplayController(model, view, settingsMgr));
         controllers.add(new WindowController(model, view, minimizeToTray));
 
         // Initialize all sub-controllers
@@ -276,7 +276,7 @@ public class DhkController implements IController {
         new ThemeUpdater().useDarkMode(model.isDarkMode());
         new AppRefresher(model, view, this, settingsMgr).reInitApp();
 
-        minimizeToTray.languageChanged();
+        minimizeToTray.onLanguageChanged();
     }
 
     /**
@@ -350,8 +350,8 @@ public class DhkController implements IController {
      * info panels, since a display configuration change leaves both misplaced. The panels are shown again once the
      * change settles when they are set to show automatically.
      */
-    public void displayConfigurationChanged() {
-        minimizeToTray.displayConfigurationChanged();
+    public void onDisplayConfigurationChanged() {
+        minimizeToTray.onDisplayConfigurationChanged();
         displayInfoOverlayView.hide();
 
         displayInfoAutoShowPending = true;
@@ -361,7 +361,7 @@ public class DhkController implements IController {
      * Shows the display info panels on every display against the settled display configuration, when a change is
      * pending and they are set to show automatically.
      */
-    public void displayConfigurationSettled() {
+    public void onDisplayConfigurationSettled() {
         // A slot apply and a reported display change both set the flag, and each is followed by one app refresh
         if (displayInfoAutoShowPending) {
             displayInfoAutoShowPending = false;
