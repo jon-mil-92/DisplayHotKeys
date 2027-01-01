@@ -91,7 +91,7 @@ public class ClearActionHotKeyButtonController extends AbstractButtonController 
         hotKey.getKeys().clear();
         actionHotKeyRow.setHotKeyText(hotKey.getHotKeyString());
         actionHotKeyRow.getClearHotKeyButton().setEnabled(false);
-        settingsMgr.saveIniActionHotKey(model.getDisplayIds()[displayIndex], action, hotKey);
+        settingsMgr.saveIniActionHotKey(model.getDisplayId(displayIndex), action, hotKey);
         hotKeysController.rebuildActiveKeyCodes();
 
         additionalHotKeysDialog.getDefaultFocusComponent().requestFocusInWindow();

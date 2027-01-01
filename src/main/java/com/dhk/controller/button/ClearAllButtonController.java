@@ -18,11 +18,9 @@ import javax.swing.JOptionPane;
 
 import com.dhk.controller.DhkController;
 import com.dhk.controller.IController;
-import com.dhk.display.DisplayConfig;
 import com.dhk.localization.Localizer;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
-import com.dhk.model.DisplayMode;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
 import com.dhk.view.dialog.ConfirmationDialog;
@@ -40,7 +38,6 @@ public class ClearAllButtonController extends AbstractButtonController implement
     private DhkView view;
     private DhkController controller;
     private SettingsManager settingsMgr;
-    private DisplayConfig displayConfig;
     private AppRefresher appRefresher;
 
     /**
@@ -65,7 +62,6 @@ public class ClearAllButtonController extends AbstractButtonController implement
 
     @Override
     public void initController() {
-        displayConfig = settingsMgr.getDisplayConfig();
         appRefresher = new AppRefresher(model, view, controller, settingsMgr);
     }
 
@@ -87,11 +83,11 @@ public class ClearAllButtonController extends AbstractButtonController implement
         view.getDefaultFocusComponent().requestFocusInWindow();
 
         if (getUserConfirmation() == JOptionPane.YES_OPTION) {
-            clearAllOrientationModes();
-            clearAllDisplayModes();
-            clearAllDpiScalePercentages();
-            clearAllScalingModes();
-            clearAllHotKeys();
+            int displayIndex = view.getDisplayIds().getSelectedIndex();
+
+            for (int slotId = 1; slotId <= model.getMaxNumOfSlots(); slotId++) {
+                settingsMgr.clearIniSlot(model.getDisplayId(displayIndex), slotId);
+            }
 
             appRefresher.reInitApp();
         }
@@ -107,94 +103,6 @@ public class ClearAllButtonController extends AbstractButtonController implement
                 Localizer.getText("clearAll.title"), Localizer.getText("clearAll.message"));
 
         return confirmationDialog.showConfirmationDialog();
-    }
-
-    /**
-     * Clears all orientation modes for the selected display and save the changes.
-     */
-    private void clearAllOrientationModes() {
-        int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
-
-        for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
-            int slotId = slotIndex + 1;
-
-            // Flag the slot as clearing so the orientation combo box change does not raise the confirmation dialog
-            model.getSlot(displayIndex, slotIndex).setClearingSlot(true);
-            model.getSlot(displayIndex, slotIndex).setOrientationMode(0);
-            view.getSlot(slotIndex).getOrientationModes().setSelectedIndex(0);
-            settingsMgr.saveIniSlotOrientationMode(displayId, slotId, 0);
-            model.getSlot(displayIndex, slotIndex).setClearingSlot(false);
-        }
-    }
-
-    /**
-     * Clears all display modes for the selected display and save the changes.
-     */
-    private void clearAllDisplayModes() {
-        int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
-
-        for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
-            int slotId = slotIndex + 1;
-            DisplayMode[] displayModes = displayConfig.getLandscapeDisplayModes(displayId);
-            DisplayMode defaultDisplayMode = displayModes[0];
-
-            model.getSlot(displayIndex, slotIndex).setDisplayMode(defaultDisplayMode);
-            view.getSlot(slotIndex).getResolutions().setSelectedIndex(0);
-            view.getSlot(slotIndex).getRefreshRates().setSelectedIndex(0);
-            settingsMgr.saveIniSlotDisplayMode(displayId, slotId, defaultDisplayMode);
-        }
-    }
-
-    /**
-     * Clears all DPI scale percentages for the selected display and save the changes.
-     */
-    private void clearAllDpiScalePercentages() {
-        int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
-
-        for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
-            int slotId = slotIndex + 1;
-
-            model.getSlot(displayIndex, slotIndex).setDpiScalePercentage(100);
-            view.getSlot(slotIndex).getDpiScalePercentages().setSelectedIndex(0);
-            settingsMgr.saveIniSlotDpiScalePercentage(displayId, slotId, 100);
-        }
-    }
-
-    /**
-     * Clears all scaling modes for the selected display and save the changes.
-     */
-    private void clearAllScalingModes() {
-        int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
-
-        for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
-            int slotId = slotIndex + 1;
-
-            model.getSlot(displayIndex, slotIndex).setScalingMode(0);
-            view.getSlot(slotIndex).getScalingModes().setSelectedIndex(0);
-            settingsMgr.saveIniSlotScalingMode(displayId, slotId, 0);
-        }
-    }
-
-    /**
-     * Clears all hot keys for the selected display and save the changes.
-     */
-    private void clearAllHotKeys() {
-        int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
-
-        for (int slotIndex = 0; slotIndex < model.getMaxNumOfSlots(); slotIndex++) {
-            int slotId = slotIndex + 1;
-
-            model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().clear();
-            view.getSlot(slotIndex).getHotKey()
-                    .setText(model.getSlot(displayIndex, slotIndex).getHotKey().getHotKeyString());
-            view.getSlot(slotIndex).getClearHotKeyButton().setEnabled(false);
-            settingsMgr.saveIniSlotHotKey(displayId, slotId, model.getSlot(displayIndex, slotIndex).getHotKey());
-        }
     }
 
 }

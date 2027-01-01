@@ -64,7 +64,6 @@ public class ThemeableButton extends Button {
     public ThemeableButton(String iconPath, String darkIconPath, Color idleColor, Color hoverColor, Color darkIdleColor,
             Color darkHoverColor, ButtonProperties properties, boolean enabled, boolean darkMode) {
         super(iconPath, idleColor, hoverColor, darkIdleColor, darkHoverColor, properties, enabled);
-        setButtonProperties(properties);
 
         this.darkIdleIcon = IconLoader.getSvgIcon(darkIconPath, properties.getIdleScale(), idleColor, darkIdleColor);
         this.darkHoverIcon = IconLoader.getSvgIcon(darkIconPath, properties.getIdleScale(), hoverColor, darkHoverColor);

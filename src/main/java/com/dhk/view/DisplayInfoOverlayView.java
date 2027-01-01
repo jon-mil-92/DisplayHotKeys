@@ -117,13 +117,13 @@ public class DisplayInfoOverlayView {
      *            - The model holding the connected displays
      */
     public void show(DhkModel model) {
-        String[] displayIds = model.getDisplayIds();
         DisplayConfig displayConfig = model.getDisplayConfig();
 
-        if (displayIds == null || displayConfig == null) {
+        if (displayConfig == null) {
             return;
         }
 
+        String[] displayIds = model.getDisplayIds();
         ActiveDisplaySettings[] activeDisplaySettings = displayConfig.getActiveDisplaySettings(displayIds);
         List<String> headers = new ArrayList<>();
         List<String> values = new ArrayList<>();

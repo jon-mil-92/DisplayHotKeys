@@ -232,15 +232,6 @@ public class DhkController implements IController {
     }
 
     /**
-     * Gets the application-lifetime minimize-to-tray object.
-     *
-     * @return The minimize-to-tray object
-     */
-    public MinimizeToTray getMinimizeToTray() {
-        return minimizeToTray;
-    }
-
-    /**
      * Shows the "Additional Hot Keys" dialog through the current menu controller, which wires its hot keys, so a
      * re-initialization can rebuild it even though every app refresh replaces that controller.
      *

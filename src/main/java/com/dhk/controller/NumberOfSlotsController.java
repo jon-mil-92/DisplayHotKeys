@@ -66,7 +66,7 @@ public class NumberOfSlotsController implements IController {
      */
     private void onNumberOfSlotsSelected() {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int newNumOfSlots = (int) view.getNumberOfActiveSlots().getSelectedItem();
 
         model.setNumOfSlotsForDisplay(displayIndex, newNumOfSlots);

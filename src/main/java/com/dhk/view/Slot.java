@@ -152,37 +152,12 @@ public class Slot {
     }
 
     /**
-     * Replaces the items in the refresh rates combo box with the given rates. The previously selected rate is preserved
-     * when it is still supported; otherwise the combo box falls back to the first (highest) rate. This is used to offer
-     * only the refresh rates the slot's currently selected resolution supports.
-     *
-     * @param refreshRates
-     *            - The array of refresh rates to populate the combo box with
-     */
-    public void setRefreshRates(RefreshRate[] refreshRates) {
-        slotRefreshRates.setItems(refreshRates, slotRefreshRates.getSelectedItem());
-    }
-
-    /**
      * Gets the DPI scale percentages combo box of the slot.
      *
      * @return The DPI scale percentages combo box of the slot
      */
     public CenteredComboBox<Integer> getDpiScalePercentages() {
         return slotDpiScalePercentages;
-    }
-
-    /**
-     * Replaces the items in the DPI scale percentages combo box with the given supported percentages. The previously
-     * selected percentage is preserved when it is still supported; otherwise the combo box falls back to the first
-     * (lowest) supported percentage. This is used to reflect the variable set of DPI scale percentages Windows supports
-     * for the slot's currently selected resolution.
-     *
-     * @param dpiScalePercentages
-     *            - The array of supported DPI scale percentages to populate the combo box with
-     */
-    public void setDpiScalePercentages(Integer[] dpiScalePercentages) {
-        slotDpiScalePercentages.setItems(dpiScalePercentages, slotDpiScalePercentages.getSelectedItem());
     }
 
     /**

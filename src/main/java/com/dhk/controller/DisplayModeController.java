@@ -112,7 +112,7 @@ public class DisplayModeController implements IController {
         }
 
         int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         DisplayMode selectedDisplayMode = new DisplayMode(selectedResolution.width(), selectedResolution.height(),
                 selectedRefreshRate.numerator(), selectedRefreshRate.denominator());
@@ -130,7 +130,7 @@ public class DisplayModeController implements IController {
      */
     private void saveSlotDpiScalePercentage(int slotIndex) {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         int selectedDpiScalePercentage = (int) view.getSlot(slotIndex).getDpiScalePercentages().getSelectedItem();
 

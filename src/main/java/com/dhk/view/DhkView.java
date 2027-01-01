@@ -430,7 +430,14 @@ public class DhkView implements IView {
      * Fills the number of active slots combo box and every slot with the saved settings of the shown display.
      */
     private void fillSlots() {
-        String displayId = model.getDisplayIds()[shownDisplayIndex];
+        String displayId = model.getDisplayId(shownDisplayIndex);
+
+        DisplayMode[] landscapeDisplayModes = displayConfig.getLandscapeDisplayModes(displayId);
+        DisplayMode[] portraitDisplayModes = displayConfig.getPortraitDisplayModes(displayId);
+
+        Resolution[] landscapeResolutions = DisplayModeUtil.distinctResolutions(landscapeDisplayModes);
+        Resolution[] portraitResolutions = DisplayModeUtil.distinctResolutions(portraitDisplayModes);
+
         String[] scalingModeNames = getScalingModeNames();
         String[] orientationModeNames = getOrientationModeNames();
 
@@ -443,9 +450,8 @@ public class DhkView implements IView {
             HotKey hotKey = model.getSlot(shownDisplayIndex, slotIndex).getHotKey();
 
             boolean landscapeOrientation = orientationMode == 0 || orientationMode == 2;
-            DisplayMode[] displayModes = landscapeOrientation
-                    ? displayConfig.getLandscapeDisplayModes(displayId)
-                    : displayConfig.getPortraitDisplayModes(displayId);
+            DisplayMode[] displayModes = landscapeOrientation ? landscapeDisplayModes : portraitDisplayModes;
+            Resolution[] resolutions = landscapeOrientation ? landscapeResolutions : portraitResolutions;
             DisplayMode slotDisplayMode = model.getSlot(shownDisplayIndex, slotIndex).getDisplayMode();
 
             // Offer only the DPI scale percentages Windows supports for the slot's stored resolution
@@ -459,7 +465,7 @@ public class DhkView implements IView {
             Resolution slotResolution = slotDisplayMode.getResolution();
 
             slot.setSupportedDisplayModes(displayModes);
-            slot.getResolutions().setItems(DisplayModeUtil.distinctResolutions(displayModes), slotResolution);
+            slot.getResolutions().setItems(resolutions, slotResolution);
             slot.getRefreshRates().setItems(DisplayModeUtil.refreshRatesForResolution(displayModes, slotResolution),
                     slotDisplayMode.getRefreshRate());
             slot.getDpiScalePercentages().setItems(dpiScalePercentages,
@@ -620,9 +626,8 @@ public class DhkView implements IView {
     }
 
     /**
-     * Updates the DPI scale percentages combo box for the specified slot to reflect the percentages Windows supports
-     * for the slot's currently selected resolution. This is called when a new resolution is selected so the DPI Scale
-     * combo box always offers a valid set of percentages for that resolution.
+     * Updates the DPI scale percentages of the specified slot to those Windows supports for its newly selected
+     * resolution. A selected percentage that is no longer supported is replaced by the first (lowest) one.
      *
      * @param slotIndex
      *            - The index of the slot to update the DPI scale percentages for
@@ -637,13 +642,13 @@ public class DhkView implements IView {
         Integer[] dpiScalePercentages = displayConfig.getSupportedDpiScalePercentages(selectedResolution.width(),
                 selectedResolution.height());
 
-        getSlot(slotIndex).setDpiScalePercentages(dpiScalePercentages);
+        CenteredComboBox<Integer> slotDpiScalePercentages = getSlot(slotIndex).getDpiScalePercentages();
+        slotDpiScalePercentages.setItems(dpiScalePercentages, slotDpiScalePercentages.getSelectedItem());
     }
 
     /**
-     * Updates the refresh rates combo box for the specified slot to reflect the rates the slot's currently selected
-     * resolution supports. This is called when a new resolution is selected so the Refresh Rate combo box always offers
-     * a valid set of rates for that resolution.
+     * Updates the refresh rates of the specified slot to those its newly selected resolution supports. A selected rate
+     * that is no longer supported is replaced by the first (highest) one.
      *
      * @param slotIndex
      *            - The index of the slot to update the refresh rates for
@@ -658,7 +663,8 @@ public class DhkView implements IView {
         RefreshRate[] refreshRates = DisplayModeUtil
                 .refreshRatesForResolution(getSlot(slotIndex).getSupportedDisplayModes(), selectedResolution);
 
-        getSlot(slotIndex).setRefreshRates(refreshRates);
+        CenteredComboBox<RefreshRate> slotRefreshRates = getSlot(slotIndex).getRefreshRates();
+        slotRefreshRates.setItems(refreshRates, slotRefreshRates.getSelectedItem());
     }
 
     /**

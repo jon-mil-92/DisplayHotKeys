@@ -29,12 +29,6 @@ public class ButtonProperties {
     private float heldScale;
 
     /**
-     * Default constructor for the {@link ButtonProperties} class.
-     */
-    public ButtonProperties() {
-    }
-
-    /**
      * Constructor for the {@link ButtonProperties} class.
      *
      * @param tooltip
@@ -63,32 +57,12 @@ public class ButtonProperties {
     }
 
     /**
-     * Sets the tooltip property.
-     *
-     * @param tooltip
-     *            - The tooltip to set
-     */
-    public void setTooltip(String tooltip) {
-        this.tooltip = tooltip;
-    }
-
-    /**
      * Gets the size property.
      *
      * @return The size property
      */
     public Dimension getSize() {
         return size;
-    }
-
-    /**
-     * Sets the size property.
-     *
-     * @param size
-     *            - The size to set
-     */
-    public void setSize(Dimension size) {
-        this.size = size;
     }
 
     /**
@@ -101,32 +75,12 @@ public class ButtonProperties {
     }
 
     /**
-     * Sets the idle scale property.
-     *
-     * @param idleScale
-     *            - The idle scale to set
-     */
-    public void setIdleScale(float idleScale) {
-        this.idleScale = idleScale;
-    }
-
-    /**
      * Gets the held scale property.
      *
      * @return The held scale property
      */
     public float getHeldScale() {
         return heldScale;
-    }
-
-    /**
-     * Sets the held scale property.
-     *
-     * @param heldScale
-     *            - The held scale to set
-     */
-    public void setHeldScale(float heldScale) {
-        this.heldScale = heldScale;
     }
 
 }

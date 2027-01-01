@@ -92,8 +92,7 @@ public class OrientationController implements IController {
         int previouslySelectedOrientationMode = model.getSlot(displayIndex, slotIndex).getOrientationMode();
 
         if (previouslySelectedOrientationMode != orientationModes.getSelectedIndex()) {
-            if (model.getSlot(displayIndex, slotIndex).isClearingSlot()
-                    || getUserConfirmation() == JOptionPane.YES_OPTION) {
+            if (getUserConfirmation() == JOptionPane.YES_OPTION) {
                 saveSlotOrientationMode(displayIndex, slotIndex);
             } else if (orientationModes.isDisplayable()) {
                 // A rebuild that closed the confirmation replaced the combo box, so it has nothing left to put back
@@ -124,7 +123,7 @@ public class OrientationController implements IController {
      *            - The index of the slot to update the orientation mode for
      */
     private void saveSlotOrientationMode(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         int previouslySelectedOrientationMode = model.getSlot(displayIndex, slotIndex).getOrientationMode();
         int selectedOrientationMode = view.getSlot(slotIndex).getOrientationModes().getSelectedIndex();

@@ -57,7 +57,6 @@ public class Button extends AbstractButton {
      */
     public Button(String iconPath, Color idleColor, Color hoverColor, Color darkIdleColor, Color darkHoverColor,
             ButtonProperties properties, boolean enabled) {
-        setButtonProperties(properties);
         this.idleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), idleColor, darkIdleColor);
         this.hoverIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), hoverColor, darkHoverColor);
         this.heldIcon = IconLoader.getSvgIcon(iconPath, properties.getHeldScale(), hoverColor, darkHoverColor);

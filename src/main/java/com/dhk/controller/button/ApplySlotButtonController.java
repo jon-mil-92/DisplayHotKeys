@@ -101,7 +101,7 @@ public class ApplySlotButtonController extends AbstractButtonController implemen
         controller.onDisplayConfigurationChanged();
 
         Slot appliedSlot = model.getSlot(displayIndex, slotIndex);
-        String devicePath = displayConfig.getDevicePath(model.getDisplayIds()[displayIndex]);
+        String devicePath = displayConfig.getDevicePath(model.getDisplayId(displayIndex));
         setDisplay.applyDisplaySettings(List.of(appliedSlot.toDisplaySettingsRequest(devicePath)));
 
         // The apply returns once it is in effect, and each window waits for AWT to catch up before it is re-fitted

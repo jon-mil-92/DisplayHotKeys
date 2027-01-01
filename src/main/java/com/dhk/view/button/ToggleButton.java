@@ -73,7 +73,6 @@ public class ToggleButton extends Button {
             Color darkOnIdleColor, Color darkOffIdleColor, Color darkOnHoverColor, Color darkOffHoverColor,
             ButtonProperties properties, boolean enabled, boolean on) {
         super(iconPath, onIdleColor, onHoverColor, darkOnIdleColor, darkOnHoverColor, properties, enabled);
-        setButtonProperties(properties);
 
         this.onIdleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), onIdleColor, darkOnIdleColor);
         this.offIdleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), offIdleColor, darkOffIdleColor);

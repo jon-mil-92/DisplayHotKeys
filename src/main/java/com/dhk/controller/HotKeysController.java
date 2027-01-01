@@ -478,7 +478,6 @@ public class HotKeysController implements IController {
         target.getChangeHotKeyButton().setText(Localizer.getText(PRESS_HOT_KEY_KEY));
         target.showRecording(true);
         target.disableControls();
-        target.getHotKey().setChangingHotKey(true);
 
         // Every hot key, including the slot hot keys, is suppressed until the recording ends
         anyHotKeyChanging = true;
@@ -535,7 +534,6 @@ public class HotKeysController implements IController {
             target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_SET_KEY));
         }
 
-        target.getHotKey().setChangingHotKey(false);
         target.showRecording(false);
         recordingTarget = null;
         anyHotKeyChanging = false;
@@ -916,7 +914,7 @@ public class HotKeysController implements IController {
 
         for (Entry<Integer, Integer> displayToSlot : displayToSlotMap.entrySet()) {
             int displayIndex = displayToSlot.getKey();
-            String devicePath = displayConfig.getDevicePath(model.getDisplayIds()[displayIndex]);
+            String devicePath = displayConfig.getDevicePath(model.getDisplayId(displayIndex));
 
             displaySettingsRequests
                     .add(model.getSlot(displayIndex, displayToSlot.getValue()).toDisplaySettingsRequest(devicePath));
@@ -936,11 +934,10 @@ public class HotKeysController implements IController {
      *            - The settings in effect on each display, with null for a display not shown
      */
     private void toggleHdrStates(Set<Integer> hdrToggleDisplays, ActiveDisplaySettings[] activeDisplaySettings) {
-        String[] displayIds = model.getDisplayIds();
         boolean globalToggle = hdrToggleDisplays.contains(ALL_DISPLAYS);
         HdrState syncedHdrState = getSyncedHdrState(activeDisplaySettings);
 
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             ActiveDisplaySettings activeSettings = activeDisplaySettings[displayIndex];
 
             // A display that is not shown or has no HDR has no HDR state to change
@@ -960,7 +957,7 @@ public class HotKeysController implements IController {
             }
 
             if (enableHdr != hdrOn) {
-                setDisplay.applyHdrState(displayConfig.getDevicePath(displayIds[displayIndex]), enableHdr);
+                setDisplay.applyHdrState(displayConfig.getDevicePath(model.getDisplayId(displayIndex)), enableHdr);
             }
         }
     }
@@ -1005,12 +1002,11 @@ public class HotKeysController implements IController {
      */
     private void stepDpiScales(Map<Integer, Integer> displayToDpiStepMap,
             ActiveDisplaySettings[] activeDisplaySettings) {
-        String[] displayIds = model.getDisplayIds();
-        Integer[][] dpiScalePercentages = new Integer[displayIds.length][];
+        Integer[][] dpiScalePercentages = new Integer[model.getNumOfConnectedDisplays()][];
         int allDisplaysStepCount = displayToDpiStepMap.getOrDefault(ALL_DISPLAYS, 0);
         boolean allDisplaysStepBlocked = false;
 
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             ActiveDisplaySettings activeSettings = activeDisplaySettings[displayIndex];
 
             // A display that is not shown or whose DPI scale could not be read has no scale to step from
@@ -1033,7 +1029,7 @@ public class HotKeysController implements IController {
             allDisplaysStepCount = 0;
         }
 
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             Integer[] percentages = dpiScalePercentages[displayIndex];
 
             if (percentages == null) {
@@ -1047,7 +1043,7 @@ public class HotKeysController implements IController {
 
             // Only a move in the step's direction is applied, so a display with no step or no scale past it stays
             if ((targetPercentage - currentPercentage) * stepCount > 0) {
-                setDisplay.applyDpiScalePercentage(displayConfig.getDevicePath(displayIds[displayIndex]),
+                setDisplay.applyDpiScalePercentage(displayConfig.getDevicePath(model.getDisplayId(displayIndex)),
                         targetPercentage);
             }
         }
@@ -1381,10 +1377,10 @@ public class HotKeysController implements IController {
         void saveHotKey() {
             switch (kind) {
                 case SLOT ->
-                    settingsMgr.saveIniSlotHotKey(model.getDisplayIds()[displayIndex], slotIndex + 1, getHotKey());
+                    settingsMgr.saveIniSlotHotKey(model.getDisplayId(displayIndex), slotIndex + 1, getHotKey());
                 case DISPLAY_INFO -> settingsMgr.saveIniDisplayInfoHotKey(getHotKey());
                 case DISPLAY_ACTION ->
-                    settingsMgr.saveIniActionHotKey(model.getDisplayIds()[displayIndex], action, getHotKey());
+                    settingsMgr.saveIniActionHotKey(model.getDisplayId(displayIndex), action, getHotKey());
                 case GLOBAL_ACTION -> settingsMgr.saveIniGlobalActionHotKey(action, getHotKey());
             }
         }

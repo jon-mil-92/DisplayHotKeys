@@ -16,10 +16,8 @@ package com.dhk.controller.button;
 
 import com.dhk.controller.DhkController;
 import com.dhk.controller.IController;
-import com.dhk.display.DisplayConfig;
 import com.dhk.main.AppRefresher;
 import com.dhk.model.DhkModel;
-import com.dhk.model.DisplayMode;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
 import com.dhk.view.button.Button;
@@ -37,7 +35,6 @@ public class ClearSlotButtonController extends AbstractButtonController implemen
     private DhkView view;
     private DhkController controller;
     private SettingsManager settingsMgr;
-    private DisplayConfig displayConfig;
     private AppRefresher appRefresher;
 
     /**
@@ -62,7 +59,6 @@ public class ClearSlotButtonController extends AbstractButtonController implemen
 
     @Override
     public void initController() {
-        displayConfig = settingsMgr.getDisplayConfig();
         appRefresher = new AppRefresher(model, view, controller, settingsMgr);
     }
 
@@ -90,106 +86,8 @@ public class ClearSlotButtonController extends AbstractButtonController implemen
     private void onClearSlotButtonClicked(int slotIndex) {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
 
-        clearOrientationMode(displayIndex, slotIndex);
-        clearDisplayMode(displayIndex, slotIndex);
-        clearDpiScalePercentage(displayIndex, slotIndex);
-        clearScalingMode(displayIndex, slotIndex);
-        clearHotKey(displayIndex, slotIndex);
-
+        settingsMgr.clearIniSlot(model.getDisplayId(displayIndex), slotIndex + 1);
         appRefresher.reInitApp();
-    }
-
-    /**
-     * Clears the orientation mode for the given slot and saves the change.
-     *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
-     * @param slotIndex
-     *            - The index of the slot to clear the orientation mode for
-     */
-    private void clearOrientationMode(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
-        int slotId = slotIndex + 1;
-
-        // Flag the slot as clearing so the orientation combo box change does not raise the confirmation dialog
-        model.getSlot(displayIndex, slotIndex).setClearingSlot(true);
-        model.getSlot(displayIndex, slotIndex).setOrientationMode(0);
-        view.getSlot(slotIndex).getOrientationModes().setSelectedIndex(0);
-        settingsMgr.saveIniSlotOrientationMode(displayId, slotId, 0);
-        model.getSlot(displayIndex, slotIndex).setClearingSlot(false);
-    }
-
-    /**
-     * Clears the display mode for the given slot and saves the change.
-     *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
-     * @param slotIndex
-     *            - The index of the slot to clear the display mode for
-     */
-    private void clearDisplayMode(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
-        int slotId = slotIndex + 1;
-        DisplayMode[] displayModes = displayConfig.getLandscapeDisplayModes(displayId);
-        DisplayMode defaultDisplayMode = displayModes[0];
-
-        model.getSlot(displayIndex, slotIndex).setDisplayMode(defaultDisplayMode);
-        view.getSlot(slotIndex).getResolutions().setSelectedIndex(0);
-        view.getSlot(slotIndex).getRefreshRates().setSelectedIndex(0);
-        settingsMgr.saveIniSlotDisplayMode(displayId, slotId, defaultDisplayMode);
-    }
-
-    /**
-     * Clears the DPI scale percentage for the given slot and saves the change.
-     *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
-     * @param slotIndex
-     *            - The index of the slot to clear the DPI scale percentage for
-     */
-    private void clearDpiScalePercentage(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
-        int slotId = slotIndex + 1;
-
-        model.getSlot(displayIndex, slotIndex).setDpiScalePercentage(100);
-        view.getSlot(slotIndex).getDpiScalePercentages().setSelectedIndex(0);
-        settingsMgr.saveIniSlotDpiScalePercentage(displayId, slotId, 100);
-    }
-
-    /**
-     * Clears the scaling mode for the given slot and saves the change.
-     *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
-     * @param slotIndex
-     *            - The index of the slot to clear the scaling mode for
-     */
-    private void clearScalingMode(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
-        int slotId = slotIndex + 1;
-
-        model.getSlot(displayIndex, slotIndex).setScalingMode(0);
-        view.getSlot(slotIndex).getScalingModes().setSelectedIndex(0);
-        settingsMgr.saveIniSlotScalingMode(displayId, slotId, 0);
-    }
-
-    /**
-     * Clears the hot key for the given slot and saves the change.
-     *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
-     * @param slotIndex
-     *            - The index of the slot to clear the hot key for
-     */
-    private void clearHotKey(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
-        int slotId = slotIndex + 1;
-
-        model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().clear();
-        view.getSlot(slotIndex).getHotKey()
-                .setText(model.getSlot(displayIndex, slotIndex).getHotKey().getHotKeyString());
-        view.getSlot(slotIndex).getClearHotKeyButton().setEnabled(false);
-        settingsMgr.saveIniSlotHotKey(displayId, slotId, model.getSlot(displayIndex, slotIndex).getHotKey());
     }
 
 }

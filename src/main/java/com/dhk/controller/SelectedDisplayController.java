@@ -65,7 +65,7 @@ public class SelectedDisplayController implements IController {
     private void onDisplaySelected() {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
 
-        settingsMgr.saveIniSelectedDisplay(model.getDisplayIds()[displayIndex]);
+        settingsMgr.saveIniSelectedDisplay(model.getDisplayId(displayIndex));
         view.showDisplay(displayIndex);
     }
 

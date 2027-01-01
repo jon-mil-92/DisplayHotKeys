@@ -18,7 +18,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.util.List;
 
-import javax.swing.ComboBoxModel;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JComboBox;
@@ -58,17 +57,6 @@ public class CenteredComboBox<E> extends JComboBox<E> {
      */
     public CenteredComboBox(E[] items) {
         super(items);
-        installCenteredRenderer();
-    }
-
-    /**
-     * Creates a centered combo box backed by the given model.
-     *
-     * @param model
-     *            - Combo box model
-     */
-    public CenteredComboBox(ComboBoxModel<E> model) {
-        super(model);
         installCenteredRenderer();
     }
 

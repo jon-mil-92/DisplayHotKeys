@@ -71,7 +71,7 @@ public class ScalingModeController implements IController {
      */
     private void onScalingModeSelected(int slotIndex) {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         int selectedScalingMode = view.getSlot(slotIndex).getScalingModes().getSelectedIndex();
 

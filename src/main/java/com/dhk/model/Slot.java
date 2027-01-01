@@ -29,7 +29,6 @@ public class Slot {
     private int scalingMode;
     private int orientationMode;
     private HotKey hotKey;
-    private boolean clearingSlot;
 
     /**
      * Constructor for the {@link Slot} class.
@@ -42,19 +41,15 @@ public class Slot {
      *            - The scaling mode for the slot
      * @param orientationMode
      *            - The orientation mode for the display
-     * @param changingHotKey
-     *            - The "changing hot key" state for the slot
      * @param hotKey
      *            - The hot key for the slot
      */
-    public Slot(DisplayMode displayMode, int dpiScalePercentage, int scalingMode, int orientationMode,
-            boolean changingHotKey, HotKey hotKey) {
+    public Slot(DisplayMode displayMode, int dpiScalePercentage, int scalingMode, int orientationMode, HotKey hotKey) {
         this.displayMode = displayMode;
         this.dpiScalePercentage = dpiScalePercentage;
         this.scalingMode = scalingMode;
         this.orientationMode = orientationMode;
         this.hotKey = hotKey;
-        this.clearingSlot = false;
     }
 
     /**
@@ -150,25 +145,6 @@ public class Slot {
      */
     public void setHotKey(HotKey hotKey) {
         this.hotKey = hotKey;
-    }
-
-    /**
-     * Gets whether or not the slot is being cleared.
-     *
-     * @return Whether or not the slot is being cleared
-     */
-    public boolean isClearingSlot() {
-        return clearingSlot;
-    }
-
-    /**
-     * Sets whether or not the slot is being cleared.
-     *
-     * @param clearingSlot
-     *            - Whether or not the slot is being cleared
-     */
-    public void setClearingSlot(boolean clearingSlot) {
-        this.clearingSlot = clearingSlot;
     }
 
     /**

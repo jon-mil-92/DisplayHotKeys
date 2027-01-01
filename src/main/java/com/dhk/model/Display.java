@@ -26,6 +26,7 @@ import java.util.Map;
 public class Display {
 
     private String id;
+    private int number;
     private int numOfActiveSlots;
     private List<Slot> slots;
     private Map<DisplayAction, HotKey> actionHotKeys;
@@ -34,7 +35,9 @@ public class Display {
      * Constructor for the {@link Display} class.
      *
      * @param id
-     *            - The ID of the display
+     *            - The stable ID of the display
+     * @param number
+     *            - The Windows Display Settings number of the display
      * @param numOfActiveSlots
      *            - The number of active hot key slots for the display
      * @param slots
@@ -42,20 +45,31 @@ public class Display {
      * @param actionHotKeys
      *            - The hot key of each action for the display
      */
-    public Display(String id, int numOfActiveSlots, List<Slot> slots, Map<DisplayAction, HotKey> actionHotKeys) {
+    public Display(String id, int number, int numOfActiveSlots, List<Slot> slots,
+            Map<DisplayAction, HotKey> actionHotKeys) {
         this.id = id;
+        this.number = number;
         this.numOfActiveSlots = numOfActiveSlots;
         this.slots = slots;
         this.actionHotKeys = actionHotKeys;
     }
 
     /**
-     * Gets the ID of the display.
+     * Gets the stable ID of the display.
      *
-     * @return The ID of the display
+     * @return The stable ID of the display
      */
     public String getId() {
         return id;
+    }
+
+    /**
+     * Gets the Windows Display Settings number of the display.
+     *
+     * @return The Windows Display Settings number of the display
+     */
+    public int getNumber() {
+        return number;
     }
 
     /**

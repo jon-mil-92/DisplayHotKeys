@@ -82,7 +82,7 @@ public class ClearHotKeyButtonController extends AbstractButtonController implem
      */
     private void onClearHotKeyButtonClicked(int slotIndex) {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
 
         model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().clear();

@@ -72,7 +72,7 @@ public class DpiScaleController implements IController {
      */
     private void onDpiScaleSelected(int slotIndex) {
         int displayIndex = view.getDisplayIds().getSelectedIndex();
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         int selectedDpiScalePercentage = (int) view.getSlot(slotIndex).getDpiScalePercentages().getSelectedItem();
 
