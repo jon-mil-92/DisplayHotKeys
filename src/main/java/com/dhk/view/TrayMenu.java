@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -82,7 +82,7 @@ public class TrayMenu {
      * items to their actions. It is installed again whenever the language, the theme, or the notification dot changes.
      */
     public void install() {
-        systemTrayIcon.registerTrayIconListener(this::runItemAction);
+        systemTrayIcon.registerTrayIconListener(this::onMenuItemSelected);
 
         // Laid out by the theme's own menu items, so the native menu takes the height and insets the theme gives one
         JPopupMenu layoutMenu = new JPopupMenu();
@@ -133,7 +133,7 @@ public class TrayMenu {
      * @param itemIndex
      *            - The index of the chosen item
      */
-    private void runItemAction(int itemIndex) {
+    private void onMenuItemSelected(int itemIndex) {
         if (itemIndex < 0 || itemIndex >= itemActions.length) {
             return;
         }

@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -54,11 +54,7 @@ public class NumberOfSlotsController implements IController {
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
-
-            view.getNumberOfActiveSlots(displayIndex).addActionListener(_ -> saveNumberOfSlots(displayIndex));
-        }
+        view.getNumberOfActiveSlots().addActionListener(_ -> onNumberOfSlotsSelected());
     }
 
     @Override
@@ -67,18 +63,16 @@ public class NumberOfSlotsController implements IController {
 
     /**
      * Updates the model's visible number of slots with the selected number of slots from the view.
-     *
-     * @param displayIndex
-     *            - The index of the display to update the number of slots for
      */
-    private void saveNumberOfSlots(int displayIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
-        int newNumOfSlots = (int) view.getNumberOfActiveSlots(displayIndex).getSelectedItem();
+    private void onNumberOfSlotsSelected() {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+        String displayId = model.getDisplayId(displayIndex);
+        int newNumOfSlots = (int) view.getNumberOfActiveSlots().getSelectedItem();
 
         model.setNumOfSlotsForDisplay(displayIndex, newNumOfSlots);
         settingsMgr.saveIniNumOfSlotsForDisplay(displayId, newNumOfSlots);
 
-        view.showActiveSlots(displayIndex);
+        view.showActiveSlots();
 
         WindowUtil.refitWindow(view.getFrame());
     }

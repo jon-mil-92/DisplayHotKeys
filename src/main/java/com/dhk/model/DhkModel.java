@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -43,12 +43,11 @@ public class DhkModel {
     private int infoOverlayScale;
     private int infoOverlayOpacity;
     private int infoOverlayDuration;
+    private int selectedDisplayIndex;
     private DisplayConfig displayConfig;
     private int maxNumOfSlots;
-    private String[] displayIds;
-    private int[] displayNumbers;
-    private List<Display> displays;
     private int numOfConnectedDisplays;
+    private List<Display> displays;
 
     /**
      * Default constructor for the {@link DhkModel} class.
@@ -82,15 +81,15 @@ public class DhkModel {
         infoOverlayScale = settingsMgr.getIniInfoOverlayScale();
         infoOverlayOpacity = settingsMgr.getIniInfoOverlayOpacity();
         infoOverlayDuration = settingsMgr.getIniInfoOverlayDuration();
+        selectedDisplayIndex = settingsMgr.getSelectedDisplayIndex();
         displayConfig = settingsMgr.getDisplayConfig();
         maxNumOfSlots = settingsMgr.getMaxNumOfSlots();
-        displayIds = settingsMgr.getDisplayIds();
-        displayNumbers = settingsMgr.getDisplayNumbers();
-        displays = new ArrayList<>(maxNumOfSlots);
-        numOfConnectedDisplays = displayIds.length;
+        numOfConnectedDisplays = settingsMgr.getNumOfConnectedDisplays();
+        displays = new ArrayList<>(numOfConnectedDisplays);
+        int[] displayNumbers = settingsMgr.getDisplayNumbers();
 
         for (int displayIndex = 0; displayIndex < numOfConnectedDisplays; displayIndex++) {
-            String displayId = displayIds[displayIndex];
+            String displayId = settingsMgr.getDisplayIds()[displayIndex];
             List<Slot> slots = new ArrayList<>(maxNumOfSlots);
 
             for (int slotId = 1; slotId <= maxNumOfSlots; slotId++) {
@@ -100,7 +99,7 @@ public class DhkModel {
                 int orientationMode = settingsMgr.getIniSlotOrientationMode(displayId, slotId);
                 HotKey hotKey = settingsMgr.getIniSlotHotKey(displayId, slotId);
 
-                slots.add(new Slot(displayMode, dpiScalePercentage, scalingMode, orientationMode, false, hotKey));
+                slots.add(new Slot(displayMode, dpiScalePercentage, scalingMode, orientationMode, hotKey));
             }
 
             Map<DisplayAction, HotKey> actionHotKeys = new EnumMap<>(DisplayAction.class);
@@ -109,10 +108,24 @@ public class DhkModel {
                 actionHotKeys.put(action, settingsMgr.getIniActionHotKey(displayId, action));
             }
 
+            // A sequential number stands in when the Windows numbers are missing or too few
+            int displayNumber = displayNumbers != null && displayIndex < displayNumbers.length
+                    ? displayNumbers[displayIndex]
+                    : displayIndex + 1;
             int numOfSlots = settingsMgr.getIniNumOfSlotsForDisplay(displayId);
 
-            displays.add(new Display(displayId, numOfSlots, slots, actionHotKeys));
+            displays.add(new Display(displayId, displayNumber, numOfSlots, slots, actionHotKeys));
         }
+    }
+
+    /**
+     * Gets the index of the display to select when the view is built. A display selected afterwards is only saved, so
+     * the view's combo box holds the current selection.
+     *
+     * @return The index of the display to select when the view is built
+     */
+    public int getSelectedDisplayIndex() {
+        return selectedDisplayIndex;
     }
 
     /**
@@ -125,27 +138,43 @@ public class DhkModel {
     }
 
     /**
-     * Gets the array of display IDs for the connected displays.
+     * Gets the stable ID of a connected display.
      *
-     * @return The array of display IDs for the connected displays
+     * @param displayIndex
+     *            - The index of the display to get the ID of
+     *
+     * @return The stable ID of the display
+     */
+    public String getDisplayId(int displayIndex) {
+        return displays.get(displayIndex).getId();
+    }
+
+    /**
+     * Gets the stable ID of every connected display, for calls that read all displays at once.
+     *
+     * @return The stable IDs of the connected displays, in display index order
      */
     public String[] getDisplayIds() {
+        String[] displayIds = new String[displays.size()];
+
+        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+            displayIds[displayIndex] = displays.get(displayIndex).getId();
+        }
+
         return displayIds;
     }
 
     /**
      * Gets the Windows Display Settings number of a connected display, which can skip values to match the gaps Windows
-     * leaves for disconnected displays. A sequential number stands in when the numbers are missing or too few.
+     * leaves for disconnected displays.
      *
      * @param displayIndex
-     *            - The index of the display to number
+     *            - The index of the display to get the number of
      *
      * @return The number of the display
      */
     public int getDisplayNumber(int displayIndex) {
-        return displayNumbers != null && displayIndex < displayNumbers.length
-                ? displayNumbers[displayIndex]
-                : displayIndex + 1;
+        return displays.get(displayIndex).getNumber();
     }
 
     /**

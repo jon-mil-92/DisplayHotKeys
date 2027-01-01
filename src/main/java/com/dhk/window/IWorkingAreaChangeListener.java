@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -12,26 +12,19 @@
  * You should have received a copy of the GNU General Public License and the additional terms along with this program in
  * LICENSE.txt and ADDITIONAL_TERMS.txt. If not, see <https://www.gnu.org/licenses/>.
  */
-package com.dhk.tray;
+package com.dhk.window;
 
 /**
- * Renders the notification area icon at whatever size is asked for. The icon is drawn on demand rather than handed over
- * once, so each size comes from the artwork itself instead of being resampled from another size.
+ * Listener for working area changes delivered from native code. Moving, resizing, or auto-hiding the task bar changes a
+ * display's working area without changing the display itself, so it needs only a re-fit, not a full re-initialization.
  *
  * @author Jonathan R. Miller
  */
-public interface TrayIconRenderer {
+public interface IWorkingAreaChangeListener {
 
     /**
-     * Renders the icon at the given size.
-     *
-     * @param iconWidth
-     *            - The icon width in pixels
-     * @param iconHeight
-     *            - The icon height in pixels
-     *
-     * @return The rendered icon pixels in packed ARGB order, row by row from the top
+     * Called when the native layer detects that a display's working area changed.
      */
-    int[] renderIconPixels(int iconWidth, int iconHeight);
+    void onWorkingAreaChanged();
 
 }

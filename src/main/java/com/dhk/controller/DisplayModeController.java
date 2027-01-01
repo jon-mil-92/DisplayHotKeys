@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -20,6 +20,7 @@ import com.dhk.model.RefreshRate;
 import com.dhk.model.Resolution;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.Slot;
 import com.dhk.window.WindowUtil;
 
 /**
@@ -57,19 +58,12 @@ public class DisplayModeController implements IController {
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
+            Slot slot = view.getSlot(slotIndex);
 
-            // Set the action listeners for each slot in the view
-            for (int j = 0; j < model.getMaxNumOfSlots(); j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getResolutions()
-                        .addActionListener(_ -> selectSlotResolution(displayIndex, slotIndex));
-
-                view.getSlot(displayIndex, slotIndex).getRefreshRates()
-                        .addActionListener(_ -> saveSlotDisplayMode(displayIndex, slotIndex));
-            }
+            slot.getResolutions().addActionListener(_ -> onResolutionSelected(slotIndex));
+            slot.getRefreshRates().addActionListener(_ -> saveSlotDisplayMode(slotIndex));
         }
     }
 
@@ -81,16 +75,14 @@ public class DisplayModeController implements IController {
      * Reacts to a new resolution selection by refreshing the rates and DPI scale percentages it supports, then saving
      * the resulting selections.
      *
-     * @param displayIndex
-     *            - The index of the display the slot resides in
      * @param slotIndex
      *            - The index of the slot to react to the resolution selection for
      */
-    private void selectSlotResolution(int displayIndex, int slotIndex) {
-        view.updateSlotRefreshRates(displayIndex, slotIndex);
+    private void onResolutionSelected(int slotIndex) {
+        view.updateSlotRefreshRates(slotIndex);
 
         // Refresh the DPI Scale combo box for the new resolution, falling back to a supported percentage if needed
-        view.updateSlotDpiScalePercentages(displayIndex, slotIndex);
+        view.updateSlotDpiScalePercentages(slotIndex);
 
         // Each combo box is as wide as its items, so the new rates and percentages can change the width of the window
         WindowUtil.refitWindow(view.getFrame());
@@ -99,31 +91,28 @@ public class DisplayModeController implements IController {
          * If the new resolution does not support the slot's refresh rate or DPI scale, the combo box switches to the
          * first supported value without firing its listener. Save both here so the slot applies the values it shows
          */
-        saveSlotDisplayMode(displayIndex, slotIndex);
-        saveSlotDpiScalePercentage(displayIndex, slotIndex);
+        saveSlotDisplayMode(slotIndex);
+        saveSlotDpiScalePercentage(slotIndex);
     }
 
     /**
      * Updates the model's display mode for the specified slot with the display mode recombined from the selected
      * resolution and refresh rate in the view.
      *
-     * @param displayIndex
-     *            - The index of the display to update the display mode for
      * @param slotIndex
      *            - The index of the slot update the display mode for
      */
-    private void saveSlotDisplayMode(int displayIndex, int slotIndex) {
-        Resolution selectedResolution = (Resolution) view.getSlot(displayIndex, slotIndex).getResolutions()
-                .getSelectedItem();
-        RefreshRate selectedRefreshRate = (RefreshRate) view.getSlot(displayIndex, slotIndex).getRefreshRates()
-                .getSelectedItem();
+    private void saveSlotDisplayMode(int slotIndex) {
+        Resolution selectedResolution = (Resolution) view.getSlot(slotIndex).getResolutions().getSelectedItem();
+        RefreshRate selectedRefreshRate = (RefreshRate) view.getSlot(slotIndex).getRefreshRates().getSelectedItem();
 
         // The refresh rates are repopulated as the resolution changes, so guard against a momentarily empty selection
         if (selectedResolution == null || selectedRefreshRate == null) {
             return;
         }
 
-        String displayId = model.getDisplayIds()[displayIndex];
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         DisplayMode selectedDisplayMode = new DisplayMode(selectedResolution.width(), selectedResolution.height(),
                 selectedRefreshRate.numerator(), selectedRefreshRate.denominator());
@@ -136,16 +125,14 @@ public class DisplayModeController implements IController {
      * Updates the model's DPI scale percentage for the specified slot with the percentage the view selected for a new
      * resolution.
      *
-     * @param displayIndex
-     *            - The index of the display to update the DPI scale percentage for
      * @param slotIndex
      *            - The index of the slot to update the DPI scale percentage for
      */
-    private void saveSlotDpiScalePercentage(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
+    private void saveSlotDpiScalePercentage(int slotIndex) {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
-        int selectedDpiScalePercentage = (int) view.getSlot(displayIndex, slotIndex).getDpiScalePercentages()
-                .getSelectedItem();
+        int selectedDpiScalePercentage = (int) view.getSlot(slotIndex).getDpiScalePercentages().getSelectedItem();
 
         model.getSlot(displayIndex, slotIndex).setDpiScalePercentage(selectedDpiScalePercentage);
         settingsMgr.saveIniSlotDpiScalePercentage(displayId, slotId, selectedDpiScalePercentage);

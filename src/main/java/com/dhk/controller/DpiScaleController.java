@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -52,16 +52,10 @@ public class DpiScaleController implements IController {
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
 
-            // Set the action listener for each slot in the view.
-            for (int j = 0; j < model.getMaxNumOfSlots(); j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getDpiScalePercentages()
-                        .addActionListener(_ -> saveSlotDpiScalePercentage(displayIndex, slotIndex));
-            }
+            view.getSlot(slotIndex).getDpiScalePercentages().addActionListener(_ -> onDpiScaleSelected(slotIndex));
         }
     }
 
@@ -73,16 +67,14 @@ public class DpiScaleController implements IController {
      * Updates the model's DPI scale percentage for the specified slot with the selected DPI scale percentage from the
      * view.
      *
-     * @param displayIndex
-     *            - The index of the display to update the DPI scale percentage for
      * @param slotIndex
      *            - The index of the slot update the DPI scale percentage for
      */
-    private void saveSlotDpiScalePercentage(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
+    private void onDpiScaleSelected(int slotIndex) {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
-        int selectedDpiScalePercentage = (int) view.getSlot(displayIndex, slotIndex).getDpiScalePercentages()
-                .getSelectedItem();
+        int selectedDpiScalePercentage = (int) view.getSlot(slotIndex).getDpiScalePercentages().getSelectedItem();
 
         model.getSlot(displayIndex, slotIndex).setDpiScalePercentage(selectedDpiScalePercentage);
         settingsMgr.saveIniSlotDpiScalePercentage(displayId, slotId, selectedDpiScalePercentage);

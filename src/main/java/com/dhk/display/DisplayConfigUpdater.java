@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -27,7 +27,7 @@ import com.dhk.view.DhkView;
  *
  * @author Jonathan R. Miller
  */
-public class DisplayConfigUpdater implements DisplayChangeListener {
+public class DisplayConfigUpdater implements IDisplayChangeListener {
 
     private final DhkController controller;
     private final AppRefresher appRefresher;
@@ -52,7 +52,7 @@ public class DisplayConfigUpdater implements DisplayChangeListener {
     }
 
     @Override
-    public void displayConfigurationChanged() {
+    public void onDisplayConfigurationChanged() {
         /*
          * A callback queued on the EDT before the notifier stopped can arrive after teardown. Re-initializing then
          * would duplicate the re-initialization that already absorbed the change, so it is swallowed
@@ -62,7 +62,7 @@ public class DisplayConfigUpdater implements DisplayChangeListener {
         }
 
         // Covers changes made outside the app, which reach the tray and the display info panels through no other path
-        controller.displayConfigurationChanged();
+        controller.onDisplayConfigurationChanged();
 
         // The native layer reports a change only once it has settled, so the app re-initializes without further delay
         appRefresher.reInitApp();

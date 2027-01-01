@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -15,22 +15,28 @@
 package com.dhk.input;
 
 /**
- * Listener for left mouse button events delivered from the native input hook. The callbacks arrive on the native
- * layer's reporting thread rather than the EDT, so any model or view work must be marshaled to the EDT, and slow work
- * must be avoided since it delays every later event.
+ * Listener for key events delivered from the native input hook. The callbacks arrive on the native layer's reporting
+ * thread rather than the EDT, so any model or view work must be marshaled to the EDT, and slow work must be avoided
+ * since it delays every later event.
  *
  * @author Jonathan R. Miller
  */
-public interface NativeMouseListener {
+public interface INativeKeyListener {
 
     /**
-     * Called when the left mouse button is pressed anywhere in the system.
+     * Called when a key is pressed anywhere in the system.
+     *
+     * @param keyEvent
+     *            - The key event describing the pressed key
      */
-    void mousePressed();
+    void onKeyPressed(NativeKeyEvent keyEvent);
 
     /**
-     * Called when the left mouse button is released anywhere in the system.
+     * Called when a key is released anywhere in the system.
+     *
+     * @param keyEvent
+     *            - The key event describing the released key
      */
-    void mouseReleased();
+    void onKeyReleased(NativeKeyEvent keyEvent);
 
 }

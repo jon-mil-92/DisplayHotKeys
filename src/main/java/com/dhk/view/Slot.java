@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -17,15 +17,12 @@ package com.dhk.view;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
-import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.SwingConstants;
 
-import com.dhk.display.DisplayModeUtil;
 import com.dhk.localization.Localizer;
 import com.dhk.model.DisplayMode;
 import com.dhk.model.RefreshRate;
@@ -64,19 +61,8 @@ public class Slot {
      *
      * @param slotIndex
      *            - The index of the slot
-     * @param displayIndex
-     *            - The index of the display the slot resides in
-     * @param displayModes
-     *            - The array of display modes for the slot
-     * @param dpiScalePercentages
-     *            - The array of DPI scale percentages for the slot
-     * @param scalingModes
-     *            - The array of scaling modes for the slot
-     * @param orientationModes
-     *            - The array of orientation modes for the slot
      */
-    public Slot(int slotIndex, int displayIndex, DisplayMode[] displayModes, Integer[] dpiScalePercentages,
-            String[] scalingModes, String[] orientationModes) {
+    public Slot(int slotIndex) {
         slotIndicatorLabel = new JLabel(Localizer.format("slot.label", slotIndex + 1), SwingConstants.CENTER);
 
         ButtonProperties applySlotButtonProps = new ButtonProperties(Localizer.getText("slot.apply"),
@@ -84,23 +70,16 @@ public class Slot {
         applySlotButton = new Button("/apply_slot.svg", IconColors.LIGHT_IDLE, IconColors.APPLY, IconColors.DARK_IDLE,
                 IconColors.APPLY, applySlotButtonProps, true);
 
-        supportedDisplayModes = displayModes;
+        slotResolutions = new CenteredComboBox<>();
 
-        Resolution[] resolutions = DisplayModeUtil.distinctResolutions(displayModes);
-        slotResolutions = new CenteredComboBox<>(resolutions);
+        slotRefreshRates = new CenteredComboBox<>();
 
-        // Start with the first resolution's refresh rates; the view sets the real selection right after construction
-        RefreshRate[] refreshRates = resolutions.length > 0
-                ? DisplayModeUtil.refreshRatesForResolution(displayModes, resolutions[0])
-                : new RefreshRate[0];
-        slotRefreshRates = new CenteredComboBox<>(refreshRates);
-
-        slotDpiScalePercentages = new CenteredComboBox<>(dpiScalePercentages);
+        slotDpiScalePercentages = new CenteredComboBox<>();
         slotDpiScalePercentages.setItemTextSuffix(Localizer.getText("dpiScale.suffix"));
 
-        slotScalingModes = new CenteredComboBox<>(scalingModes);
+        slotScalingModes = new CenteredComboBox<>();
 
-        slotOrientationModes = new CenteredComboBox<>(orientationModes);
+        slotOrientationModes = new CenteredComboBox<>();
 
         slotHotKey = new HotKeyLabel("");
 
@@ -145,6 +124,16 @@ public class Slot {
     }
 
     /**
+     * Sets the supported display modes the slot's resolution and refresh rate selections are derived from.
+     *
+     * @param supportedDisplayModes
+     *            - The supported display modes of the slot
+     */
+    public void setSupportedDisplayModes(DisplayMode[] supportedDisplayModes) {
+        this.supportedDisplayModes = supportedDisplayModes;
+    }
+
+    /**
      * Gets the resolutions combo box of the slot.
      *
      * @return The resolutions combo box of the slot
@@ -163,51 +152,12 @@ public class Slot {
     }
 
     /**
-     * Replaces the items in the refresh rates combo box with the given rates. The previously selected rate is preserved
-     * when it is still supported; otherwise the combo box falls back to the first (highest) rate. This is used to offer
-     * only the refresh rates the slot's currently selected resolution supports.
-     *
-     * @param refreshRates
-     *            - The array of refresh rates to populate the combo box with
-     */
-    public void setRefreshRates(RefreshRate[] refreshRates) {
-        RefreshRate previouslySelected = (RefreshRate) slotRefreshRates.getSelectedItem();
-
-        // Replacing the model leaves the registered action listeners attached so model updates still fire
-        slotRefreshRates.setModel(new DefaultComboBoxModel<>(refreshRates));
-
-        if (previouslySelected != null && Arrays.asList(refreshRates).contains(previouslySelected)) {
-            slotRefreshRates.setSelectedItem(previouslySelected);
-        }
-    }
-
-    /**
      * Gets the DPI scale percentages combo box of the slot.
      *
      * @return The DPI scale percentages combo box of the slot
      */
     public CenteredComboBox<Integer> getDpiScalePercentages() {
         return slotDpiScalePercentages;
-    }
-
-    /**
-     * Replaces the items in the DPI scale percentages combo box with the given supported percentages. The previously
-     * selected percentage is preserved when it is still supported; otherwise the combo box falls back to the first
-     * (lowest) supported percentage. This is used to reflect the variable set of DPI scale percentages Windows supports
-     * for the slot's currently selected resolution.
-     *
-     * @param dpiScalePercentages
-     *            - The array of supported DPI scale percentages to populate the combo box with
-     */
-    public void setDpiScalePercentages(Integer[] dpiScalePercentages) {
-        Integer previouslySelected = (Integer) slotDpiScalePercentages.getSelectedItem();
-
-        // Replacing the model leaves the registered action listeners attached so model updates still fire
-        slotDpiScalePercentages.setModel(new DefaultComboBoxModel<>(dpiScalePercentages));
-
-        if (previouslySelected != null && Arrays.asList(dpiScalePercentages).contains(previouslySelected)) {
-            slotDpiScalePercentages.setSelectedItem(previouslySelected);
-        }
     }
 
     /**

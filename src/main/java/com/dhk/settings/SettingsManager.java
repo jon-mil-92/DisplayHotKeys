@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -19,7 +19,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,8 +45,6 @@ public class SettingsManager {
     private int numOfConnectedDisplays;
     private String[] displayIds;
     private int[] displayNumbers;
-    private Map<String, DisplayMode[]> landscapeDisplayModesMap;
-    private Map<String, DisplayMode[]> portraitDisplayModesMap;
 
     /**
      * Identifier the installer writes on every install, read once at launch so every later validation can record it
@@ -151,6 +148,11 @@ public class SettingsManager {
      * Application property holding the number of seconds the info overlay stays visible.
      */
     static final String INFO_OVERLAY_DURATION_PROPERTY = "infoOverlayDuration";
+
+    /**
+     * Application property holding the ID of the display selected in the main window.
+     */
+    static final String SELECTED_DISPLAY_PROPERTY = "selectedDisplay";
 
     /**
      * Slot property holding the width of the slot's resolution.
@@ -740,6 +742,46 @@ public class SettingsManager {
     }
 
     /**
+     * Gets the selected display property value from the settings file object.
+     *
+     * @return The ID of the selected display
+     */
+    public String getIniSelectedDisplay() {
+        return ini.get(APPLICATION_SECTION, SELECTED_DISPLAY_PROPERTY);
+    }
+
+    /**
+     * Sets the selected display property value in the settings file object.
+     *
+     * @param selectedDisplay
+     *            - The ID of the selected display
+     */
+    public void saveIniSelectedDisplay(String selectedDisplay) {
+        ini.put(APPLICATION_SECTION, SELECTED_DISPLAY_PROPERTY, selectedDisplay);
+
+        updateSettingsFile();
+    }
+
+    /**
+     * Gets the index of the saved selected display among the connected displays, which are ordered by number. The
+     * display with the lowest number takes the place of a saved one that is not connected.
+     *
+     * @return The index of the display to select, or 0 when no display is connected
+     */
+    public int getSelectedDisplayIndex() {
+        String[] connectedDisplayIds = displayConfig.getDisplayIds();
+        String selectedDisplay = getIniSelectedDisplay();
+
+        for (int displayIndex = 0; displayIndex < connectedDisplayIds.length; displayIndex++) {
+            if (connectedDisplayIds[displayIndex].equals(selectedDisplay)) {
+                return displayIndex;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
      * Gets the number of slots property value for the given display from the settings file object.
      *
      * @param displayId
@@ -940,6 +982,23 @@ public class SettingsManager {
     }
 
     /**
+     * Resets every setting of the specified slot to its default value in the settings file object, which the next
+     * re-initialization shows in the view.
+     *
+     * @param displayId
+     *            - The ID of the display the slot belongs to
+     * @param slotId
+     *            - The ID of the slot to clear
+     */
+    public void clearIniSlot(String displayId, int slotId) {
+        saveIniSlotOrientationMode(displayId, slotId, 0);
+        saveIniSlotDisplayMode(displayId, slotId, displayConfig.getLandscapeDisplayModes(displayId)[0]);
+        saveIniSlotDpiScalePercentage(displayId, slotId, 100);
+        saveIniSlotScalingMode(displayId, slotId, 0);
+        saveIniSlotHotKey(displayId, slotId, new HotKey(new ArrayList<>()));
+    }
+
+    /**
      * Gets the Display Info hot key built from the hot key properties in the settings file object.
      *
      * @return The Display Info hot key
@@ -1100,24 +1159,6 @@ public class SettingsManager {
      */
     public int[] getDisplayNumbers() {
         return displayNumbers;
-    }
-
-    /**
-     * Gets the map of display IDs to supported landscape display modes array.
-     *
-     * @return The map of display IDs to supported landscape display modes array
-     */
-    public Map<String, DisplayMode[]> getLandscapeDisplayModesMap() {
-        return landscapeDisplayModesMap;
-    }
-
-    /**
-     * Gets the map of display IDs to supported portrait display modes array.
-     *
-     * @return The map of display IDs to supported portrait display modes array
-     */
-    public Map<String, DisplayMode[]> getPortraitDisplayModesMap() {
-        return portraitDisplayModesMap;
     }
 
     /**
@@ -1294,8 +1335,7 @@ public class SettingsManager {
     }
 
     /**
-     * Refreshes the connected displays and their supported display modes on the shared display configuration, then
-     * caches the landscape and portrait display modes for each connected display by its ID.
+     * Refreshes the connected displays and their supported display modes on the shared display configuration.
      */
     private void initDisplays() {
         updateConnectedDisplays();
@@ -1303,15 +1343,6 @@ public class SettingsManager {
         numOfConnectedDisplays = displayConfig.getNumOfConnectedDisplays();
         displayIds = displayConfig.getDisplayIds();
         displayNumbers = displayConfig.getDisplayNumbers();
-        landscapeDisplayModesMap = new HashMap<>();
-        portraitDisplayModesMap = new HashMap<>();
-
-        for (int displayIndex = 0; displayIndex < numOfConnectedDisplays; displayIndex++) {
-            landscapeDisplayModesMap.put(displayIds[displayIndex],
-                    displayConfig.getLandscapeDisplayModes(displayIds[displayIndex]));
-            portraitDisplayModesMap.put(displayIds[displayIndex],
-                    displayConfig.getPortraitDisplayModes(displayIds[displayIndex]));
-        }
     }
 
     /**

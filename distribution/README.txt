@@ -276,7 +276,7 @@ The theme can be changed between "Light Mode" and "Dark Mode" by clicking the "C
 
 ## License
 
-Copyright © 2024-2026 Jonathan R. Miller
+Copyright © 2024-2027 Jonathan R. Miller
 
 Display Hot Keys is free software. You may redistribute it and modify it under the terms of [version 3 of the GNU General Public License][GNU General Public License v3.0], together with the additional terms under section 7 of that License.
 

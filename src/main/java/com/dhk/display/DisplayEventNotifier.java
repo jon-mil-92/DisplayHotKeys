@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -16,18 +16,18 @@ package com.dhk.display;
 
 import javax.swing.SwingUtilities;
 
-import com.dhk.window.ShellRestartListener;
-import com.dhk.window.WorkingAreaChangeListener;
+import com.dhk.window.IShellRestartListener;
+import com.dhk.window.IWorkingAreaChangeListener;
 
 /**
  * Manages native display change notifications. This class loads the native library and exposes start/stop methods. The
- * native code will call back and forward to the registered {@link DisplayChangeListener} on the EDT.
+ * native code will call back and forward to the registered {@link IDisplayChangeListener} on the EDT.
  */
 public class DisplayEventNotifier {
 
-    private DisplayChangeListener displayChangeListener;
-    private ShellRestartListener shellRestartListener;
-    private WorkingAreaChangeListener workingAreaChangeListener;
+    private IDisplayChangeListener displayChangeListener;
+    private IShellRestartListener shellRestartListener;
+    private IWorkingAreaChangeListener workingAreaChangeListener;
 
     /**
      * Default constructor for the {@link DisplayEventNotifier} class.
@@ -49,7 +49,7 @@ public class DisplayEventNotifier {
      * @param listener
      *            - the listener to notify
      */
-    public void registerDisplayChangeListener(DisplayChangeListener listener) {
+    public void registerDisplayChangeListener(IDisplayChangeListener listener) {
         this.displayChangeListener = listener;
     }
 
@@ -59,7 +59,7 @@ public class DisplayEventNotifier {
      * @param listener
      *            - the listener to notify
      */
-    public void registerShellRestartListener(ShellRestartListener listener) {
+    public void registerShellRestartListener(IShellRestartListener listener) {
         this.shellRestartListener = listener;
     }
 
@@ -69,7 +69,7 @@ public class DisplayEventNotifier {
      * @param listener
      *            - the listener to notify
      */
-    public void registerWorkingAreaChangeListener(WorkingAreaChangeListener listener) {
+    public void registerWorkingAreaChangeListener(IWorkingAreaChangeListener listener) {
         this.workingAreaChangeListener = listener;
     }
 
@@ -120,36 +120,36 @@ public class DisplayEventNotifier {
     /**
      * Called from native code when a display change is detected.
      */
-    private void onNativeNotify() {
-        final DisplayChangeListener listener = this.displayChangeListener;
+    private void onDisplayConfigurationChanged() {
+        final IDisplayChangeListener listener = this.displayChangeListener;
 
         if (listener != null) {
             // Forward to the EDT to run UI/model updates safely
-            SwingUtilities.invokeLater(() -> listener.displayConfigurationChanged());
+            SwingUtilities.invokeLater(() -> listener.onDisplayConfigurationChanged());
         }
     }
 
     /**
      * Called from native code when a Windows shell restart is detected.
      */
-    private void onShellRestart() {
-        final ShellRestartListener listener = this.shellRestartListener;
+    private void onShellRestarted() {
+        final IShellRestartListener listener = this.shellRestartListener;
 
         if (listener != null) {
             // Forward to the EDT to run UI updates safely
-            SwingUtilities.invokeLater(() -> listener.shellRestarted());
+            SwingUtilities.invokeLater(() -> listener.onShellRestarted());
         }
     }
 
     /**
      * Called from native code when a display's working area changes, such as when the task bar moves or resizes.
      */
-    private void onWorkingAreaChange() {
-        final WorkingAreaChangeListener listener = this.workingAreaChangeListener;
+    private void onWorkingAreaChanged() {
+        final IWorkingAreaChangeListener listener = this.workingAreaChangeListener;
 
         if (listener != null) {
             // Forward to the EDT to run UI updates safely
-            SwingUtilities.invokeLater(() -> listener.workingAreaChanged());
+            SwingUtilities.invokeLater(() -> listener.onWorkingAreaChanged());
         }
     }
 

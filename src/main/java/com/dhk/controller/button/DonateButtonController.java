@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -60,7 +60,7 @@ public class DonateButtonController extends AbstractButtonController implements 
 
     @Override
     public void initListeners() {
-        donateButton.addActionListener(_ -> donateButtonAction());
+        donateButton.addActionListener(_ -> onDonateButtonClicked());
     }
 
     @Override
@@ -70,7 +70,7 @@ public class DonateButtonController extends AbstractButtonController implements 
     /**
      * Opens the donation page in the user's default web browser.
      */
-    private void donateButtonAction() {
+    private void onDonateButtonClicked() {
         view.getDefaultFocusComponent().requestFocusInWindow();
 
         try {

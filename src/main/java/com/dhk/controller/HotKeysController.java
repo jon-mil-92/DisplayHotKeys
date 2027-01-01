@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -46,6 +46,7 @@ import com.dhk.model.HotKey;
 import com.dhk.model.Key;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.Slot;
 import com.dhk.view.button.Button;
 import com.dhk.view.component.HotKeyRow;
 import com.dhk.view.dialog.AdditionalHotKeysDialog;
@@ -171,16 +172,11 @@ public class HotKeysController implements IController {
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
 
-            // Set the action listener for each Change Hot Key button in the view
-            for (int j = 0; j < maxNumOfSlots; j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getChangeHotKeyButton()
-                        .addActionListener(_ -> slotHotKeyChangeEvent(displayIndex, slotIndex));
-            }
+            view.getSlot(slotIndex).getChangeHotKeyButton()
+                    .addActionListener(_ -> onChangeSlotHotKeyButtonClicked(slotIndex));
         }
     }
 
@@ -212,7 +208,7 @@ public class HotKeysController implements IController {
      * @param keyEvent
      *            - The key press to handle
      */
-    public void hotKeyPressed(NativeKeyEvent keyEvent) {
+    public void onKeyPressed(NativeKeyEvent keyEvent) {
         Map<Integer, Integer> displayToSlotMap = new HashMap<>();
         Set<Integer> hdrToggleDisplays = new HashSet<>();
         Map<Integer, Integer> displayToDpiStepMap = new HashMap<>();
@@ -280,7 +276,7 @@ public class HotKeysController implements IController {
         }
 
         // Dismiss the tray menu and display info panels, since both were placed against the old geometry
-        controller.displayConfigurationChanged();
+        controller.onDisplayConfigurationChanged();
 
         // Re-initialize the app once every targeted display is updated, since each apply returns once it is in effect
         applyDisplaySettings(displayToSlotMap, hdrToggleDisplays, displayToDpiStepMap);
@@ -294,7 +290,7 @@ public class HotKeysController implements IController {
      * @param keyEvent
      *            - The key release to handle
      */
-    public void hotKeyReleased(NativeKeyEvent keyEvent) {
+    public void onKeyReleased(NativeKeyEvent keyEvent) {
         for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             for (int slotIndex = 0; slotIndex < maxNumOfSlots; slotIndex++) {
                 setReleasedKeys(keyEvent, model.getSlot(displayIndex, slotIndex).getHotKey().getKeys());
@@ -379,7 +375,7 @@ public class HotKeysController implements IController {
      * @param globalSettingsDialog
      *            - The global settings dialog the Display Info hot key is being changed from
      */
-    public void displayInfoHotKeyChangeEvent(GlobalSettingsDialog globalSettingsDialog) {
+    public void onChangeDisplayInfoHotKeyButtonClicked(GlobalSettingsDialog globalSettingsDialog) {
         beginHotKeyChange(new RecordingTarget(globalSettingsDialog));
     }
 
@@ -392,7 +388,8 @@ public class HotKeysController implements IController {
      * @param action
      *            - The action of the hot key to change
      */
-    public void globalActionHotKeyChangeEvent(GlobalSettingsDialog globalSettingsDialog, DisplayAction action) {
+    public void onChangeGlobalActionHotKeyButtonClicked(GlobalSettingsDialog globalSettingsDialog,
+            DisplayAction action) {
         beginHotKeyChange(new RecordingTarget(globalSettingsDialog, action));
     }
 
@@ -405,7 +402,8 @@ public class HotKeysController implements IController {
      * @param action
      *            - The action of the hot key to change
      */
-    public void actionHotKeyChangeEvent(AdditionalHotKeysDialog additionalHotKeysDialog, DisplayAction action) {
+    public void onChangeActionHotKeyButtonClicked(AdditionalHotKeysDialog additionalHotKeysDialog,
+            DisplayAction action) {
         beginHotKeyChange(new RecordingTarget(additionalHotKeysDialog, action));
     }
 
@@ -449,13 +447,11 @@ public class HotKeysController implements IController {
     /**
      * Starts recording a new hot key for the specified slot.
      *
-     * @param displayIndex
-     *            - The index of the display to update the hot key for
      * @param slotIndex
      *            - The index of the slot to change the hot key for
      */
-    private void slotHotKeyChangeEvent(int displayIndex, int slotIndex) {
-        beginHotKeyChange(new RecordingTarget(displayIndex, slotIndex));
+    private void onChangeSlotHotKeyButtonClicked(int slotIndex) {
+        beginHotKeyChange(new RecordingTarget(view.getDisplayIds().getSelectedIndex(), slotIndex));
     }
 
     /**
@@ -482,7 +478,6 @@ public class HotKeysController implements IController {
         target.getChangeHotKeyButton().setText(Localizer.getText(PRESS_HOT_KEY_KEY));
         target.showRecording(true);
         target.disableControls();
-        target.getHotKey().setChangingHotKey(true);
 
         // Every hot key, including the slot hot keys, is suppressed until the recording ends
         anyHotKeyChanging = true;
@@ -539,7 +534,6 @@ public class HotKeysController implements IController {
             target.getChangeHotKeyButton().setText(Localizer.getText(HOT_KEY_SET_KEY));
         }
 
-        target.getHotKey().setChangingHotKey(false);
         target.showRecording(false);
         recordingTarget = null;
         anyHotKeyChanging = false;
@@ -920,7 +914,7 @@ public class HotKeysController implements IController {
 
         for (Entry<Integer, Integer> displayToSlot : displayToSlotMap.entrySet()) {
             int displayIndex = displayToSlot.getKey();
-            String devicePath = displayConfig.getDevicePath(model.getDisplayIds()[displayIndex]);
+            String devicePath = displayConfig.getDevicePath(model.getDisplayId(displayIndex));
 
             displaySettingsRequests
                     .add(model.getSlot(displayIndex, displayToSlot.getValue()).toDisplaySettingsRequest(devicePath));
@@ -940,11 +934,10 @@ public class HotKeysController implements IController {
      *            - The settings in effect on each display, with null for a display not shown
      */
     private void toggleHdrStates(Set<Integer> hdrToggleDisplays, ActiveDisplaySettings[] activeDisplaySettings) {
-        String[] displayIds = model.getDisplayIds();
         boolean globalToggle = hdrToggleDisplays.contains(ALL_DISPLAYS);
         HdrState syncedHdrState = getSyncedHdrState(activeDisplaySettings);
 
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             ActiveDisplaySettings activeSettings = activeDisplaySettings[displayIndex];
 
             // A display that is not shown or has no HDR has no HDR state to change
@@ -964,7 +957,7 @@ public class HotKeysController implements IController {
             }
 
             if (enableHdr != hdrOn) {
-                setDisplay.applyHdrState(displayConfig.getDevicePath(displayIds[displayIndex]), enableHdr);
+                setDisplay.applyHdrState(displayConfig.getDevicePath(model.getDisplayId(displayIndex)), enableHdr);
             }
         }
     }
@@ -1009,12 +1002,11 @@ public class HotKeysController implements IController {
      */
     private void stepDpiScales(Map<Integer, Integer> displayToDpiStepMap,
             ActiveDisplaySettings[] activeDisplaySettings) {
-        String[] displayIds = model.getDisplayIds();
-        Integer[][] dpiScalePercentages = new Integer[displayIds.length][];
+        Integer[][] dpiScalePercentages = new Integer[model.getNumOfConnectedDisplays()][];
         int allDisplaysStepCount = displayToDpiStepMap.getOrDefault(ALL_DISPLAYS, 0);
         boolean allDisplaysStepBlocked = false;
 
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             ActiveDisplaySettings activeSettings = activeDisplaySettings[displayIndex];
 
             // A display that is not shown or whose DPI scale could not be read has no scale to step from
@@ -1037,7 +1029,7 @@ public class HotKeysController implements IController {
             allDisplaysStepCount = 0;
         }
 
-        for (int displayIndex = 0; displayIndex < displayIds.length; displayIndex++) {
+        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
             Integer[] percentages = dpiScalePercentages[displayIndex];
 
             if (percentages == null) {
@@ -1051,7 +1043,7 @@ public class HotKeysController implements IController {
 
             // Only a move in the step's direction is applied, so a display with no step or no scale past it stays
             if ((targetPercentage - currentPercentage) * stepCount > 0) {
-                setDisplay.applyDpiScalePercentage(displayConfig.getDevicePath(displayIds[displayIndex]),
+                setDisplay.applyDpiScalePercentage(displayConfig.getDevicePath(model.getDisplayId(displayIndex)),
                         targetPercentage);
             }
         }
@@ -1146,18 +1138,19 @@ public class HotKeysController implements IController {
             button.setEnabled(false);
         }
 
-        // Disable slot controls
-        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            view.getNumberOfActiveSlots(displayIndex).setEnabled(false);
+        // Disable the active slots, since the inactive ones are hidden
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+        view.getNumberOfActiveSlots().setEnabled(false);
 
-            for (int slotIndex = 0; slotIndex < model.getNumOfSlotsForDisplay(displayIndex); slotIndex++) {
-                view.getSlot(displayIndex, slotIndex).getResolutions().setEnabled(false);
-                view.getSlot(displayIndex, slotIndex).getRefreshRates().setEnabled(false);
-                view.getSlot(displayIndex, slotIndex).getDpiScalePercentages().setEnabled(false);
-                view.getSlot(displayIndex, slotIndex).getScalingModes().setEnabled(false);
-                view.getSlot(displayIndex, slotIndex).getOrientationModes().setEnabled(false);
-                view.getSlot(displayIndex, slotIndex).getChangeHotKeyButton().setEnabled(false);
-            }
+        for (int slotIndex = 0; slotIndex < model.getNumOfSlotsForDisplay(displayIndex); slotIndex++) {
+            Slot slot = view.getSlot(slotIndex);
+
+            slot.getResolutions().setEnabled(false);
+            slot.getRefreshRates().setEnabled(false);
+            slot.getDpiScalePercentages().setEnabled(false);
+            slot.getScalingModes().setEnabled(false);
+            slot.getOrientationModes().setEnabled(false);
+            slot.getChangeHotKeyButton().setEnabled(false);
         }
 
         // One consolidated refresh to avoid incremental repaints
@@ -1183,30 +1176,28 @@ public class HotKeysController implements IController {
             button.setEnabled(true);
         }
 
-        // Enable slot controls
-        for (int displayIndex = 0; displayIndex < model.getNumOfConnectedDisplays(); displayIndex++) {
-            view.getNumberOfActiveSlots(displayIndex).setEnabled(true);
+        // The display cannot change while a slot hot key is recorded, so the same slots are still active
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+        view.getNumberOfActiveSlots().setEnabled(true);
 
-            for (int slotIndex = 0; slotIndex < model.getNumOfSlotsForDisplay(displayIndex); slotIndex++) {
-                view.getSlot(displayIndex, slotIndex).getResolutions().setEnabled(true);
-                view.getSlot(displayIndex, slotIndex).getRefreshRates().setEnabled(true);
-                view.getSlot(displayIndex, slotIndex).getDpiScalePercentages().setEnabled(true);
-                view.getSlot(displayIndex, slotIndex).getScalingModes().setEnabled(true);
-                view.getSlot(displayIndex, slotIndex).getOrientationModes().setEnabled(true);
+        for (int slotIndex = 0; slotIndex < model.getNumOfSlotsForDisplay(displayIndex); slotIndex++) {
+            Slot slot = view.getSlot(slotIndex);
 
-                JButton changeHotKeyButton = view.getSlot(displayIndex, slotIndex).getChangeHotKeyButton();
-                changeHotKeyButton.setEnabled(true);
+            slot.getResolutions().setEnabled(true);
+            slot.getRefreshRates().setEnabled(true);
+            slot.getDpiScalePercentages().setEnabled(true);
+            slot.getScalingModes().setEnabled(true);
+            slot.getOrientationModes().setEnabled(true);
 
-                // A button re-enabled under the cursor gets no mouseEntered, so restore rollover from the pointer
-                changeHotKeyButton.getModel().setRollover(changeHotKeyButton.getMousePosition() != null);
+            JButton changeHotKeyButton = slot.getChangeHotKeyButton();
+            changeHotKeyButton.setEnabled(true);
 
-                // Enable the Clear Hot Key button only if a hot key is set for this slot
-                if (!model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().isEmpty()) {
-                    view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(true);
-                } else {
-                    view.getSlot(displayIndex, slotIndex).getClearHotKeyButton().setEnabled(false);
-                }
-            }
+            // A button re-enabled under the cursor gets no mouseEntered, so restore rollover from the pointer
+            changeHotKeyButton.getModel().setRollover(changeHotKeyButton.getMousePosition() != null);
+
+            // Enable the Clear Hot Key button only if a hot key is set for this slot
+            slot.getClearHotKeyButton()
+                    .setEnabled(!model.getSlot(displayIndex, slotIndex).getHotKey().getKeys().isEmpty());
         }
 
         // Re-enable the frame last so focus changes happen after component states are stable
@@ -1346,7 +1337,7 @@ public class HotKeysController implements IController {
          */
         JButton getChangeHotKeyButton() {
             if (isSlot()) {
-                return view.getSlot(displayIndex, slotIndex).getChangeHotKeyButton();
+                return view.getSlot(slotIndex).getChangeHotKeyButton();
             }
 
             return getHotKeyRow().getChangeHotKeyButton();
@@ -1357,7 +1348,7 @@ public class HotKeysController implements IController {
          */
         void showHotKeyText() {
             if (isSlot()) {
-                view.getSlot(displayIndex, slotIndex).getHotKey().setText(getHotKey().getHotKeyString());
+                view.getSlot(slotIndex).getHotKey().setText(getHotKey().getHotKeyString());
                 WindowUtil.refitWindow(view.getFrame());
                 return;
             }
@@ -1373,7 +1364,7 @@ public class HotKeysController implements IController {
          */
         void showRecording(boolean recording) {
             if (isSlot()) {
-                view.getSlot(displayIndex, slotIndex).getHotKey().setRecording(recording);
+                view.getSlot(slotIndex).getHotKey().setRecording(recording);
                 return;
             }
 
@@ -1386,10 +1377,10 @@ public class HotKeysController implements IController {
         void saveHotKey() {
             switch (kind) {
                 case SLOT ->
-                    settingsMgr.saveIniSlotHotKey(model.getDisplayIds()[displayIndex], slotIndex + 1, getHotKey());
+                    settingsMgr.saveIniSlotHotKey(model.getDisplayId(displayIndex), slotIndex + 1, getHotKey());
                 case DISPLAY_INFO -> settingsMgr.saveIniDisplayInfoHotKey(getHotKey());
                 case DISPLAY_ACTION ->
-                    settingsMgr.saveIniActionHotKey(model.getDisplayIds()[displayIndex], action, getHotKey());
+                    settingsMgr.saveIniActionHotKey(model.getDisplayId(displayIndex), action, getHotKey());
                 case GLOBAL_ACTION -> settingsMgr.saveIniGlobalActionHotKey(action, getHotKey());
             }
         }

@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -18,7 +18,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.util.List;
 
-import javax.swing.ComboBoxModel;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -61,14 +61,22 @@ public class CenteredComboBox<E> extends JComboBox<E> {
     }
 
     /**
-     * Creates a centered combo box backed by the given model.
+     * Replaces the items and selects the given one, or the first one when it is not among them. No action listener
+     * hears of it, so filling a combo box is never mistaken for a selection by the user.
      *
-     * @param model
-     *            - Combo box model
+     * @param items
+     *            - The items to show
+     * @param selectedItem
+     *            - The item to select
      */
-    public CenteredComboBox(ComboBoxModel<E> model) {
-        super(model);
-        installCenteredRenderer();
+    public void setItems(E[] items, Object selectedItem) {
+        DefaultComboBoxModel<E> itemsModel = new DefaultComboBoxModel<>(items);
+
+        if (itemsModel.getIndexOf(selectedItem) >= 0) {
+            itemsModel.setSelectedItem(selectedItem);
+        }
+
+        setModel(itemsModel);
     }
 
     /**

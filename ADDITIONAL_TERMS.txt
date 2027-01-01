@@ -1,7 +1,7 @@
                  DISPLAY HOT KEYS ADDITIONAL TERMS
     Under Section 7 of the GNU General Public License, Version 3
 
- Copyright (C) 2024-2026 Jonathan R. Miller
+ Copyright (C) 2024-2027 Jonathan R. Miller
  Everyone is permitted to copy and distribute verbatim copies
  of this document, but changing it is not allowed.
 

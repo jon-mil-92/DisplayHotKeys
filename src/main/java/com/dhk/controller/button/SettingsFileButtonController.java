@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -72,12 +72,12 @@ public class SettingsFileButtonController extends AbstractButtonController imple
     public void initListeners() {
         controller.setStartupWriteListener(this::updateButtonAvailability);
 
-        globalSettingsDialog.getImportSettingsButton().addActionListener(_ -> importSettingsButtonAction());
+        globalSettingsDialog.getImportSettingsButton().addActionListener(_ -> onImportSettingsButtonClicked());
 
         initStateChangeListeners(globalSettingsDialog.getImportSettingsButton(),
                 globalSettingsDialog.getDefaultFocusComponent());
 
-        globalSettingsDialog.getExportSettingsButton().addActionListener(_ -> exportSettingsButtonAction());
+        globalSettingsDialog.getExportSettingsButton().addActionListener(_ -> onExportSettingsButtonClicked());
 
         initStateChangeListeners(globalSettingsDialog.getExportSettingsButton(),
                 globalSettingsDialog.getDefaultFocusComponent());
@@ -98,7 +98,7 @@ public class SettingsFileButtonController extends AbstractButtonController imple
     /**
      * Lets the user choose a settings file and imports it once confirmed, and reports when it could not be imported.
      */
-    private void importSettingsButtonAction() {
+    private void onImportSettingsButtonClicked() {
         // A re-initialization while a dialog is open replaces the content of this window but keeps the window
         Window settingsWindow = SwingUtilities.getWindowAncestor(globalSettingsDialog.getImportSettingsButton());
         Path importPath = new SettingsFileChooser(settingsWindow).chooseImportPath();
@@ -136,7 +136,7 @@ public class SettingsFileButtonController extends AbstractButtonController imple
     /**
      * Lets the user choose a file and exports the settings to it, and reports when they could not be exported.
      */
-    private void exportSettingsButtonAction() {
+    private void onExportSettingsButtonClicked() {
         Window settingsWindow = SwingUtilities.getWindowAncestor(globalSettingsDialog.getExportSettingsButton());
         Path exportPath = new SettingsFileChooser(settingsWindow).chooseExportPath();
 

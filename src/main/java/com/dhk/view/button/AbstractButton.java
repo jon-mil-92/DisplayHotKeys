@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -26,7 +26,6 @@ import com.dhk.view.component.LightweightTooltip;
  */
 public abstract class AbstractButton extends JButton {
 
-    private ButtonProperties buttonProperties;
     private transient LightweightTooltip lightweightTooltip;
 
     /**
@@ -68,25 +67,6 @@ public abstract class AbstractButton extends JButton {
      * Updates the icon when the button is held down.
      */
     public abstract void updateHeldIcon();
-
-    /**
-     * Gets the button properties.
-     *
-     * @return The button properties
-     */
-    public ButtonProperties getButtonProperties() {
-        return buttonProperties;
-    }
-
-    /**
-     * Sets the button properties.
-     *
-     * @param buttonProperties
-     *            - The button properties to set
-     */
-    public void setButtonProperties(ButtonProperties buttonProperties) {
-        this.buttonProperties = buttonProperties;
-    }
 
     /**
      * Shows the given text in a lightweight tooltip drawn in the window's layered pane instead of the default Swing

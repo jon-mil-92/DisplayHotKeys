@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -87,19 +87,19 @@ static atomic_bool notifierRunning(false);
 static jobject displayEventNotifierGlobalRef = nullptr;
 
 /**
- * Cached method ID for the onNativeNotify() callback.
+ * Cached method ID for the onDisplayConfigurationChanged() callback.
  */
-static jmethodID onNativeNotifyMethodId = nullptr;
+static jmethodID onDisplayConfigurationChangedMethodId = nullptr;
 
 /**
- * Cached method ID for the onShellRestart() callback; null when the method is unavailable.
+ * Cached method ID for the onShellRestarted() callback; null when the method is unavailable.
  */
-static jmethodID onShellRestartMethodId = nullptr;
+static jmethodID onShellRestartedMethodId = nullptr;
 
 /**
- * Cached method ID for the onWorkingAreaChange() callback; null when the method is unavailable.
+ * Cached method ID for the onWorkingAreaChanged() callback; null when the method is unavailable.
  */
-static jmethodID onWorkingAreaChangeMethodId = nullptr;
+static jmethodID onWorkingAreaChangedMethodId = nullptr;
 
 /**
  * Last-known visible display signatures, normalized so they compare regardless of order. A signature covers the
@@ -193,8 +193,8 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dhk_display_DisplayEventNotifier_
 
 /**
  * Starts native display event notifications. Stores a global reference to the registered notifier instance, resolves
- * the onNativeNotify callback and the optional onShellRestart and onWorkingAreaChange callbacks, and launches the
- * message loop thread. Performs basic JNI error checks and does not start the thread if setup fails.
+ * the onDisplayConfigurationChanged callback and the optional onShellRestarted and onWorkingAreaChanged callbacks, and
+ * launches the message loop thread. Performs basic JNI error checks and does not start the thread if setup fails.
  *
  * @param env
  *            - The JNI environment pointer
@@ -220,32 +220,33 @@ extern "C" JNIEXPORT void JNICALL Java_com_dhk_display_DisplayEventNotifier_nati
         return;
     }
 
-    jmethodID nativeNotifyMethodId = env->GetMethodID(notifierClass, "onNativeNotify", "()V");
+    jmethodID displayConfigurationChangedMethodId =
+        env->GetMethodID(notifierClass, "onDisplayConfigurationChanged", "()V");
 
-    if (!nativeNotifyMethodId) {
+    if (!displayConfigurationChangedMethodId) {
         env->DeleteGlobalRef(globalRef);
         return;
     }
 
     // The shell-restart callback is optional; a null id simply skips it while the display-change callback still fires
-    jmethodID shellRestartMethodId = env->GetMethodID(notifierClass, "onShellRestart", "()V");
+    jmethodID shellRestartedMethodId = env->GetMethodID(notifierClass, "onShellRestarted", "()V");
 
-    if (!shellRestartMethodId) {
+    if (!shellRestartedMethodId) {
         env->ExceptionClear();
     }
 
     // The working area callback is optional in the same way, so a null id simply skips it
-    jmethodID workingAreaChangeMethodId = env->GetMethodID(notifierClass, "onWorkingAreaChange", "()V");
+    jmethodID workingAreaChangedMethodId = env->GetMethodID(notifierClass, "onWorkingAreaChanged", "()V");
 
-    if (!workingAreaChangeMethodId) {
+    if (!workingAreaChangedMethodId) {
         env->ExceptionClear();
     }
 
     // All JNI setup succeeded; commit to globals and start thread
     displayEventNotifierGlobalRef = globalRef;
-    onNativeNotifyMethodId = nativeNotifyMethodId;
-    onShellRestartMethodId = shellRestartMethodId;
-    onWorkingAreaChangeMethodId = workingAreaChangeMethodId;
+    onDisplayConfigurationChangedMethodId = displayConfigurationChangedMethodId;
+    onShellRestartedMethodId = shellRestartedMethodId;
+    onWorkingAreaChangedMethodId = workingAreaChangedMethodId;
 
     // Taken over before the thread starts, so displays recorded for a later start never change what it compares against
     lastNormalizedSignatures = recordedSignatures;
@@ -467,7 +468,7 @@ static void runNotifierThread() {
 static LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WPARAM eventType, LPARAM eventData) {
     // The registered TaskbarCreated id is resolved at runtime, so it cannot be a switch case
     if (taskbarCreatedMessage != 0 && message == taskbarCreatedMessage) {
-        invokeCallback(onShellRestartMethodId);
+        invokeCallback(onShellRestartedMethodId);
 
         return 0;
     }
@@ -492,7 +493,7 @@ static LRESULT CALLBACK handleNotifierEvents(HWND windowHandle, UINT message, WP
     case WM_SETTINGCHANGE:
         // Only a working area change matters, which the shell reports when the task bar moves, resizes, or auto-hides
         if (eventType == SPI_SETWORKAREA) {
-            invokeCallback(onWorkingAreaChangeMethodId);
+            invokeCallback(onWorkingAreaChangedMethodId);
 
             // The task bar also resizes right after a DPI scale change, so the change is caught here before any poll
             processPotentialDisplayChange();
@@ -600,7 +601,7 @@ static void processPotentialDisplayChange() {
      * callback blocks briefly
      */
     lastNotifyTime = now;
-    invokeCallback(onNativeNotifyMethodId);
+    invokeCallback(onDisplayConfigurationChangedMethodId);
 
     notificationPending = false;
 }
@@ -648,7 +649,7 @@ static void stopNotifierThread(JNIEnv *env) {
     }
 
     displayEventNotifierGlobalRef = nullptr;
-    onNativeNotifyMethodId = nullptr;
-    onShellRestartMethodId = nullptr;
-    onWorkingAreaChangeMethodId = nullptr;
+    onDisplayConfigurationChangedMethodId = nullptr;
+    onShellRestartedMethodId = nullptr;
+    onWorkingAreaChangedMethodId = nullptr;
 }

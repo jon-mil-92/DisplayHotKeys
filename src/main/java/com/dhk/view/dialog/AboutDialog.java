@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -82,7 +82,7 @@ public class AboutDialog extends OverlayDialog {
      * Appropriate Legal Notices the GNU General Public License requires the app to display, including the notice the
      * additional terms require word for word, so they stay in English in every language like the license itself.
      */
-    private static final String LEGAL_NOTICES = "<html><body style='width: 320px'>Copyright © 2024-2026 Jonathan R. "
+    private static final String LEGAL_NOTICES = "<html><body style='width: 320px'>Copyright © 2024-2027 Jonathan R. "
             + "Miller<br><br>Display Hot Keys is free software. You may redistribute it and modify it under the terms "
             + "of version 3 of the GNU General Public License, together with the additional terms under section 7 of "
             + "that License.<br><br>Display Hot Keys comes with ABSOLUTELY NO WARRANTY, to the extent permitted by "
@@ -372,7 +372,7 @@ public class AboutDialog extends OverlayDialog {
         return new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                openLinkButtonAction(RELEASES_LINK);
+                openLink(RELEASES_LINK);
             }
         };
     }
@@ -383,7 +383,7 @@ public class AboutDialog extends OverlayDialog {
      * @param link
      *            - The link to open
      */
-    private void openLinkButtonAction(String link) {
+    private void openLink(String link) {
         getDefaultFocusComponent().requestFocusInWindow();
 
         try {

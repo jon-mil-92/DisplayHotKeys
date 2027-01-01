@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -60,7 +60,7 @@ public class ThemeButtonController extends AbstractButtonController implements I
 
     @Override
     public void initListeners() {
-        view.getThemeButton().addActionListener(_ -> themeButtonAction());
+        view.getThemeButton().addActionListener(_ -> onThemeButtonClicked());
 
         initStateChangeListeners(view.getThemeButton(), view.getDefaultFocusComponent());
     }
@@ -72,7 +72,7 @@ public class ThemeButtonController extends AbstractButtonController implements I
     /**
      * Toggles the "dark mode" state and update the UI, and then save the new settings.
      */
-    private void themeButtonAction() {
+    private void onThemeButtonClicked() {
         model.toggleDarkMode();
         themeUpdater.useDarkMode(model.isDarkMode());
         buttonThemesUpdater.updateButtonThemes();

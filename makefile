@@ -72,23 +72,24 @@ header:
 	rm -f $(DISPLAY_DIR)/StableDisplayId.class
 
 	# The notifier also reports shell restarts and working area changes, whose listeners live with the window code
-	$(JAVAC) -h jni $(DISPLAY_DIR)/DisplayChangeListener.java $(WINDOW_DIR)/ShellRestartListener.java \
-		$(WINDOW_DIR)/WorkingAreaChangeListener.java $(DISPLAY_DIR)/DisplayEventNotifier.java
-	rm -f $(DISPLAY_DIR)/DisplayChangeListener.class
-	rm -f $(WINDOW_DIR)/ShellRestartListener.class
-	rm -f $(WINDOW_DIR)/WorkingAreaChangeListener.class
+	$(JAVAC) -h jni $(DISPLAY_DIR)/IDisplayChangeListener.java $(WINDOW_DIR)/IShellRestartListener.java \
+		$(WINDOW_DIR)/IWorkingAreaChangeListener.java $(DISPLAY_DIR)/DisplayEventNotifier.java
+	rm -f $(DISPLAY_DIR)/IDisplayChangeListener.class
+	rm -f $(WINDOW_DIR)/IShellRestartListener.class
+	rm -f $(WINDOW_DIR)/IWorkingAreaChangeListener.class
 	rm -f $(DISPLAY_DIR)/DisplayEventNotifier.class
 
-	$(JAVAC) -h jni $(TRAY_DIR)/TrayIconListener.java $(TRAY_DIR)/TrayIconRenderer.java $(TRAY_DIR)/SystemTrayIcon.java
-	rm -f $(TRAY_DIR)/TrayIconListener.class
-	rm -f $(TRAY_DIR)/TrayIconRenderer.class
+	$(JAVAC) -h jni $(TRAY_DIR)/ITrayIconListener.java $(TRAY_DIR)/ITrayIconRenderer.java \
+		$(TRAY_DIR)/SystemTrayIcon.java
+	rm -f $(TRAY_DIR)/ITrayIconListener.class
+	rm -f $(TRAY_DIR)/ITrayIconRenderer.class
 	rm -f $(TRAY_DIR)/SystemTrayIcon*.class
 
-	$(JAVAC) -h jni $(INPUT_DIR)/NativeKeyEvent.java $(INPUT_DIR)/NativeKeyListener.java \
-		$(INPUT_DIR)/NativeMouseListener.java $(INPUT_DIR)/NativeInputHook.java
+	$(JAVAC) -h jni $(INPUT_DIR)/NativeKeyEvent.java $(INPUT_DIR)/INativeKeyListener.java \
+		$(INPUT_DIR)/INativeMouseListener.java $(INPUT_DIR)/NativeInputHook.java
 	rm -f $(INPUT_DIR)/NativeKeyEvent.class
-	rm -f $(INPUT_DIR)/NativeKeyListener.class
-	rm -f $(INPUT_DIR)/NativeMouseListener.class
+	rm -f $(INPUT_DIR)/INativeKeyListener.class
+	rm -f $(INPUT_DIR)/INativeMouseListener.class
 	rm -f $(INPUT_DIR)/NativeInputHook.class
 
 	$(JAVAC) -h jni $(OVERLAY_DIR)/DisplayInfoOverlay.java

@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -23,6 +23,7 @@ import com.dhk.model.DhkModel;
 import com.dhk.model.DisplayMode;
 import com.dhk.settings.SettingsManager;
 import com.dhk.view.DhkView;
+import com.dhk.view.component.CenteredComboBox;
 import com.dhk.view.dialog.ConfirmationDialog;
 
 /**
@@ -65,16 +66,10 @@ public class OrientationController implements IController {
 
     @Override
     public void initListeners() {
-        for (int i = 0; i < model.getNumOfConnectedDisplays(); i++) {
-            int displayIndex = i;
+        for (int i = 0; i < view.getNumOfSlots(); i++) {
+            int slotIndex = i;
 
-            // Set the action listener for each slot in the view.
-            for (int j = 0; j < model.getMaxNumOfSlots(); j++) {
-                int slotIndex = j;
-
-                view.getSlot(displayIndex, slotIndex).getOrientationModes()
-                        .addActionListener(_ -> orientationModeAction(displayIndex, slotIndex));
-            }
+            view.getSlot(slotIndex).getOrientationModes().addActionListener(_ -> onOrientationSelected(slotIndex));
         }
     }
 
@@ -85,24 +80,23 @@ public class OrientationController implements IController {
     /**
      * Changes the orientation mode of the display upon user confirmation.
      *
-     * @param displayIndex
-     *            - The index of the display to change the orientation mode for
      * @param slotIndex
      *            - The index of the slot to update the orientation mode for
      */
-    private void orientationModeAction(int displayIndex, int slotIndex) {
+    private void onOrientationSelected(int slotIndex) {
+        int displayIndex = view.getDisplayIds().getSelectedIndex();
+
         view.getDefaultFocusComponent().requestFocusInWindow();
 
+        CenteredComboBox<String> orientationModes = view.getSlot(slotIndex).getOrientationModes();
         int previouslySelectedOrientationMode = model.getSlot(displayIndex, slotIndex).getOrientationMode();
-        int selectedOrientationMode = view.getSlot(displayIndex, slotIndex).getOrientationModes().getSelectedIndex();
 
-        if (previouslySelectedOrientationMode != selectedOrientationMode) {
-            if (model.getSlot(displayIndex, slotIndex).isClearingSlot()
-                    || getUserConfirmation() == JOptionPane.YES_OPTION) {
+        if (previouslySelectedOrientationMode != orientationModes.getSelectedIndex()) {
+            if (getUserConfirmation() == JOptionPane.YES_OPTION) {
                 saveSlotOrientationMode(displayIndex, slotIndex);
-            } else {
-                view.getSlot(displayIndex, slotIndex).getOrientationModes()
-                        .setSelectedIndex(previouslySelectedOrientationMode);
+            } else if (orientationModes.isDisplayable()) {
+                // A rebuild that closed the confirmation replaced the combo box, so it has nothing left to put back
+                orientationModes.setSelectedIndex(previouslySelectedOrientationMode);
             }
         }
     }
@@ -129,10 +123,10 @@ public class OrientationController implements IController {
      *            - The index of the slot to update the orientation mode for
      */
     private void saveSlotOrientationMode(int displayIndex, int slotIndex) {
-        String displayId = model.getDisplayIds()[displayIndex];
+        String displayId = model.getDisplayId(displayIndex);
         int slotId = slotIndex + 1;
         int previouslySelectedOrientationMode = model.getSlot(displayIndex, slotIndex).getOrientationMode();
-        int selectedOrientationMode = view.getSlot(displayIndex, slotIndex).getOrientationModes().getSelectedIndex();
+        int selectedOrientationMode = view.getSlot(slotIndex).getOrientationModes().getSelectedIndex();
 
         if (previouslySelectedOrientationMode != selectedOrientationMode) {
             // Determine if the previous orientation mode was a landscape orientation mode

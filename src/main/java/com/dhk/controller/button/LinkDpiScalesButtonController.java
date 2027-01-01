@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -54,7 +54,7 @@ public class LinkDpiScalesButtonController extends AbstractButtonController impl
 
     @Override
     public void initListeners() {
-        globalSettingsDialog.getLinkDpiScalesButton().addActionListener(_ -> linkDpiScalesButtonAction());
+        globalSettingsDialog.getLinkDpiScalesButton().addActionListener(_ -> onLinkDpiScalesButtonClicked());
 
         initStateChangeListeners(globalSettingsDialog.getLinkDpiScalesButton(),
                 globalSettingsDialog.getDefaultFocusComponent());
@@ -68,7 +68,7 @@ public class LinkDpiScalesButtonController extends AbstractButtonController impl
      * Toggles whether the global DPI scale hot keys move every display together and saves the new state, which takes
      * effect at the next press.
      */
-    private void linkDpiScalesButtonAction() {
+    private void onLinkDpiScalesButtonClicked() {
         model.setLinkDpiScales(!model.isLinkDpiScales());
         globalSettingsDialog.getLinkDpiScalesButton().setOn(model.isLinkDpiScales());
         settingsMgr.saveIniLinkDpiScales(model.isLinkDpiScales());

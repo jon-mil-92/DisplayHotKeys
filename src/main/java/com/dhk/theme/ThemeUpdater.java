@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -54,7 +54,7 @@ public class ThemeUpdater {
         FlatLaf.registerCustomDefaultsSource("com.dhk.theme");
 
         // FlatLaf re-applies the installed theme by itself when the Windows text size changes, so windows are re-fitted
-        UIManager.addPropertyChangeListener(ThemeUpdater::refitAfterThemeReapplied);
+        UIManager.addPropertyChangeListener(ThemeUpdater::onLookAndFeelChanged);
     }
 
     /**
@@ -64,7 +64,7 @@ public class ThemeUpdater {
      * @param lookAndFeelChangeEvent
      *            - The property change event fired by the {@link UIManager}
      */
-    private static void refitAfterThemeReapplied(PropertyChangeEvent lookAndFeelChangeEvent) {
+    private static void onLookAndFeelChanged(PropertyChangeEvent lookAndFeelChangeEvent) {
         // A theme switch installs a new look and feel, while FlatLaf's own re-apply fires the installed one again
         if (!"lookAndFeel".equals(lookAndFeelChangeEvent.getPropertyName())
                 || lookAndFeelChangeEvent.getOldValue() != lookAndFeelChangeEvent.getNewValue()) {

@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -73,7 +73,6 @@ public class ToggleButton extends Button {
             Color darkOnIdleColor, Color darkOffIdleColor, Color darkOnHoverColor, Color darkOffHoverColor,
             ButtonProperties properties, boolean enabled, boolean on) {
         super(iconPath, onIdleColor, onHoverColor, darkOnIdleColor, darkOnHoverColor, properties, enabled);
-        setButtonProperties(properties);
 
         this.onIdleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), onIdleColor, darkOnIdleColor);
         this.offIdleIcon = IconLoader.getSvgIcon(iconPath, properties.getIdleScale(), offIdleColor, darkOffIdleColor);

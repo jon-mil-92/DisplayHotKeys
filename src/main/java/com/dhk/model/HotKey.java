@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -26,7 +26,6 @@ import com.dhk.localization.Localizer;
 public class HotKey {
 
     private List<Key> keys;
-    private boolean changingHotKey;
     private boolean hotKeyPressed;
     private boolean hotKeyHeldDown;
 
@@ -38,7 +37,6 @@ public class HotKey {
      */
     public HotKey(List<Key> hotKey) {
         this.keys = hotKey;
-        this.changingHotKey = false;
         this.hotKeyPressed = false;
         this.hotKeyHeldDown = false;
     }
@@ -98,25 +96,6 @@ public class HotKey {
         List<Key> otherKeys = otherHotKey.getKeys();
 
         return !keys.isEmpty() && !otherKeys.isEmpty() && (keys.containsAll(otherKeys) || otherKeys.containsAll(keys));
-    }
-
-    /**
-     * Gets the "changing hot key" state of the slot.
-     *
-     * @return Whether or not the user is changing the hot key for the slot
-     */
-    public boolean isChangingHotKey() {
-        return changingHotKey;
-    }
-
-    /**
-     * Sets the "changing hot key" state of the slot.
-     *
-     * @param changingHotKey
-     *            - The new boolean for the "changing hot key" state of the slot
-     */
-    public void setChangingHotKey(boolean changingHotKey) {
-        this.changingHotKey = changingHotKey;
     }
 
     /**

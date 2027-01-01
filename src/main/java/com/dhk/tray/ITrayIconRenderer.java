@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -12,31 +12,26 @@
  * You should have received a copy of the GNU General Public License and the additional terms along with this program in
  * LICENSE.txt and ADDITIONAL_TERMS.txt. If not, see <https://www.gnu.org/licenses/>.
  */
-package com.dhk.input;
+package com.dhk.tray;
 
 /**
- * Listener for key events delivered from the native input hook. The callbacks arrive on the native layer's reporting
- * thread rather than the EDT, so any model or view work must be marshaled to the EDT, and slow work must be avoided
- * since it delays every later event.
+ * Renders the notification area icon at whatever size is asked for. The icon is drawn on demand rather than handed over
+ * once, so each size comes from the artwork itself instead of being resampled from another size.
  *
  * @author Jonathan R. Miller
  */
-public interface NativeKeyListener {
+public interface ITrayIconRenderer {
 
     /**
-     * Called when a key is pressed anywhere in the system.
+     * Renders the icon at the given size.
      *
-     * @param keyEvent
-     *            - The key event describing the pressed key
-     */
-    void keyPressed(NativeKeyEvent keyEvent);
-
-    /**
-     * Called when a key is released anywhere in the system.
+     * @param iconWidth
+     *            - The icon width in pixels
+     * @param iconHeight
+     *            - The icon height in pixels
      *
-     * @param keyEvent
-     *            - The key event describing the released key
+     * @return The rendered icon pixels in packed ARGB order, row by row from the top
      */
-    void keyReleased(NativeKeyEvent keyEvent);
+    int[] renderIconPixels(int iconWidth, int iconHeight);
 
 }

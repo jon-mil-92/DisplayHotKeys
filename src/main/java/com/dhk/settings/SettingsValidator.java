@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -19,7 +19,6 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import com.dhk.display.DisplayConfig;
 import com.dhk.input.NativeKeyEvent;
@@ -40,8 +39,6 @@ public class SettingsValidator {
     private DisplayConfig displayConfig;
     private IniFile ini;
     private String[] displayIds;
-    private Map<String, DisplayMode[]> landscapeDisplayModesMap;
-    private Map<String, DisplayMode[]> portraitDisplayModesMap;
     private boolean repairedProperty;
     private List<Integer> validkeyCodes;
 
@@ -77,8 +74,6 @@ public class SettingsValidator {
         displayConfig = settingsMgr.getDisplayConfig();
         ini = settingsMgr.getIni();
         displayIds = settingsMgr.getDisplayIds();
-        landscapeDisplayModesMap = settingsMgr.getLandscapeDisplayModesMap();
-        portraitDisplayModesMap = settingsMgr.getPortraitDisplayModesMap();
         validkeyCodes = buildValidKeyCodes();
     }
 
@@ -102,6 +97,7 @@ public class SettingsValidator {
         validateInfoOverlayOpacity();
         validateInfoOverlayDuration();
         validateLanguage();
+        validateSelectedDisplay();
         validateNumOfSlots();
         validateOrientationModes();
         validateDisplayModes();
@@ -325,6 +321,19 @@ public class SettingsValidator {
     }
 
     /**
+     * Validates the selectedDisplay property, writing the connected display with the lowest number when it is missing.
+     * The ID of a display that is not connected is valid, because displays drop out briefly when the PC wakes.
+     */
+    private void validateSelectedDisplay() {
+        String selectedDisplay = settingsMgr.getIniSelectedDisplay();
+
+        if ((selectedDisplay == null || selectedDisplay.isEmpty()) && displayIds.length > 0) {
+            repairProperty(SettingsManager.APPLICATION_SECTION, SettingsManager.SELECTED_DISPLAY_PROPERTY,
+                    displayIds[0]);
+        }
+    }
+
+    /**
      * Validates the value for the number of slots property from the settings file. If the value is not in the correct
      * range, then it writes the default value for the number of slots property.
      */
@@ -417,16 +426,10 @@ public class SettingsValidator {
      *            - The ID of the slot to get the display mode for
      */
     private void writeDefaultDisplayMode(boolean landscapeOrientation, String displayId, int slotId) {
-        DisplayMode[] landscapeDisplayModes = landscapeDisplayModesMap.get(displayId);
-        DisplayMode[] portraitDisplayModes = portraitDisplayModesMap.get(displayId);
-        DisplayMode defaultDisplayMode = DEFAULT_DISPLAY_MODE;
-
-        if (landscapeOrientation && landscapeDisplayModes.length > 0) {
-            defaultDisplayMode = landscapeDisplayModes[0];
-        } else if (!landscapeOrientation && portraitDisplayModes.length > 0) {
-            defaultDisplayMode = portraitDisplayModes[0];
-        }
-
+        DisplayMode[] displayModes = landscapeOrientation
+                ? displayConfig.getLandscapeDisplayModes(displayId)
+                : displayConfig.getPortraitDisplayModes(displayId);
+        DisplayMode defaultDisplayMode = displayModes.length > 0 ? displayModes[0] : DEFAULT_DISPLAY_MODE;
         String iniSection = SettingsManager.slotSection(displayId, slotId);
 
         repairProperty(iniSection, SettingsManager.DISPLAY_MODE_WIDTH_PROPERTY, defaultDisplayMode.width());

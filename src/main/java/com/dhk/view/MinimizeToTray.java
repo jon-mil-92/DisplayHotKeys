@@ -1,6 +1,6 @@
 /*
  * Display Hot Keys
- * Copyright © 2024-2026 Jonathan R. Miller
+ * Copyright © 2024-2027 Jonathan R. Miller
  *
  * This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU
  * General Public License as published by the Free Software Foundation, together with the additional terms under section
@@ -169,7 +169,7 @@ public class MinimizeToTray {
      * Dismisses a showing tray menu when the display configuration has changed, since the menu was placed against the
      * old geometry. Only the dismissal happens here, as it is the sole part that cannot wait.
      */
-    public void displayConfigurationChanged() {
+    public void onDisplayConfigurationChanged() {
         if (systemTrayIcon == null) {
             return;
         }
@@ -181,7 +181,7 @@ public class MinimizeToTray {
      * Gives a running tray icon its menu in the newly selected language, since the menu is otherwise only built when
      * the icon starts.
      */
-    public void languageChanged() {
+    public void onLanguageChanged() {
         if (systemTrayIcon == null) {
             return;
         }
@@ -215,18 +215,18 @@ public class MinimizeToTray {
      * Installs the tray icon's menu in the selected language and the current theme, replacing any menu it has.
      */
     private void installTrayMenu() {
-        new TrayMenu(systemTrayIcon, updateAvailable, this::restoreAction, this::settingsAction, this::aboutAction,
-                this::exitAction).install();
+        new TrayMenu(systemTrayIcon, updateAvailable, this::restoreAction, this::onSettingsItemSelected,
+                this::onAboutItemSelected, this::onExitItemSelected).install();
     }
 
     /**
      * Shows the "Global Settings" dialog.
      */
-    private void settingsAction() {
+    private void onSettingsItemSelected() {
         hideSystemTray();
 
         // The dialog builds its components when shown, so it is shown from the event dispatching thread
-        SwingUtilities.invokeLater(() -> settingsDialogShower.accept(this::settingsClosedAction));
+        SwingUtilities.invokeLater(() -> settingsDialogShower.accept(this::onSettingsDialogClosed));
     }
 
     /**
@@ -234,7 +234,7 @@ public class MinimizeToTray {
      * instead when minimizing to the tray was turned off in that dialog, since the application should then no longer
      * sit in the tray.
      */
-    private void settingsClosedAction() {
+    private void onSettingsDialogClosed() {
         if (!model.isMinimizeToTray()) {
             restoreAction();
 
@@ -275,7 +275,7 @@ public class MinimizeToTray {
     /**
      * Shows an "About App" dialog.
      */
-    private void aboutAction() {
+    private void onAboutItemSelected() {
         hideSystemTray();
 
         // The current controller builds the dialog per show, so it binds to the current frame
@@ -303,7 +303,7 @@ public class MinimizeToTray {
     /**
      * Exits the application.
      */
-    private void exitAction() {
+    private void onExitItemSelected() {
         shutDownSystemTray();
         System.exit(0);
     }
